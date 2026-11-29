@@ -160,6 +160,8 @@ object UnpackEngine {
         context: Context,
         packageName: String,
         outDir: File,
+        launchIfNeeded: Boolean = true,
+        waitSeconds: Int = 8,
         timeoutMs: Long = 240_000L
     ): UnpackOutcome = withContext(Dispatchers.IO) {
         val dumper = ensureDumperAsset(context)
@@ -168,38 +170,43 @@ object UnpackEngine {
             )
 
         outDir.mkdirs()
-        // root 写入的文件默认 644/root 所有，app 仍可读；最后统一放宽权限便于导出。
+        // 运行时脱壳：目标进程必须在跑（壳在启动后才把 dex 解密进内存）。
+        // pidof 会返回同包的所有进程（主进程 + :push 之类），逐个扫，各自落到 pid_<pid>/ 下。
         val cmd = buildString {
             append("D=/data/local/tmp/aicode_unpack; mkdir -p \$D; ")
             append("cp '${dumper.absolutePath}' \$D/dumper.dex; chmod 644 \$D/dumper.dex; ")
-            append("PID=\$(pidof -s $packageName); ")
-            append("if [ -z \"\$PID\" ]; then monkey -p $packageName -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 5; PID=\$(pidof -s $packageName); fi; ")
-            append("if [ -z \"\$PID\" ]; then echo NO_PID; exit 3; fi; ")
-            append("echo TARGET_PID=\$PID; ")
-            append("CLASSPATH=\$D/dumper.dex /system/bin app_process /system/bin com.aicode.unpack.Dumper \$PID '${outDir.absolutePath}'; ")
-            append("RC=\$?; chmod -R 755 '${outDir.absolutePath}' 2>/dev/null; exit \$RC")
+            append("PIDS=\$(pidof $packageName); ")
+            if (launchIfNeeded) {
+                append("if [ -z \"\$PIDS\" ]; then monkey -p $packageName -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep $waitSeconds; PIDS=\$(pidof $packageName); fi; ")
+            }
+            append("if [ -z \"\$PIDS\" ]; then echo NO_PID; exit 3; fi; ")
+            append("echo TARGET_PIDS=\$PIDS; ")
+            append("for P in \$PIDS; do echo SCAN_PID=\$P; mkdir -p '${outDir.absolutePath}'/pid_\$P; ")
+            append("CLASSPATH=\$D/dumper.dex /system/bin app_process /system/bin com.aicode.unpack.Dumper \$P '${outDir.absolutePath}'/pid_\$P; done; ")
+            append("chmod -R 755 '${outDir.absolutePath}' 2>/dev/null; echo ALL_DONE")
         }
 
         val result = RootShell.run(cmd, timeoutMs)
-        val dexFiles = outDir.listFiles { f -> f.isFile && f.name.endsWith(".dex") }
-            ?.sortedBy { it.name }
-            .orEmpty()
+        val dexFiles = outDir.walkTopDown()
+            .filter { it.isFile && it.name.endsWith(".dex") }
+            .sortedBy { it.path }
+            .toList()
         val noPid = result.output.contains("NO_PID")
         val dumpedLine = result.output.lineSequence().firstOrNull { it.startsWith("RESULT ") }
 
         UnpackOutcome(
             ok = dexFiles.isNotEmpty(),
             title = when {
-                dexFiles.isNotEmpty() -> "root 内存脱壳完成"
+                dexFiles.isNotEmpty() -> "root 运行时脱壳完成"
                 noPid -> "目标进程未启动"
                 else -> "未 dump 到 dex"
             },
             detail = buildString {
-                append(result.output.takeLast(1200))
+                append(result.output.takeLast(1400))
                 if (dumpedLine == null && dexFiles.isNotEmpty()) append("\n落盘 ${dexFiles.size} 个 dex")
             }.trim(),
             outDir = outDir.absolutePath,
-            dexFiles = dexFiles.map { it.name }
+            dexFiles = dexFiles.map { it.relativeTo(outDir).path }
         )
     }
 

@@ -18,6 +18,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,6 +58,7 @@ fun UnpackSection() {
     var busy by remember { mutableStateOf("") }
     var log by remember { mutableStateOf("") }
     var packers by remember { mutableStateOf<List<PackerHit>>(emptyList()) }
+    var autoLaunch by remember { mutableStateOf(true) }
 
     LaunchedEffect(Unit) {
         rootReady = UnpackEngine.isRootReady()
@@ -171,6 +173,15 @@ fun UnpackSection() {
                     }
                 }
 
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(checked = autoLaunch, onCheckedChange = { autoLaunch = it })
+                    Text(
+                        "  未运行则自动拉起（等 8 秒）。建议先把目标 App 打开到主界面再点，壳解密更完整；关掉则只 dump 当前正在跑的进程。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     OutlinedButton(
                         enabled = busy.isBlank(),
@@ -230,7 +241,7 @@ fun UnpackSection() {
                                 busy = "root"
                                 log = "正在拉起目标应用并用 root 扫描内存…（首次可能弹 su 授权）"
                                 val out = File(context.filesDir, "unpack/${current.packageName}/root-${System.currentTimeMillis()}")
-                                val outcome = UnpackEngine.rootMemoryDump(context, current.packageName, out)
+                                val outcome = UnpackEngine.rootMemoryDump(context, current.packageName, out, launchIfNeeded = autoLaunch)
                                 val ext = UnpackEngine.exportToExternal(context, out, "${current.packageName}-root")
                                 log = buildString {
                                     append(outcome.title).append('\n').append(outcome.detail)

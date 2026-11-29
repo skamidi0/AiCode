@@ -51,6 +51,12 @@ class UnpackApkTool @Inject constructor(
             description = "本地 APK 文件绝对路径；与 package 二选一",
             required = false
         ),
+        "launch" to ToolParameter(
+            name = "launch",
+            type = ParameterType.BOOLEAN,
+            description = "目标未运行时是否自动拉起（默认 true）。只想 dump 当前已在跑的进程就传 false",
+            required = false
+        ),
         "mode" to ToolParameter(
             name = "mode",
             type = ParameterType.STRING,
@@ -95,7 +101,9 @@ class UnpackApkTool @Inject constructor(
                 return ToolResult.Error("设备未获得 root，无法读目标进程内存；改用 mode=static", code = "ROOT_NOT_READY")
             }
             val out = File(context.filesDir, "unpack/$tag/memory-$stamp")
-            val outcome = UnpackEngine.rootMemoryDump(context, pkg, out)
+            val launch = args["launch"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase()
+                ?.let { it == "true" || it == "1" } ?: true
+            val outcome = UnpackEngine.rootMemoryDump(context, pkg, out, launchIfNeeded = launch)
             val ext = UnpackEngine.exportToExternal(context, out, "$tag-memory-$stamp")
             return if (outcome.ok) {
                 ToolResult.Success(
