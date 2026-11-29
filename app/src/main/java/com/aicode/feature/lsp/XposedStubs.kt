@@ -22,7 +22,7 @@ class XC_LoadPackage {
     }
 }
 
-class XC_MethodHook {
+open class XC_MethodHook {
     open class MethodHookParam {
         @JvmField var thisObject: Any? = null
         @JvmField var args: Array<Any?>? = null
