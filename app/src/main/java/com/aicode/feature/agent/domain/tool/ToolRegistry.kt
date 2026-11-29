@@ -31,7 +31,7 @@ class ToolRegistry {
      */
     fun getAvailableTools(): List<AgentTool> {
         synchronized(tools) {
-            return tools.values.toList()
+            return tools.values.filter { it.isAvailable }
         }
     }
 

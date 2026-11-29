@@ -1742,6 +1742,7 @@
     <string name="provider_brand_zhipu">Zhipu</string>    <string name="provider_brand_tongyi_qianwen">Tongyi Qianwen</string>
     <string name="provider_brand_hunyuan">Hunyuan</string>
     <string name="provider_brand_siliconflow">SiliconFlow</string>
+    <string name="model_icon_long_press_settings">Long press to open model settings</string>
     <string name="provider_model_icon">Model icon</string>
 
     <!-- Providers & Log -->
@@ -2192,6 +2193,78 @@
     <string name="browser_ua_applied_toast">User-Agent updated, page reloaded</string>
 
     <!-- Plugins -->
+    <!-- Teams (settings) -->
+    <string name="settings_teams">Teams</string>
+    <string name="teams_group_title">Organized teams</string>
+    <string name="teams_empty_title">No teams yet</string>
+    <string name="teams_empty_desc">Group a few subagents into a team so they can discuss a problem together when you need multiple perspectives.</string>
+    <string name="teams_empty_hint">No team created yet</string>
+    <string name="teams_new">New</string>
+    <string name="teams_new_team">New team</string>
+    <string name="teams_save">Save</string>
+    <string name="teams_delete">Delete team</string>
+    <string name="teams_delete_title">Delete team</string>
+    <string name="teams_delete_confirm">Delete team “%1$s”? Members and the roster are removed; the subagents themselves are unaffected.</string>
+    <string name="teams_member_count">%1$d members</string>
+    <string name="teams_field_name">Team name</string>
+    <string name="teams_field_name_hint">e.g. Code review crew</string>
+    <string name="teams_field_desc">Description (optional)</string>
+    <string name="teams_field_desc_hint">What this team is for and when to use it</string>
+    <string name="teams_pick_members">Members (%1$d selected)</string>
+    <string name="teams_no_agents">No subagents available. Create one on the Subagents page first.</string>
+    <string name="teams_footer_hint">A team only stores the roster; each member keeps the abilities of its own subagent definition.</string>
+
+    <!-- Root permission (settings) -->
+    <string name="settings_root_permission">Root access</string>
+    <string name="root_device_status">Device status</string>
+    <string name="root_detecting">Checking su and uid 0…</string>
+    <string name="root_redetect">Re-check</string>
+    <string name="root_status_ready">uid 0 granted, root commands available</string>
+    <string name="root_status_unknown">Not checked yet</string>
+    <string name="root_status_not_ready">No su on this device; it may not be rooted</string>
+    <string name="root_group_basic">Basic</string>
+    <string name="root_enable_title">Enable root access</string>
+    <string name="root_enable_desc">When on, the AI can operate the system directly as uid 0. Turning it off affects nothing else.</string>
+    <string name="root_group_scope">Scope</string>
+    <string name="root_other_app_data_title">Allow other apps\' data</string>
+    <string name="root_other_app_data_desc">When on, /data/data and similar directories can be read and written, including other apps\' credentials. Higher risk.</string>
+    <string name="root_skip_confirm_title">Skip per-command confirmation</string>
+    <string name="root_skip_confirm_desc">When on, root commands run directly without a confirmation dialog each time.</string>
+    <string name="root_risk_title">Risk notice</string>
+    <string name="root_risk_desc">Root access lets the AI modify anything on the system, including deleting system files, breaking settings, or causing unrecoverable data loss. Prompt injection can also make the AI run root commands you did not intend. Only enable it when you understand the consequences.</string>
+
+    <!-- Character cards (settings) -->
+    <string name="settings_characters">Character cards</string>
+    <string name="characters_group_title">My cards</string>
+    <string name="characters_empty_title">No character cards yet</string>
+    <string name="characters_empty_desc">Import a SillyTavern card, or create one with a persona, scenario, greeting and example dialogue.</string>
+    <string name="characters_empty_hint">No card created yet</string>
+    <string name="characters_add_group">Add</string>
+    <string name="characters_new">New character card</string>
+    <string name="characters_edit">Edit character card</string>
+    <string name="characters_import">Import from file (JSON / PNG)</string>
+    <string name="characters_import_desc">SillyTavern v1/v2 JSON, PNG with chara chunk, and .md / .txt identity cards</string>
+    <string name="characters_save">Save</string>
+    <string name="characters_export">Export</string>
+    <string name="characters_delete_title">Delete character card</string>
+    <string name="characters_delete_confirm">Delete card “%1$s”?</string>
+    <string name="characters_field_name">Name</string>
+    <string name="characters_field_name_hint">e.g. Little helper</string>
+    <string name="characters_field_desc">Persona description</string>
+    <string name="characters_field_personality">Personality</string>
+    <string name="characters_field_scenario">Scenario</string>
+    <string name="characters_field_first">First message</string>
+    <string name="characters_field_example">Example dialogue</string>
+    <string name="characters_footer_hint">Exports as SillyTavern v2 JSON; PNG import reads the embedded chara chunk; bind a model via the chip icon.</string>
+
+    <string name="characters_field_identity">Identity prompt</string>
+    <string name="characters_import_md">Import .md/.txt</string>
+    <string name="characters_identity_hint">Identity body injected at the very top of the system prompt</string>
+    <string name="characters_field_tags">Tags</string>
+    <string name="characters_tags_hint">Comma separated, e.g. dev,backend</string>
+    <string name="chat_default_role">Default role</string>
+    <string name="settings_team_chat">Team Chat</string>
+    <string name="team_chat_input_hint">Type a message…</string>
     <string name="settings_plugins">Plugins</string>
     <string name="plugins_more_in_drawer">More plugins</string>
     <string name="plugin_sessions_title">Plugin sessions</string>

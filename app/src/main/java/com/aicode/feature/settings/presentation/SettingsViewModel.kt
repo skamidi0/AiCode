@@ -101,6 +101,7 @@ import com.aicode.feature.settings.data.repository.VisionModelSettingsRepository
 import com.aicode.feature.workspace.domain.RemoteAgentConfigIdentityChangedException
 import com.aicode.feature.workspace.domain.model.RemoteConnection
 import com.aicode.feature.workspace.domain.repository.RemoteRepository
+import com.aicode.core.util.PickedUriReader
 import com.aicode.feature.settings.domain.model.AIProviderConfig
 import com.aicode.feature.settings.domain.model.DashboardContext
 import com.aicode.feature.settings.domain.model.ModelMetadata
@@ -1705,10 +1706,10 @@ class SettingsViewModel @Inject constructor(
                     SkillImportReport(emptyList(), fatal = SkillImportError.UNSUPPORTED_FILE)
                 } else {
                     runCatching {
-                        val text = context.contentResolver.openInputStream(uri)
-                            ?.bufferedReader()?.use { it.readText() }
-                            ?: throw java.io.IOException("openInputStream returned null")
-                        skillRepository.importMarkdown(text, name.substringBeforeLast('.'), scope)
+                        val input = PickedUriReader.openInput(context, uri)
+                            ?: throw java.io.IOException("无法读取所选文件")
+                        input.bufferedReader().use { it.readText() }
+                            .let { text -> skillRepository.importMarkdown(text, name.substringBeforeLast('.'), scope) }
                     }.getOrElse { SkillImportReport(emptyList(), fatal = SkillImportError.IO_FAILED) }
                 }
             }
@@ -1727,9 +1728,9 @@ class SettingsViewModel @Inject constructor(
                     SkillImportReport(emptyList(), fatal = SkillImportError.UNSUPPORTED_FILE)
                 } else {
                     runCatching {
-                        context.contentResolver.openInputStream(uri)?.use { input ->
-                            skillRepository.importZip(input, name.substringBeforeLast('.'), scope)
-                        } ?: throw java.io.IOException("openInputStream returned null")
+                        val input = PickedUriReader.openInput(context, uri)
+                            ?: throw java.io.IOException("无法读取所选文件")
+                        input.use { skillRepository.importZip(it, name.substringBeforeLast('.'), scope) }
                     }.getOrElse { SkillImportReport(emptyList(), fatal = SkillImportError.INVALID_ARCHIVE) }
                 }
             }
@@ -1753,7 +1754,10 @@ class SettingsViewModel @Inject constructor(
                 if (cursor.moveToFirst()) cursor.getString(0) else null
             }
         }.getOrNull()
-        return queried ?: uri.lastPathSegment?.substringAfterLast('/').orEmpty()
+        val fallback = uri.lastPathSegment?.substringAfterLast('/').orEmpty()
+        // 第三方私有 Provider 常返回 URL 编码的末段，解码后中文名才不乱码。
+        val decoded = runCatching { java.net.URLDecoder.decode(queried ?: fallback, "UTF-8") }.getOrDefault(queried ?: fallback)
+        return decoded
     }
 
     /** 重新扫描子代理定义（进入设置页 / 删除后调用，反映盘上增删改）。 */

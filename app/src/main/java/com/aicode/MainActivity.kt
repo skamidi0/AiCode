@@ -546,6 +546,13 @@ fun AppNavigation(
     val navController = rememberNavController()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    // 聊天页长按模型图标 → 直接进设置页「AI 供应商」分区；进入后由设置页消费并复位。
+    /**
+     * 设置页的「本次进入要打开哪个分区」：null = 普通菜单。
+     * 用显式目标而不是多个布尔标志，避免上一次的标志残留把入口带偏
+     * （长按模型必须进 AI 供应商，角色抽屉的「管理角色」才进角色卡）。
+     */
+    var settingsEntryTarget by remember { mutableStateOf<String?>(null) }
 
     // 用于判断当前路由：仅在聊天页允许 Drawer 手势。
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
@@ -977,6 +984,7 @@ fun AppNavigation(
                 if (!permanentDrawer) scope.launch { drawerState.close() }
             },
             onNavigateToSettings = {
+                settingsEntryTarget = null
                 navController.navigate("settings")
                 if (!permanentDrawer) scope.launch { drawerState.snapTo(DrawerValue.Closed) }
             },
@@ -1069,6 +1077,14 @@ fun AppNavigation(
                                     onNavigateToTerminal = { openWorkbench(WorkbenchPaneKind.TERMINAL) },
                                     onNavigateToGit = { openWorkbench(WorkbenchPaneKind.GIT) },
                                     onEnterTouchLock = onEnterTouchLock,
+                                    onOpenCharacterSettings = {
+                                        settingsEntryTarget = "characters"
+                                        navController.navigate("settings")
+                                    },
+                                    onOpenModelSettings = {
+                                        settingsEntryTarget = "providers"
+                                        navController.navigate("settings")
+                                    },
                                     pluginEntries = headerPluginEntries,
                                     pluginLanguageTag = pluginLanguageTag,
                                     onPluginEntry = { entry -> runPluginEntry(entry, PluginEntryContext()) },
@@ -1140,7 +1156,10 @@ fun AppNavigation(
                 // 这是侧边栏点设置「卡一下」的主因。
                 SettingsScreen(
                     viewModel = settingsViewModel,
+                    openProvidersInitially = settingsEntryTarget == "providers",
+                    openCharactersInitially = settingsEntryTarget == "characters",
                     onNavigateBack = {
+                        settingsEntryTarget = null
                         navController.popBackStack()
                         // 大屏返回聊天页后侧栏本就常驻，不再弹 modal 抽屉。
                         if (!expanded) scope.launch { drawerState.open() }
@@ -1532,6 +1551,7 @@ fun AppNavigation(
                         onboardingCoordinator.nextStep()
                     }
                     OnboardingStep.ENTER_SETTINGS -> {
+                        settingsEntryTarget = null
                         navController.navigate("settings")
                         scope.launch { drawerState.snapTo(DrawerValue.Closed) }
                         onboardingCoordinator.nextStep()
@@ -1579,6 +1599,7 @@ fun AppNavigation(
                         onboardingCoordinator.nextStep()
                     }
                     OnboardingStep.ENTER_SETTINGS -> {
+                        settingsEntryTarget = null
                         navController.navigate("settings")
                         scope.launch { drawerState.snapTo(DrawerValue.Closed) }
                         onboardingCoordinator.nextStep()

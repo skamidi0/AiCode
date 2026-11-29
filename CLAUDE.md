@@ -32,6 +32,22 @@
 - 产物：`app/build/outputs/apk/<flavor>/release/app-<flavor>-release.apk`、`.../bundle/<flavor>/release/app-<flavor>-release.aab`。
 - flavor 按 ABI 拆分：`universal`（arm64-v8a + x86_64）、`armsolo`（仅 arm64-v8a）、`x86solo`（仅 x86_64）。
 - release 签名凭据读 `app/keystore.properties`（`storeFile` / `storePassword` / `keyAlias` / `keyPassword`）；本地通常不存放签名文件，CI 从 GitHub secret 还原到 `app/aicode.jks`。
+
+### 本地出 arm64 单包（云主机 / 2 核 4G 环境）
+
+本机只装 arm64 单架构包时，直接跑仓库根的 `build-arm64.sh`：
+
+| 项 | 值 |
+| --- | --- |
+| 环境自检 / 自愈（幂等） | `./setup-build-env.sh`（缺 JDK/SDK 组件时只补缺的部分，已就绪会秒退） |
+| 命令 | `./build-arm64.sh`（等价 `:app:assembleArmsoloDebug`） |
+| JDK | `/home/user/toolchains/jdk-17`（已固化在用户目录，`/usr` 被环境回收也不受影响） |
+| Android SDK | `~/android-sdk`（`local.properties` 已写 `sdk.dir`，该文件被 .gitignore 忽略，不入库） |
+| 产物 | `app/build/outputs/apk/armsolo/debug/app-armsolo-debug.apk`（包名 `com.aicode.debug`，debug 签名可直接安装） |
+| 机器参数 | 单 worker、`-Xmx2400m`、关配置缓存；本机无 swap，堆再大容易 OOM |
+| 耗时参考 | 冷启动全量约 45 min，改动后增量约 18 min |
+
+注意：环境重置会清空 `/usr/lib/jvm` 与 `/tmp`，但 `/home/user`（JDK、SDK、`~/.gradle` 缓存）保持不变；若整机重建，只需把 JDK 重新放到 `/home/user/toolchains/jdk-17` 即可复用该脚本。
 - **`targetSdk` 锁定 28**（`minSdk = 26`）：升级前必须先解决两件事——外部工作区目前用 File API 直读 `/storage/emulated/0`（29+ 需改走 `MANAGE_EXTERNAL_STORAGE`），以及 `TerminalKeepaliveService` 的 `dataSync` 前台服务在 35+ 有 6 小时/24 小时累计上限（需换 `specialUse`）。PRoot 已改由 jniLibs 装到 `nativeLibraryDir`，W^X 不再挡容器启动。代价是不能上 Google Play。
 
 ## 架构地图

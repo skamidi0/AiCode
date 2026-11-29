@@ -6,6 +6,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -63,7 +65,9 @@ import compose.icons.feathericons.Menu
 import compose.icons.feathericons.MoreVertical
 import compose.icons.feathericons.Plus
 import compose.icons.feathericons.Terminal
+import compose.icons.feathericons.User
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ChatHeader(
     sessionTitle: String,
@@ -83,6 +87,10 @@ internal fun ChatHeader(
     gitActive: Boolean = false,
     pluginEntries: List<PluginUiEntry> = emptyList(),
     pluginLanguageTag: String = "zh-CN",
+    /** 当前启用角色名；null/空表示默认角色（不注入人设）。 */
+    roleName: String? = null,
+    roleAvatar: String? = null,
+    onOpenRoleSheet: () -> Unit = {},
     onPluginEntry: (PluginUiEntry) -> Unit = {}
 ) {
     Surface(
@@ -125,6 +133,42 @@ internal fun ChatHeader(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
                     ) {
+                        // 角色胶囊：点开底部抽屉即可换角色，和模型胶囊并排（对齐 AiVerse 顶栏布局）。
+                        Surface(
+                            onClick = onOpenRoleSheet,
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+                            modifier = Modifier.height(22.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (roleAvatar.isNullOrBlank()) {
+                                    Icon(
+                                        FeatherIcons.User,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                } else {
+                                    com.aicode.feature.character.presentation.CharacterAvatar(
+                                        avatarUri = roleAvatar,
+                                        size = 14.dp,
+                                        corner = 7.dp
+                                    )
+                                }
+                                Text(
+                                    text = roleName?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_default_role),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 110.dp)
+                                )
+                            }
+                        }
                         if (!modelName.isNullOrBlank()) {
                             ModelLogoIcon(modelName = modelName, size = 14.dp)
                         }

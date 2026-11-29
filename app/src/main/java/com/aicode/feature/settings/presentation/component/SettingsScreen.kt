@@ -92,7 +92,10 @@ import com.aicode.feature.settings.domain.model.AIProviderConfig
 import com.aicode.feature.settings.domain.model.ModelMetadata
 import com.aicode.feature.settings.presentation.SettingsViewModel
 import com.aicode.feature.settings.presentation.ShizukuViewModel
+import com.aicode.feature.settings.presentation.CharactersViewModel
+import com.aicode.feature.settings.presentation.RootViewModel
 import com.aicode.feature.settings.presentation.SkillImportState
+import com.aicode.feature.settings.presentation.TeamsViewModel
 import com.aicode.feature.settings.presentation.SkillUiEntry
 import com.aicode.feature.agent.domain.skill.SkillImportError
 import com.aicode.feature.agent.domain.skill.SkillScope
@@ -154,6 +157,7 @@ import compose.icons.feathericons.Shield
 import compose.icons.feathericons.Sliders
 import compose.icons.feathericons.Terminal
 import compose.icons.feathericons.Trash2
+import compose.icons.feathericons.User
 import compose.icons.feathericons.Users
 import compose.icons.feathericons.Zap
 import com.aicode.feature.onboarding.domain.OnboardingStep
@@ -189,11 +193,14 @@ internal enum class SettingsSection(@param:StringRes val titleRes: Int) {
     Mcp(R.string.settings_mcp),
     Skills(R.string.settings_skills),
     Prompts(R.string.prompts_title),
+    Characters(R.string.settings_characters),
     PromptDetail(R.string.prompts_title),
     PromptEditor(R.string.prompts_title),
     SkillDetail(R.string.settings_skills),
     SkillEditor(R.string.settings_skills),
     SubAgents(R.string.settings_subagents),
+    Teams(R.string.settings_teams),
+    TeamChat(R.string.settings_team_chat),
     SubAgentDetail(R.string.settings_subagents),
     SubAgentEditor(R.string.settings_subagents),
     Plugins(R.string.settings_plugins),
@@ -207,6 +214,7 @@ internal enum class SettingsSection(@param:StringRes val titleRes: Int) {
     Log(R.string.settings_log),
     Permissions(R.string.settings_permissions),
     AppPermissions(R.string.settings_app_permissions),
+    RootPermission(R.string.settings_root_permission),
     BackgroundRun(R.string.settings_category_background),
     RemoteServers(R.string.settings_remote_servers),
     SessionManagement(R.string.settings_session_management),
@@ -257,7 +265,10 @@ fun SettingsScreen(
     onShowStarPrompt: () -> Unit = {},
     onboardingStep: OnboardingStep? = null,
     onOnboardingModelAdded: (() -> Unit)? = null,
-    onOnboardingDismissFetchDialog: (() -> Unit)? = null
+    onOnboardingDismissFetchDialog: (() -> Unit)? = null,
+    /** 进入时直接落在「AI 供应商」（模型设置）分区：聊天页长按模型图标跳转用。 */
+    openProvidersInitially: Boolean = false,
+    openCharactersInitially: Boolean = false
 ) {
     val providers by viewModel.providers.collectAsStateWithLifecycle()
     val logLevel by viewModel.logLevel.collectAsStateWithLifecycle()
@@ -349,7 +360,15 @@ fun SettingsScreen(
     }
 
 
-    var section by remember { mutableStateOf(SettingsSection.Menu) }
+    var section by remember {
+        mutableStateOf(
+            when {
+                openProvidersInitially -> SettingsSection.Providers
+                openCharactersInitially -> SettingsSection.Characters
+                else -> SettingsSection.Menu
+            }
+        )
+    }
     var logReturnSection by remember { mutableStateOf(SettingsSection.Menu) }
     // 各列表页的多选状态：顶栏「多选」开关在本页 Scaffold 里，所以状态必须提到这里统一持有。
     // 用普通 map（非 snapshot）新建容器，避免在组合期写快照状态；Compose 状态在 ListSelectionState 内部。
@@ -358,6 +377,8 @@ fun SettingsScreen(
         listSelections.getOrPut(target) { ListSelectionState() }
     var editingProvider by remember { mutableStateOf<AIProviderConfig?>(null) }
     var showAddProviderSheet by remember { mutableStateOf(false) }
+    // 团队新建弹层：团队成员来自「子代理」页已启用的定义。
+    var showTeamCreateSheet by remember { mutableStateOf(false) }
     var providerPresetPrefill by remember { mutableStateOf<ProviderPreset?>(null) }
     var showMcpDialog by remember { mutableStateOf(false) }
     var editingMcp by remember { mutableStateOf<McpServerEntry?>(null) }
@@ -431,10 +452,10 @@ fun SettingsScreen(
     var showSkillAddSheet by remember { mutableStateOf(false) }
     var skillImportScope by remember { mutableStateOf(SkillScope.GLOBAL) }
     // 技能文件 / 压缩包选择器：结果交给 ViewModel 读取并落盘到所选作用域。
-    val skillFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val skillFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) viewModel.importSkillFromMarkdown(uri, skillImportScope)
     }
-    val skillZipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val skillZipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) viewModel.importSkillsFromZip(uri, skillImportScope)
     }
     // 插件的导入流程状态都在 PluginsViewModel 里；这里只记当前打开详情的插件。
@@ -480,7 +501,7 @@ fun SettingsScreen(
             }
     }
     var activePluginPage by remember { mutableStateOf<PluginPage?>(null) }
-    val pluginZipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val pluginZipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) pluginsViewModel.import(uri)
     }
     // 进入设置后预热最近打开的插件页：提前创建 WebView，打开入口时直接 attach。
@@ -1096,7 +1117,7 @@ fun SettingsScreen(
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
-                            IconButton(onClick = { pluginZipLauncher.launch(PluginPackageMimeTypes) }) {
+                            IconButton(onClick = { pluginZipLauncher.launch("*/*") }) {
                                 Icon(
                                     FeatherIcons.Plus,
                                     contentDescription = stringResource(R.string.plugins_import),
@@ -1245,7 +1266,7 @@ fun SettingsScreen(
                                 )
                             }
                         }
-                        SettingsSection.Prompts -> {
+                SettingsSection.Prompts -> {
                             // 多选：批量删除自定义提示词（本地/内置来源只读、不可勾选）。
                             // 片段全部来自只读层（如未自定义时的全「本地」）时置灰开关——进多选也无项可勾。
                             val promptsViewModel: com.aicode.feature.settings.presentation.PromptsViewModel =
@@ -1448,6 +1469,37 @@ fun SettingsScreen(
                         viewModel.setSkillsEnabled(targets.map { it.name to it.scope }, enabled)
                     }
                 )
+                SettingsSection.Characters -> {
+                    val charactersViewModel: CharactersViewModel =
+                        androidx.hilt.navigation.compose.hiltViewModel()
+                    val cards by charactersViewModel.cards.collectAsStateWithLifecycle()
+                    val charMessage by charactersViewModel.message.collectAsStateWithLifecycle()
+                    val charContext = androidx.compose.ui.platform.LocalContext.current
+                    LaunchedEffect(charMessage) {
+                        charMessage?.let {
+                            android.widget.Toast.makeText(charContext, it, android.widget.Toast.LENGTH_SHORT).show()
+                            charactersViewModel.clearMessage()
+                        }
+                    }
+                    val charActiveId by charactersViewModel.activeId.collectAsStateWithLifecycle()
+                    val charModelOptions by charactersViewModel.modelOptions.collectAsStateWithLifecycle()
+                    val charMemoryOptions by charactersViewModel.memoryOptions.collectAsStateWithLifecycle()
+                    CharactersSection(
+                        cards = cards,
+                        onRefresh = charactersViewModel::refresh,
+                        onSave = charactersViewModel::saveCard,
+                        onDelete = charactersViewModel::delete,
+                        onImport = charactersViewModel::importFromUri,
+                        onExport = charactersViewModel::export,
+                        activeId = charActiveId,
+                        modelOptions = charModelOptions,
+                        onSetActive = charactersViewModel::setActive,
+                        onBind = charactersViewModel::bindModel,
+                        memoryOptions = charMemoryOptions,
+                        onBindMemory = charactersViewModel::bindMemory,
+                        onPickAvatar = charactersViewModel::setAvatar
+                    )
+                }
                 SettingsSection.Prompts -> {
                     val promptsViewModel: com.aicode.feature.settings.presentation.PromptsViewModel =
                         androidx.hilt.navigation.compose.hiltViewModel()
@@ -1623,6 +1675,45 @@ fun SettingsScreen(
                         onRequestShizukuPermission = { shizukuViewModel.requestPermission() },
                         onOpenShizuku = { shizukuViewModel.openShizukuApp() },
                         onRefreshShizuku = { shizukuViewModel.refresh() }
+                    )
+                }
+                SettingsSection.TeamChat -> {
+                    val teamChatViewModel: com.aicode.feature.team.presentation.TeamChatViewModel =
+                        androidx.hilt.navigation.compose.hiltViewModel()
+                    val chatState by teamChatViewModel.state.collectAsStateWithLifecycle()
+                    TeamChatSection(
+                        state = chatState,
+                        onSelectTeam = teamChatViewModel::selectTeam,
+                        onSend = teamChatViewModel::send,
+                        onClear = teamChatViewModel::clearLines
+                    )
+                }
+                SettingsSection.Teams -> {
+                    val teamsViewModel: TeamsViewModel =
+                        androidx.hilt.navigation.compose.hiltViewModel()
+                    val teams by teamsViewModel.teams.collectAsStateWithLifecycle()
+                    val teamAgents by teamsViewModel.agentOptions.collectAsStateWithLifecycle()
+                    TeamsSection(
+                        teams = teams,
+                        agents = teamAgents,
+                        onOpenCreate = { showTeamCreateSheet = true },
+                        onDelete = teamsViewModel::deleteTeam
+                    )
+                }
+                SettingsSection.RootPermission -> {
+                    val rootViewModel: RootViewModel =
+                        androidx.hilt.navigation.compose.hiltViewModel()
+                    val rootSettings by rootViewModel.settings.collectAsStateWithLifecycle()
+                    val rootStatus by rootViewModel.status.collectAsStateWithLifecycle()
+                    val rootDetecting by rootViewModel.detecting.collectAsStateWithLifecycle()
+                    RootPermissionSection(
+                        settings = rootSettings,
+                        status = rootStatus,
+                        detecting = rootDetecting,
+                        onDetect = { rootViewModel.detect() },
+                        onSetEnabled = rootViewModel::setEnabled,
+                        onSetAllowOtherAppData = rootViewModel::setAllowOtherAppData,
+                        onSetSkipConfirm = rootViewModel::setSkipConfirm
                     )
                 }
                 SettingsSection.BackgroundRun -> BackgroundRunSection(
@@ -1875,13 +1966,27 @@ fun SettingsScreen(
             },
             onPickFile = {
                 showSkillAddSheet = false
-                skillFileLauncher.launch(arrayOf("text/*", "application/octet-stream"))
+                skillFileLauncher.launch("*/*")
             },
             onPickZip = {
                 showSkillAddSheet = false
-                skillZipLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+                skillZipLauncher.launch("*/*")
             },
             onDismiss = { showSkillAddSheet = false }
+        )
+    }
+
+    if (showTeamCreateSheet) {
+        val teamsViewModel: TeamsViewModel =
+            androidx.hilt.navigation.compose.hiltViewModel()
+        val teamAgents by teamsViewModel.agentOptions.collectAsStateWithLifecycle()
+        LaunchedEffect(Unit) { teamsViewModel.refresh() }
+        TeamCreateSheet(
+            agents = teamAgents,
+            onDismiss = { showTeamCreateSheet = false },
+            onSave = { name, description, members ->
+                teamsViewModel.createTeam(name, description, members) { }
+            }
         )
     }
 
@@ -2408,6 +2513,18 @@ internal fun SettingsMenu(
             )
             SettingsDivider()
             SettingsRow(
+                icon = FeatherIcons.Users,
+                title = stringResource(SettingsSection.Teams.titleRes),
+                onClick = { onOpen(SettingsSection.Teams) }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Users,
+                title = stringResource(SettingsSection.TeamChat.titleRes),
+                onClick = { onOpen(SettingsSection.TeamChat) }
+            )
+            SettingsDivider()
+            SettingsRow(
                 icon = FeatherIcons.Package,
                 title = stringResource(SettingsSection.Plugins.titleRes),
                 onClick = { onOpen(SettingsSection.Plugins) },
@@ -2424,6 +2541,12 @@ internal fun SettingsMenu(
                 icon = FeatherIcons.MessageSquare,
                 title = stringResource(SettingsSection.Prompts.titleRes),
                 onClick = { onOpen(SettingsSection.Prompts) }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.User,
+                title = stringResource(SettingsSection.Characters.titleRes),
+                onClick = { onOpen(SettingsSection.Characters) }
             )
             PluginSettingsRows(pluginPages, PluginUiSlots.SETTINGS_AI, pluginLanguageTag, onOpenPluginPage)
         }
@@ -2464,6 +2587,12 @@ internal fun SettingsMenu(
                 icon = FeatherIcons.Shield,
                 title = stringResource(SettingsSection.AppPermissions.titleRes),
                 onClick = { onOpen(SettingsSection.AppPermissions) }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Terminal,
+                title = stringResource(SettingsSection.RootPermission.titleRes),
+                onClick = { onOpen(SettingsSection.RootPermission) }
             )
             SettingsDivider()
             SettingsRow(

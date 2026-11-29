@@ -265,6 +265,11 @@ class SessionUseCase @Inject constructor(
         chatSessionDao.updateProviderModel(sessionId, providerId, model)
     }
 
+    /** 绑定会话角色卡；null = 跟随全局，"" = 显式默认角色。 */
+    suspend fun updateRoleId(sessionId: String, roleId: String?) {
+        chatSessionDao.updateRoleId(sessionId, roleId)
+    }
+
     suspend fun updateReasoningEffort(sessionId: String, effort: String) {
         chatSessionDao.updateReasoningEffort(sessionId, effort)
     }

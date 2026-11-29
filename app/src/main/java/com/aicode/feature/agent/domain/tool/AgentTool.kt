@@ -112,6 +112,13 @@ abstract class AgentTool {
     open val permissionPolicy: ToolPermissionPolicy = ToolPermissionPolicy.AUTO_APPROVE
     open val capabilities: Set<ToolCapability> = emptySet()
 
+    /**
+     * 工具在不在「可派发清单」里。默认全部可用；需要跟随设置开关的工具（如 Root、Shizuku 后端）
+     * 覆写本属性后，[ToolRegistry.getAvailableTools] 会在每次组装提示词时实时过滤，
+     * 用户关掉开关后不需要重启 App 就生效。
+     */
+    open val isAvailable: Boolean get() = true
+
     open fun effectiveCapabilities(args: Map<String, JsonElement>): Set<ToolCapability> {
         return capabilities
     }

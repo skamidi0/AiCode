@@ -1742,6 +1742,7 @@
     <string name="provider_brand_zhipu">智谱</string>    <string name="provider_brand_tongyi_qianwen">通义千问</string>
     <string name="provider_brand_hunyuan">混元</string>
     <string name="provider_brand_siliconflow">硅基流动</string>
+    <string name="model_icon_long_press_settings">长按打开模型设置</string>
     <string name="provider_model_icon">模型图标</string>
 
     <!-- Providers & Log -->
@@ -2191,6 +2192,78 @@
     <string name="browser_ua_applied_toast">已切换浏览器标识并刷新页面</string>
 
     <!-- 插件 -->
+    <!-- 团队（设置页） -->
+    <string name="settings_teams">团队</string>
+    <string name="teams_group_title">已编排的团队</string>
+    <string name="teams_empty_title">还没有团队</string>
+    <string name="teams_empty_desc">把几个子代理编成一个团队，需要多视角讨论时让他们围坐群聊</string>
+    <string name="teams_empty_hint">还未创建任何团队</string>
+    <string name="teams_new">新建</string>
+    <string name="teams_new_team">新建团队</string>
+    <string name="teams_save">保存</string>
+    <string name="teams_delete">删除团队</string>
+    <string name="teams_delete_title">删除团队</string>
+    <string name="teams_delete_confirm">确定删除团队「%1$s」？成员与编排关系会一并移除，子代理本身不受影响。</string>
+    <string name="teams_member_count">%1$d 名成员</string>
+    <string name="teams_field_name">团队名称</string>
+    <string name="teams_field_name_hint">例如：代码评审组</string>
+    <string name="teams_field_desc">团队说明（可选）</string>
+    <string name="teams_field_desc_hint">这支团队负责什么、什么时候该用</string>
+    <string name="teams_pick_members">选择成员（已选 %1$d）</string>
+    <string name="teams_no_agents">还没有可用的子代理，请先在「子代理」页创建</string>
+    <string name="teams_footer_hint">团队只保存编排关系，成员能力仍由各自的子代理定义决定。</string>
+
+    <!-- Root 权限（设置页） -->
+    <string name="settings_root_permission">Root 权限</string>
+    <string name="root_device_status">设备状态</string>
+    <string name="root_detecting">正在检测 su 与 uid 0…</string>
+    <string name="root_redetect">重新检测</string>
+    <string name="root_status_ready">已获得 uid 0，root 命令可用</string>
+    <string name="root_status_unknown">尚未检测</string>
+    <string name="root_status_not_ready">设备上没有 su，可能未 root</string>
+    <string name="root_group_basic">基本</string>
+    <string name="root_enable_title">启用 Root 权限</string>
+    <string name="root_enable_desc">开启后 AI 可获得 uid 0 身份直接操作系统。关闭时不影响任何其他功能。</string>
+    <string name="root_group_scope">权限范围</string>
+    <string name="root_other_app_data_title">允许访问其他应用数据</string>
+    <string name="root_other_app_data_desc">开启后可以读写 /data/data 等目录，包括其他应用的登录凭证。风险较高。</string>
+    <string name="root_skip_confirm_title">跳过逐次确认</string>
+    <string name="root_skip_confirm_desc">开启后 root 命令不再每次弹窗确认，由 AI 直接执行。</string>
+    <string name="root_risk_title">风险提示</string>
+    <string name="root_risk_desc">Root 权限可以让 AI 修改系统任何内容，包括删除系统文件、改坏系统设置、造成数据不可恢复的丢失。提示词注入也可能导致 AI 执行你并未预期的 root 命令。仅在明确知道后果时开启。</string>
+
+    <!-- 角色卡（设置页） -->
+    <string name="settings_characters">角色卡</string>
+    <string name="characters_group_title">我的角色卡</string>
+    <string name="characters_empty_title">还没有角色卡</string>
+    <string name="characters_empty_desc">导入一张酒馆角色卡，或新建一张：设定人设、场景、开场白和示例对话</string>
+    <string name="characters_empty_hint">还没有创建任何角色卡</string>
+    <string name="characters_add_group">添加</string>
+    <string name="characters_new">新建角色卡</string>
+    <string name="characters_edit">编辑角色卡</string>
+    <string name="characters_import">从文件导入（JSON / PNG）</string>
+    <string name="characters_import_desc">支持酒馆 v1/v2 JSON、带 chara 段的 PNG，以及 .md / .txt 身份卡</string>
+    <string name="characters_save">保存</string>
+    <string name="characters_export">导出</string>
+    <string name="characters_delete_title">删除角色卡</string>
+    <string name="characters_delete_confirm">确定删除角色卡「%1$s」？</string>
+    <string name="characters_field_name">角色名</string>
+    <string name="characters_field_name_hint">例如：小助手</string>
+    <string name="characters_field_desc">人设描述</string>
+    <string name="characters_field_personality">性格</string>
+    <string name="characters_field_scenario">场景</string>
+    <string name="characters_field_first">开场白</string>
+    <string name="characters_field_example">示例对话</string>
+    <string name="characters_footer_hint">导出为酒馆 v2 JSON；PNG 导入会读取图片里的 chara 段；模型绑定点行尾芯片图标选择。</string>
+
+    <string name="characters_field_identity">身份 Prompt</string>
+    <string name="characters_import_md">导入 .md/.txt</string>
+    <string name="characters_identity_hint">注入系统提示词最前的身份正文</string>
+    <string name="characters_field_tags">标签</string>
+    <string name="characters_tags_hint">逗号分隔，如：开发,后端</string>
+    <string name="chat_default_role">默认角色</string>
+    <string name="settings_team_chat">团队群聊</string>
+    <string name="team_chat_input_hint">说点什么…</string>
     <string name="settings_plugins">插件</string>
     <string name="plugins_more_in_drawer">更多插件</string>
     <string name="plugin_sessions_title">插件会话</string>

@@ -67,6 +67,8 @@ data class ChatSession(
     val fastMode: Boolean = false,
     val providerId: String? = null,
     val model: String? = null,
+    /** 会话绑定的角色卡 id；null = 跟随全局角色，"" = 显式默认角色。 */
+    val roleId: String? = null,
     val totalInputTokens: Int = 0,
     val totalOutputTokens: Int = 0,
     val lastInputTokens: Int = 0,

@@ -24,21 +24,25 @@ import javax.inject.Singleton
  *      记 `git pull` 而非 `git`，使不同子命令各自独立授权）。
  * 非 shell 的 ASK 工具按整工具（pattern=`*`）匹配。
  *
- * [SHIZUKU_TOOL]（Shizuku）按高危处理：无论内置白名单或已记忆规则，一律 ASK 且不可记忆；
- * AUTO 模式也不自动放行（除非已开启「禁用安全拦截」）。
+ * [SHIZUKU_TOOL]（Shizuku）按 shell 工具评估：支持「始终允许」（记忆后不再逐次确认）；
+ * AUTO 模式不自动放行（除非已开启「禁用安全拦截」）；越界写 / 灾难性 rm 的 DENY 防护始终保留。
  */
 @Singleton
 class ToolPermissionPolicyEngine @Inject constructor(
     private val rulesRepo: PermissionRulesRepository,
     private val toolSafetySettings: ToolSafetySettingsRepository,
+    private val rootSettings: com.aicode.feature.root.domain.RootSettingsRepository,
     @param:ApplicationContext private val appContext: Context
 ) {
     private companion object {
         /** 以 `command` 参数承载 shell 命令、按命令前缀做指令级匹配的工具。 */
-        val SHELL_TOOLS = setOf("Bash", SHIZUKU_TOOL)
+        val SHELL_TOOLS = setOf("Bash", SHIZUKU_TOOL, ROOT_TOOL)
 
         /** Shizuku 工具：以 adb shell 身份直接操作宿主 Android 系统，按高危处理（一律弹窗、不可记忆）。 */
         const val SHIZUKU_TOOL = "Shizuku"
+
+        /** Root 工具：以 uid 0 直接操作宿主系统；支持「始终允许」与「跳过逐次确认」，安全防护保留。 */
+        const val ROOT_TOOL = "Root"
 
         /**
          * 合并后的终端会话工具：其 `start` 动作承载 shell 命令，需走指令级前缀匹配；
@@ -160,7 +164,8 @@ class ToolPermissionPolicyEngine @Inject constructor(
                     }
                 }
             }
-            // Shizuku 直接操作宿主系统，AUTO 下也不自动放行，仍需逐次确认（除非已开启「禁用安全拦截」）。
+            // Shizuku 直接操作宿主系统，AUTO 下仍不自动放行（需用户点「始终允许」落盘规则后，
+            // 该规则在 evaluateShell 的已记忆 ALLOW 分支生效）。
             if (toolName == SHIZUKU_TOOL && !safetyDisabled) {
                 return EvalResult(Verdict.ASK, emptyList(), rememberDisabledReason = appContext.getString(R.string.tool_shizuku_confirmation_reason))
             }
@@ -196,9 +201,22 @@ class ToolPermissionPolicyEngine @Inject constructor(
             }
         }
 
+        // Root 工具：勾选「跳过逐次确认」后直接执行，但灾难性 rm / 无法静态判定的破坏性命令仍先拦。
+        if (toolName == ROOT_TOOL && rootSettings.current().skipConfirm) {
+            val command = ((args["command"] ?: args["input"]) as? JsonPrimitive)?.content
+            if (!toolSafetySettings.isSafetyInterceptionDisabled() && command != null) {
+                val analysis = ShellCommandParser.analyze(command)
+                checkCatastrophicRm(analysis.segments)?.let { return elevationOrDeny(it, args) }
+                if (!analysis.analyzable && looksDestructive(command, analysis)) {
+                    return elevationOrDeny(unanalyzableReason(analysis), args)
+                }
+            }
+            return EvalResult(Verdict.ALLOW, emptyList())
+        }
+
         val rules = loadRules(project).filter { it.toolName == toolName }
         return if (isShellTool(toolName, args)) {
-            evaluateShell(rules, args, forceAsk = toolName == SHIZUKU_TOOL)
+            evaluateShell(rules, args)
         } else {
             evaluateGeneric(rules, capabilities)
         }
@@ -382,8 +400,7 @@ class ToolPermissionPolicyEngine @Inject constructor(
 
     private fun evaluateShell(
         rules: List<PermissionRule>,
-        args: Map<String, JsonElement>,
-        forceAsk: Boolean = false
+        args: Map<String, JsonElement>
     ): EvalResult {
         val command = ((args["command"] ?: args["input"]) as? JsonPrimitive)?.content
             ?: return EvalResult(Verdict.ASK, emptyList())
@@ -417,12 +434,7 @@ class ToolPermissionPolicyEngine @Inject constructor(
             )
         }
 
-        // 2) Shizuku 高危工具：无论内置白名单或已记忆规则，一律弹窗且不可记忆。
-        if (forceAsk) {
-            return EvalResult(Verdict.ASK, emptyList(), rememberDisabledReason = appContext.getString(R.string.tool_shizuku_confirmation_reason))
-        }
-
-        // 3) 不可静态判定 → 必须弹窗、不可记忆（内置白名单也不适用）。
+        // 2) 不可静态判定 → 必须弹窗、不可记忆（内置白名单也不适用）。
         if (!analysis.analyzable) {
             return EvalResult(
                 Verdict.ASK,

@@ -209,6 +209,8 @@ android {
 
     kotlinOptions {
         jvmTarget = "17"
+        // 2核4G 小机器提速：跳过运行时断言生成（debug 包无影响）
+        freeCompilerArgs += listOf("-Xno-param-assertions", "-Xno-call-assertions", "-Xno-receiver-assertions")
     }
 
     buildFeatures {

@@ -49,7 +49,9 @@ data class ChatSessionEntity(
     /** 会话绑定的工作流持久化状态；null 表示无状态。 */
     val workflowState: String? = null,
     val backendInstanceId: String? = null,
-    val workspaceId: String? = null
+    val workspaceId: String? = null,
+    /** 会话绑定的角色卡 id；null = 跟随全局角色，"" = 显式默认角色（不注入人设）。 */
+    val roleId: String? = null
 ) {
     @get:Ignore
     val workspaceRef: WorkspaceRef?
@@ -80,7 +82,8 @@ data class ChatSessionEntity(
         parentId = parentId,
         subagentType = subagentType,
         workflowId = workflowId,
-        workflowState = workflowState
+        workflowState = workflowState,
+        roleId = roleId
     )
 
     companion object {
@@ -110,7 +113,8 @@ data class ChatSessionEntity(
             parentId = session.parentId,
             subagentType = session.subagentType,
             workflowId = session.workflowId,
-            workflowState = session.workflowState
+            workflowState = session.workflowState,
+            roleId = session.roleId
         )
     }
 }

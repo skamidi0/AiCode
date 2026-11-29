@@ -1,6 +1,7 @@
 package com.aicode.feature.agent.presentation.component
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,10 +12,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import com.aicode.core.ui.AdaptiveModalBottomSheet
 import androidx.compose.material3.Text
@@ -69,12 +70,25 @@ internal fun ModelIconButton(
     forceOpenSheet: Boolean = false,
     onSelectSuccessInOnboarding: (() -> Unit)? = null,
     onSheetDismiss: (() -> Unit)? = null,
-    runModelTest: (suspend (AIProviderConfig, String) -> ModelTestResult)? = null
+    runModelTest: (suspend (AIProviderConfig, String) -> ModelTestResult)? = null,
+    /** 长按模型图标跳转设置页「AI 供应商」（模型设置）；null 时长按不响应。 */
+    onOpenModelSettings: (() -> Unit)? = null
 ) {
     var showSheet by remember { mutableStateOf(false) }
     val effectiveShowSheet = showSheet || forceOpenSheet
 
-    IconButton(onClick = { showSheet = true }, modifier = modifier.size(36.dp)) {
+    // 长按与单击并存：单击开模型弹层，长按跳模型设置页（combinedClickable 自带按压反馈）。
+    Box(
+        modifier = modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .combinedClickable(
+                onClick = { showSheet = true },
+                onLongClick = { onOpenModelSettings?.invoke() },
+                onLongClickLabel = stringResource(R.string.model_icon_long_press_settings)
+            ),
+        contentAlignment = Alignment.Center
+    ) {
         ModelLogoIcon(modelName = provider?.effectiveModel.orEmpty(), size = 20.dp)
     }
 

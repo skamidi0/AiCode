@@ -171,6 +171,8 @@ internal fun SettingsRow(
     trailing: (@Composable RowScope.() -> Unit)? = null,
     subtitle: String? = null,
     enabled: Boolean = true,
+    /** 自定义前置内容（如角色头像）；非空时替代 [icon]。 */
+    leading: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val baseModifier = modifier
@@ -181,7 +183,10 @@ internal fun SettingsRow(
         modifier = baseModifier.alpha(if (enabled) 1f else 0.5f),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (icon != null) {
+        if (leading != null) {
+            leading()
+            Spacer(Modifier.width(Spacing.md))
+        } else if (icon != null) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,

@@ -731,6 +731,10 @@ fun AIChatPanel(
     onboardingStep: OnboardingStep? = null,
     onSelectModelInOnboarding: (() -> Unit)? = null,
     onDismissModelSheetInOnboarding: (() -> Unit)? = null,
+    /** 长按输入栏模型图标跳转设置页「AI 供应商」（模型设置）。 */
+    onOpenModelSettings: () -> Unit = {},
+    /** 角色抽屉里的「管理角色」跳设置页「角色卡」。 */
+    onOpenCharacterSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val agentState by viewModel.agentState.collectAsStateWithLifecycle()
@@ -741,6 +745,13 @@ fun AIChatPanel(
     val subAgentCards by viewModel.subAgentCards.collectAsStateWithLifecycle()
 
     val currentSessionId by viewModel.currentSessionId.collectAsStateWithLifecycle()
+
+    // 角色：顶栏胶囊 + 底部抽屉切换。切换后下一轮系统提示词随 ActiveCharacterRepository 变化。
+    val characterViewModel: com.aicode.feature.character.presentation.ActiveCharacterViewModel =
+        androidx.hilt.navigation.compose.hiltViewModel()
+    val characterHeader by characterViewModel.state.collectAsStateWithLifecycle()
+    var showRoleSheet by remember { mutableStateOf(false) }
+    LaunchedEffect(currentSessionId) { characterViewModel.attachSession(currentSessionId) }
     // 工具卡片入场调度：只排本次浏览期间新追加到尾部的 TOOL 消息，逐个错开淡入。
     // 换会话时调度器重建，新会话的存量消息不入场。
     val entryScheduler = remember(currentSessionId) { MessageEntryScheduler() }
@@ -975,8 +986,9 @@ fun AIChatPanel(
     }
     val activeModel = activeProvider?.effectiveModel.orEmpty()
     val activeModelMetadata = activeProvider?.let { modelMetadata[modelMetadataKey(it.id, activeModel)] }
-    val canUploadFiles = projectRoot.isNotBlank() && activeModelMetadata?.supportsTools == true
-    val canUploadImages = projectRoot.isNotBlank()
+    // 上传门控放开：入口不再因「未开工作区」或「模型不支持工具」置灰（无工作区时选完文件会提示先开工作区）。
+    val canUploadFiles = true
+    val canUploadImages = true
     val reasoningEffort by viewModel.currentSessionReasoningEffort.collectAsStateWithLifecycle()
     val fastMode by viewModel.currentSessionFastMode.collectAsStateWithLifecycle()
 
@@ -1162,7 +1174,34 @@ fun AIChatPanel(
         }
     }
 
-    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+    // 选文件 / 选照片前先申请存储权限：MT 等第三方管理器返回的私有 Provider URI 在缺权限时
+    // openInputStream 直接抛异常，回退读真实路径同样要该权限（读取兜底见 PickedUriReader）。
+    var pendingPickLaunch by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val storagePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
+        // 无论授权与否都继续打开选择器：SAF / 系统选择器自身可读，权限只给回退路径兜底。
+        val launch = pendingPickLaunch
+        pendingPickLaunch = null
+        launch?.invoke()
+    }
+    fun launchWithStoragePermission(action: () -> Unit) {
+        val granted = android.content.pm.PackageManager.PERMISSION_GRANTED ==
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                context, android.Manifest.permission.READ_EXTERNAL_STORAGE
+            )
+        if (granted) {
+            action()
+        } else {
+            pendingPickLaunch = action
+            storagePermissionLauncher.launch(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+    }
+
+    // 文件选择器：主路径 ACTION_GET_CONTENT（GetMultipleContents，MT 等第三方管理器可出现在来源列表），
+    // 启动失败回退 SAF 的 OpenMultipleDocuments。
+    val filePickerFallback = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        handlePickedAttachments(uris, images = false)
+    }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         handlePickedAttachments(uris, images = false)
     }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
@@ -1620,6 +1659,23 @@ fun AIChatPanel(
             onStop = { id -> viewModel.stopAgentSession(id) }
         )
     ) {
+        if (showRoleSheet) {
+            RoleSheet(
+                activeId = characterHeader.activeId,
+                cards = characterHeader.cards,
+                sessionBound = characterHeader.sessionBound,
+                onSelect = { id ->
+                    characterViewModel.selectRole(id)
+                    showRoleSheet = false
+                },
+                onSetGlobalDefault = { characterViewModel.promoteToGlobal() },
+                onManage = {
+                    showRoleSheet = false
+                    onOpenCharacterSettings()
+                },
+                onDismiss = { showRoleSheet = false }
+            )
+        }
         Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -1645,7 +1701,10 @@ fun AIChatPanel(
                 gitActive = gitActive,
                 pluginEntries = pluginEntries,
                 pluginLanguageTag = pluginLanguageTag,
-                onPluginEntry = onPluginEntry
+                onPluginEntry = onPluginEntry,
+                roleName = characterHeader.activeName,
+                roleAvatar = characterHeader.activeAvatar,
+                onOpenRoleSheet = { showRoleSheet = true }
             )
         }
     ) { padding ->
@@ -1921,13 +1980,24 @@ fun AIChatPanel(
                 onRemoveAttachment = ::removePendingAttachment,
                 canUploadFiles = canUploadFiles,
                 canUploadImages = canUploadImages,
-                onUploadFile = { filePicker.launch(arrayOf("*/*")) },
+                onUploadFile = {
+                    launchWithStoragePermission {
+                        try {
+                            filePicker.launch("*/*")
+                        } catch (e: Exception) {
+                            filePickerFallback.launch(arrayOf("*/*"))
+                        }
+                    }
+                },
                 onUploadImage = {
-                    imagePicker.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                    )
+                    launchWithStoragePermission {
+                        imagePicker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    }
                 },
                 onTakePhoto = ::takePhoto,
+                onOpenModelSettings = onOpenModelSettings,
                 slashCommands = slashCommands,
                 fileMentionState = fileMentionState,
                 onFileMentionOpen = viewModel::requestFileMention,

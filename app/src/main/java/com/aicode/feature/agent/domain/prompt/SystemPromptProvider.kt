@@ -39,7 +39,8 @@ class SystemPromptProvider @Inject constructor(
     private val promptFragmentCatalog: PromptFragmentCatalog,
     private val containerInstaller: ContainerInstaller,
     private val agentDefinitionRepository: AgentDefinitionRepository,
-    private val executionModeHolder: ExecutionModeHolder
+    private val executionModeHolder: ExecutionModeHolder,
+    private val activeCharacterRepository: com.aicode.feature.character.domain.ActiveCharacterRepository
 ) {
     // 抽象独立的 Source
     interface PromptSource {
@@ -302,7 +303,12 @@ class SystemPromptProvider @Inject constructor(
         )
 
         // 4. 压缩空清单展开留下的多余空行；稳定基线在前、动态内容集中在末尾片段，均利于 KV Cache。
-        return collapseBlankLines(staticContent)
+        // 5. 若启用了一张角色卡，把「人设」放在最前（会短暂打破首段缓存，但用户主动换角色时本就应换上下文）。
+        val persona = activeCharacterRepository.buildPersonaBlock(
+            sessionId = agentContext.sessionId,
+            projectRoot = agentContext.projectRoot
+        )
+        return collapseBlankLines(if (persona != null) "$persona\n\n$staticContent" else staticContent)
     }
 
     /**

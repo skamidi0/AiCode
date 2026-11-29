@@ -60,55 +60,10 @@ sealed interface UpdateCheckResult {
 class UpdateCheckService @Inject constructor(
     @param:ApplicationContext private val context: Context
 ) {
+    // 定制版：不发任何网络请求，直接返回「已是最新」，手动点检查更新也显示已是最新、无升级弹窗。
+    @Suppress("UNUSED_PARAMETER")
     suspend fun checkForUpdate(currentVersion: String, channel: UpdateChannel): UpdateCheckResult =
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val req = okhttp3.Request.Builder()
-                    .url("$GITHUB_RELEASES_API?per_page=50")
-                    .header("Accept", "application/vnd.github+json")
-                    .build()
-                SHARED_CLIENT.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) {
-                        return@use UpdateCheckResult.Error("HTTP ${resp.code}")
-                    }
-                    val body = resp.body?.string().orEmpty()
-                    val array = runCatching { JsonParser.parseString(body).asJsonArray }
-                        .getOrNull()
-                        ?: return@use UpdateCheckResult.Error(context.getString(R.string.about_parse_version_failed))
-
-                    val releases = array.mapNotNull { el ->
-                        val obj = el.asJsonObject
-                        val tag = obj.get("tag_name")?.asString ?: return@mapNotNull null
-                        val version = parseVersionTag(tag) ?: return@mapNotNull null
-                        ReleaseInfo(
-                            version = version,
-                            rawTag = tag,
-                            notes = obj.get("body")?.asString.orEmpty(),
-                            prerelease = obj.get("prerelease")?.asBoolean ?: false,
-                            assets = parseAssets(obj)
-                        )
-                    }
-
-                    val updates = releases
-                        .filter { if (channel == UpdateChannel.STABLE) !it.prerelease else true }
-                        .filter { compareVersions(it.version, currentVersion) > 0 }
-                        .sortedWith { a, b -> compareVersions(b.version, a.version) }
-
-                    if (updates.isEmpty()) {
-                        UpdateCheckResult.UpToDate
-                    } else {
-                        val versionUpdates = updates.map { toVersionUpdate(it) }
-                        UpdateCheckResult.NewVersion(
-                            UpdateInfo(
-                                latestTag = versionUpdates.first().tag,
-                                changelog = versionUpdates.joinToString("\n\n") { "${it.tag}\n${it.changelog}" },
-                                updates = versionUpdates
-                            )
-                        )
-                    }
-                }
-            }.getOrElse { UpdateCheckResult.Error(it.message ?: context.getString(R.string.about_network_error)) }
-        }
+        UpdateCheckResult.UpToDate
 
     private fun toVersionUpdate(release: ReleaseInfo): VersionUpdate {
         val notes = release.notes.trim()

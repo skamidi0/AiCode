@@ -12,6 +12,7 @@ import com.aicode.feature.agent.domain.container.CommandEngine
 import com.aicode.feature.agent.domain.shizuku.ShizukuManager
 import com.aicode.feature.agent.domain.shizuku.ShizukuState
 import com.aicode.feature.agent.domain.session.AgentRunStateStore
+import com.aicode.core.util.PickedUriReader
 import com.aicode.feature.plugin.data.PluginBackupPermissionRepository
 import com.aicode.feature.plugin.data.PluginDevPackageBuilder
 import com.aicode.feature.plugin.data.PluginDevSettingsRepository
@@ -279,7 +280,7 @@ class PluginsViewModel @Inject constructor(
         _importState.value = PluginImportState.Reading
         viewModelScope.launch(Dispatchers.IO) {
             val result = try {
-                context.contentResolver.openInputStream(uri)?.use { manager.preview(it) }
+                PickedUriReader.openInput(context, uri)?.use { manager.preview(it) }
                     ?: PluginPreviewResult.Failed(listOf(PluginError(PluginErrorCode.ARCHIVE_UNREADABLE)))
             } catch (e: IOException) {
                 FileLogger.w(TAG, "打开插件包失败", e)

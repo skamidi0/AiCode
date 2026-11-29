@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import com.aicode.R
 import com.aicode.core.util.ImageDownscaler
+import com.aicode.core.util.PickedUriReader
 import com.aicode.feature.agent.domain.model.AgentImage
 import com.aicode.feature.agent.presentation.AgentAttachment
 import com.aicode.feature.workspace.domain.FileAccessProvider
@@ -198,7 +199,7 @@ internal suspend fun copyUriToWorkspace(
         // 先流式落入 cache 临时文件再走 BitmapFactory.decodeFile，避免最高 40MB 原图整份读入 Java 堆。
         val tempFile = File.createTempFile("aicode-img-", ".upload", context.cacheDir)
         try {
-            val totalWritten = context.contentResolver.openInputStream(uri)?.use { input ->
+            val totalWritten = PickedUriReader.openInput(context, uri)?.use { input ->
                 tempFile.outputStream().use { output ->
                     val buffer = ByteArray(16 * 1024)
                     var total = 0L
@@ -233,7 +234,7 @@ internal suspend fun copyUriToWorkspace(
         }
     } else {
         // 普通附件流式落盘：不再整份读进内存，于是文件多大都不会顶爆堆
-        sizeBytes = context.contentResolver.openInputStream(uri)?.use { input ->
+        sizeBytes = PickedUriReader.openInput(context, uri)?.use { input ->
             fileAccess.writeStream(containerPath, input, overwrite = true)
         } ?: error(unreadableFileMessage(context))
         image = null
@@ -253,10 +254,17 @@ internal suspend fun copyUriToWorkspace(
 }
 
 private fun Context.displayName(uri: Uri): String {
-    return contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-        val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-        if (index >= 0 && cursor.moveToFirst()) cursor.getString(index).orEmpty() else ""
-    }.orEmpty()
+    val queried = runCatching {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (index >= 0 && cursor.moveToFirst()) cursor.getString(index).orEmpty() else ""
+        }
+    }.getOrNull().orEmpty()
+    if (queried.isNotBlank()) return queried
+    // 取不到 OpenableColumns（第三方私有 Provider 常见）：回退 URI 末段并 URL 解码，中文名不乱码。
+    val segment = uri.lastPathSegment?.substringAfterLast('/').orEmpty()
+    if (segment.isBlank()) return ""
+    return runCatching { java.net.URLDecoder.decode(segment, "UTF-8") }.getOrDefault(segment)
 }
 
 private fun Context.contentSize(uri: Uri): Long? {
