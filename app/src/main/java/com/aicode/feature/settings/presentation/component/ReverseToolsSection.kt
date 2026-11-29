@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.aicode.core.theme.Spacing
 import com.aicode.feature.reverse.ReverseToolsInstaller
+import com.aicode.feature.settings.presentation.ReverseToolsViewModel
 import kotlinx.coroutines.launch
 
 /** 逆向分析工具链：radare2 + DexSQL 一键装进容器，AI 可调用（R2 / DexSql 工具）。 */

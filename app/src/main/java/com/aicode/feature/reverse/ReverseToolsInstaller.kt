@@ -104,7 +104,11 @@ class ReverseToolsInstaller @Inject constructor(
             File(rootDir, "bin").mkdirs()
             onLog("下载 DexSQL $DEXSQL_VERSION（约 19MB）…")
             download(DEXSQL_URL, dexsqlBin) { p -> onLog("下载 DexSQL ${p}%") }
-            val check = sh("chmod 755 '$CONTAINER_HOME/bin/dexsql' && '$CONTAINER_HOME/bin/dexsql' --version")
+            // Alpine(musl) 里补 glibc 兼容层，失败不阻断（Ubuntu/Debian 不需要）
+            val check = sh(
+                "if [ -f /etc/alpine-release ]; then apk add --no-cache gcompat >/dev/null 2>&1; fi; " +
+                    "chmod 755 '$CONTAINER_HOME/bin/dexsql' && '$CONTAINER_HOME/bin/dexsql' --version"
+            )
             onLog(check.take(400))
             isDexSqlReady()
         }.getOrElse {

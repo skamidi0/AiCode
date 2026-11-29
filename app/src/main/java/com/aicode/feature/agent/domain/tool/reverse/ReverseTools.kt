@@ -47,7 +47,7 @@ class R2Tool @Inject constructor(
         if (!installer.isContainerReady()) return ToolResult.Error(
             "容器未就绪：先在终端完成容器初始化", code = "CONTAINER_NOT_READY"
         )
-        val cmds = args["commands"]?.jsonPrimitive?.contentOrNull?.trim().ifBlank { "aaa; afl" }
+        val cmds = args["commands"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().ifBlank { "aaa; afl" }
         val timeout = (args["timeoutSeconds"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 120L)
             .coerceIn(10L, 600L) * 1000L
         val out = installer.runR2(file, cmds, timeout)
