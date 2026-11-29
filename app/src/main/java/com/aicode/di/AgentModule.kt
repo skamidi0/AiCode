@@ -39,6 +39,8 @@ import com.aicode.feature.agent.domain.tool.container.TerminalSessionTool
 import com.aicode.feature.agent.domain.tool.explorer.ListFilesTool
 import com.aicode.feature.agent.domain.tool.explorer.SearchCodeTool
 import com.aicode.feature.agent.domain.tool.root.RootTool
+import com.aicode.feature.agent.domain.tool.reverse.DexSqlTool
+import com.aicode.feature.agent.domain.tool.reverse.R2Tool
 import com.aicode.feature.agent.domain.tool.unpack.UnpackApkTool
 import com.aicode.feature.agent.domain.tool.shizuku.ShizukuTool
 import com.aicode.feature.agent.domain.tool.skill.LoadSkillTool
@@ -378,6 +380,8 @@ object AgentModule {
         shizukuTool: ShizukuTool,
         rootTool: RootTool,
         unpackApkTool: UnpackApkTool,
+        r2Tool: R2Tool,
+        dexSqlTool: DexSqlTool,
         terminalSessionTool: TerminalSessionTool,
         listFilesTool: ListFilesTool,
         searchCodeTool: SearchCodeTool,
@@ -405,6 +409,8 @@ object AgentModule {
             register("Shizuku", shizukuTool)
             register("Root", rootTool)
             register("UnpackApk", unpackApkTool)
+            register("R2", r2Tool)
+            register("DexSql", dexSqlTool)
             register("terminal", terminalSessionTool)
             register("list", listFilesTool)
             register("search", searchCodeTool)

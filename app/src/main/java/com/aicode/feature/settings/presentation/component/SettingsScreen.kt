@@ -127,12 +127,12 @@ import kotlinx.coroutines.delay
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.ArrowLeft
 import compose.icons.feathericons.Package
+import compose.icons.feathericons.Cpu
 import compose.icons.feathericons.BarChart2
 import compose.icons.feathericons.Book
 import compose.icons.feathericons.BookOpen
 import compose.icons.feathericons.Box
 import compose.icons.feathericons.Cloud
-import compose.icons.feathericons.Cpu
 import compose.icons.feathericons.Download
 import compose.icons.feathericons.FileText
 import compose.icons.feathericons.Globe
@@ -219,6 +219,7 @@ internal enum class SettingsSection(@param:StringRes val titleRes: Int) {
     BackgroundRun(R.string.settings_category_background),
     RemoteServers(R.string.settings_remote_servers),
     Unpack(R.string.settings_unpack),
+    Reverse(R.string.settings_reverse),
     SessionManagement(R.string.settings_session_management),
     SessionDetail(R.string.settings_session_detail),
     Storage(R.string.settings_storage),
@@ -1719,6 +1720,7 @@ fun SettingsScreen(
                     )
                 }
                 SettingsSection.Unpack -> UnpackSection()
+                SettingsSection.Reverse -> ReverseToolsSection()
                 SettingsSection.BackgroundRun -> BackgroundRunSection(
                     keepaliveEnabled = keepaliveEnabled,
                     onToggleKeepalive = { viewModel.setKeepaliveEnabled(it) },
@@ -2580,6 +2582,13 @@ internal fun SettingsMenu(
                 title = stringResource(SettingsSection.Unpack.titleRes),
                 subtitle = "取包 / 壳检测 / root 内存脱壳，AI 可调用",
                 onClick = { onOpen(SettingsSection.Unpack) }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Cpu,
+                title = stringResource(SettingsSection.Reverse.titleRes),
+                subtitle = "radare2 / DexSQL，AI 可调用",
+                onClick = { onOpen(SettingsSection.Reverse) }
             )
             PluginSettingsRows(pluginPages, PluginUiSlots.SETTINGS_ENVIRONMENT, pluginLanguageTag, onOpenPluginPage)
         }
