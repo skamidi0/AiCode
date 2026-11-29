@@ -126,6 +126,7 @@ import com.aicode.feature.plugin.presentation.displayName
 import kotlinx.coroutines.delay
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.ArrowLeft
+import compose.icons.feathericons.Package
 import compose.icons.feathericons.BarChart2
 import compose.icons.feathericons.Book
 import compose.icons.feathericons.BookOpen
@@ -217,6 +218,7 @@ internal enum class SettingsSection(@param:StringRes val titleRes: Int) {
     RootPermission(R.string.settings_root_permission),
     BackgroundRun(R.string.settings_category_background),
     RemoteServers(R.string.settings_remote_servers),
+    Unpack(R.string.settings_unpack),
     SessionManagement(R.string.settings_session_management),
     SessionDetail(R.string.settings_session_detail),
     Storage(R.string.settings_storage),
@@ -1716,6 +1718,7 @@ fun SettingsScreen(
                         onSetSkipConfirm = rootViewModel::setSkipConfirm
                     )
                 }
+                SettingsSection.Unpack -> UnpackSection()
                 SettingsSection.BackgroundRun -> BackgroundRunSection(
                     keepaliveEnabled = keepaliveEnabled,
                     onToggleKeepalive = { viewModel.setKeepaliveEnabled(it) },
@@ -2570,6 +2573,13 @@ internal fun SettingsMenu(
                 icon = FeatherIcons.Server,
                 title = stringResource(SettingsSection.RemoteServers.titleRes),
                 onClick = { onOpen(SettingsSection.RemoteServers) }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Package,
+                title = stringResource(SettingsSection.Unpack.titleRes),
+                subtitle = "取包 / 壳检测 / root 内存脱壳，AI 可调用",
+                onClick = { onOpen(SettingsSection.Unpack) }
             )
             PluginSettingsRows(pluginPages, PluginUiSlots.SETTINGS_ENVIRONMENT, pluginLanguageTag, onOpenPluginPage)
         }

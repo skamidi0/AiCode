@@ -1,0 +1,143 @@
+package com.aicode.feature.agent.domain.tool.unpack
+
+import android.content.Context
+import com.aicode.feature.agent.domain.tool.AgentTool
+import com.aicode.feature.agent.domain.tool.ParameterType
+import com.aicode.feature.agent.domain.tool.ToolCapability
+import com.aicode.feature.agent.domain.tool.ToolParameter
+import com.aicode.feature.agent.domain.tool.ToolPermissionPolicy
+import com.aicode.feature.agent.domain.tool.ToolResult
+import com.aicode.feature.unpack.UnpackEngine
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import java.io.File
+import javax.inject.Inject
+
+/**
+ * 给 Agent 用的脱壳工具：传包名（或 APK 路径）+ 模式，直接返回输出目录与 dex 清单。
+ *
+ * 模式：
+ * - static：取包后提取 classes*.dex（不需要 root；加固包只有壳 dex）
+ * - memory：root 读目标进程内存 dump（真脱壳；需要 root 已授权）
+ * - auto：有 root 走 memory，没有走 static
+ */
+class UnpackApkTool @Inject constructor(
+    @param:ApplicationContext private val context: Context
+) : AgentTool() {
+
+    override val name = "UnpackApk"
+
+    override val description =
+        "脱壳 APK：按包名取包并提取 dex。mode=memory 时用 root 扫描目标进程内存（能拿到加固包解密后的业务 dex，" +
+            "需 root 已开启；目标未运行会自动拉起）；mode=static 只做静态提取（免 root，加固包无效）；" +
+            "默认 auto 有 root 走内存、否则走静态。返回输出目录与 dex 文件清单。"
+
+    override val capabilities = setOf(ToolCapability.EXECUTE_COMMANDS)
+    override val permissionPolicy = ToolPermissionPolicy.ASK
+
+    override val parameters: Map<String, ToolParameter> = mapOf(
+        "package" to ToolParameter(
+            name = "package",
+            type = ParameterType.STRING,
+            description = "目标应用包名，例如 com.example.app；与 apkPath 二选一",
+            required = false
+        ),
+        "apkPath" to ToolParameter(
+            name = "apkPath",
+            type = ParameterType.STRING,
+            description = "本地 APK 文件绝对路径；与 package 二选一",
+            required = false
+        ),
+        "mode" to ToolParameter(
+            name = "mode",
+            type = ParameterType.STRING,
+            description = "auto | static | memory，默认 auto",
+            required = false
+        )
+    )
+
+    override suspend fun execute(args: Map<String, JsonElement>): ToolResult {
+        val pkg = args["package"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val apkPath = args["apkPath"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val mode = args["mode"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+            .ifBlank { "auto" }
+
+        val apks: List<File> = when {
+            apkPath.isNotBlank() -> listOf(File(apkPath)).filter { it.exists() }
+            pkg.isNotBlank() -> UnpackEngine.acquireApks(context, pkg)
+            else -> return ToolResult.Error("缺少参数：package 或 apkPath", code = "BAD_ARGS")
+        }
+        if (apks.isEmpty()) {
+            return ToolResult.Error(
+                "取不到 APK：包不存在，或系统限制了读取他人 APK（可改用 mode=memory + package）",
+                code = "APK_NOT_FOUND"
+            )
+        }
+
+        val packers = UnpackEngine.detectPackers(apks)
+        val stamp = System.currentTimeMillis()
+        val tag = pkg.ifBlank { apks.first().nameWithoutExtension }
+
+        val useMemory = when (mode) {
+            "memory" -> true
+            "static" -> false
+            else -> pkg.isNotBlank() && UnpackEngine.isRootReady()
+        }
+
+        if (useMemory) {
+            if (pkg.isBlank()) {
+                return ToolResult.Error("mode=memory 需要 package 参数（要按进程 dump）", code = "BAD_ARGS")
+            }
+            if (!UnpackEngine.isRootReady()) {
+                return ToolResult.Error("设备未获得 root，无法读目标进程内存；改用 mode=static", code = "ROOT_NOT_READY")
+            }
+            val out = File(context.filesDir, "unpack/$tag/memory-$stamp")
+            val outcome = UnpackEngine.rootMemoryDump(context, pkg, out)
+            val ext = UnpackEngine.exportToExternal(context, out, "$tag-memory-$stamp")
+            return if (outcome.ok) {
+                ToolResult.Success(
+                    JsonPrimitive(
+                        buildString {
+                            append("脱壳完成（root 内存 dump）\n")
+                            append("包名：$pkg\n")
+                            append("输出目录：${out.absolutePath}\n")
+                            if (ext != null) append("外部副本：${ext.absolutePath}\n")
+                            append("dex 数量：${outcome.dexFiles.size}\n")
+                            outcome.dexFiles.forEach { append("- $it\n") }
+                            if (packers.isNotEmpty()) append("壳特征：${packers.joinToString { it.name }}\n")
+                            append(outcome.detail.take(400))
+                        }
+                    )
+                )
+            } else {
+                ToolResult.Partial(
+                    JsonPrimitive("root 内存 dump 未产出 dex。日志：\n${outcome.detail.take(800)}"),
+                    message = outcome.title
+                )
+            }
+        }
+
+        val out = File(context.filesDir, "unpack/$tag/static-$stamp")
+        val dex = UnpackEngine.staticExtract(apks, out)
+        val ext = UnpackEngine.exportToExternal(context, out, "$tag-static-$stamp")
+        return ToolResult.Success(
+            JsonPrimitive(
+                buildString {
+                    append("静态提取完成（免 root）\n")
+                    append("APK：${apks.joinToString { it.name }}\n")
+                    append("输出目录：${out.absolutePath}\n")
+                    if (ext != null) append("外部副本：${ext.absolutePath}\n")
+                    append("dex 数量：${dex.size}\n")
+                    dex.forEach { append("- ${it.name} ${it.length() / 1024} KB\n") }
+                    if (packers.isNotEmpty()) {
+                        append("壳特征：${packers.joinToString { it.name }}\n")
+                        append("提示：加固包的静态提取通常只有壳 dex，业务代码需 mode=memory（root）")
+                    }
+                }
+            )
+        )
+    }
+}

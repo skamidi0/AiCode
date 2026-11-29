@@ -142,6 +142,7 @@
     <string name="settings_models_fetch_failed">拉取失败</string>
     <string name="settings_log">日志</string>
     <string name="settings_permissions">工具授权</string>
+    <string name="settings_unpack">脱壳工具</string>
     <string name="settings_remote_servers">连接与同步</string>
     <string name="settings_shizuku">Shizuku</string>
     <string name="settings_shizuku_status_not_installed">未安装</string>

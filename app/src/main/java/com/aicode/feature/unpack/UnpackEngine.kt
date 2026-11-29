@@ -1,0 +1,254 @@
+package com.aicode.feature.unpack
+
+import android.content.Context
+import android.content.pm.PackageManager
+import com.aicode.feature.root.domain.RootShell
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.security.MessageDigest
+import java.util.zip.ZipFile
+
+/** 可供脱壳的目标应用。 */
+data class UnpackAppInfo(
+    val packageName: String,
+    val label: String,
+    val versionName: String,
+    val apkPath: String,
+    val isSystem: Boolean,
+    val isRunning: Boolean = false
+)
+
+/** 命中的加固壳特征。 */
+data class PackerHit(val name: String, val evidence: List<String>)
+
+/** 一次脱壳执行的结果。 */
+data class UnpackOutcome(
+    val ok: Boolean,
+    val title: String,
+    val detail: String,
+    val outDir: String? = null,
+    val dexFiles: List<String> = emptyList(),
+    val packers: List<PackerHit> = emptyList()
+)
+
+/**
+ * 脱壳引擎：取包 / 壳检测 / 静态提取 / root 内存 dump。
+ *
+ * 通道能力（重要，别在 UI 里含糊）：
+ * - root：可读目标进程内存，能拿到运行时解密后的 dex（真脱壳）。
+ * - shizuku / 免 root：SELinux 不允许读别的进程内存，只能「取包 + 静态提取」，
+ *   对已加固的包拿不到业务 dex —— 这是系统限制，不是实现偷懒。
+ */
+object UnpackEngine {
+
+    private const val TAG = "UnpackEngine"
+    private const val DUMPER_ASSET = "unpack/dumper.dex"
+    private const val DUMPER_REMOTE = "/data/local/tmp/aicode_unpack/dumper.dex"
+    private const val MAX_STATIC_DEX = 200
+
+    /** 已知壳的特征：zip 条目路径里出现即判定。 */
+    private val PACKER_SIGNATURES: List<Pair<String, List<String>>> = listOf(
+        "360加固" to listOf("libjiagu", "libjiagu_art", "libjiagu_x86", "libprotectclass"),
+        "腾讯乐固" to listOf("libshella", "libshellx", "libshell-super", "0oo00l111l1l", "libtosprotection"),
+        "梆梆加固" to listOf("libdexhelper", "libsecexe", "libsecmain", "secneo", "libddog"),
+        "爱加密" to listOf("libexec.so", "libexecmain", "ijiami.dat", "ijiami"),
+        "网易易盾" to listOf("libnesec", "libnqshield"),
+        "阿里聚安全" to listOf("libmobisec", "libmobisec.so"),
+        "百度加固" to listOf("libbaiduprotect", "baiduprotect"),
+        "娜迦" to listOf("libfdog", "libedog"),
+        "顶象" to listOf("libx3g", "libx3g.so"),
+        "DexProtector" to listOf("dexprotector", "libdexprotector"),
+        "AppSealing" to listOf("libappsealing", "appsealing"),
+        "Virbox" to listOf("libvdog", "virbox"),
+        "几维安全" to listOf("libkwscmm", "libkwscr"),
+        "珊瑚灵御" to listOf("libcoral", "coralreef")
+    )
+
+    suspend fun listApps(context: Context, includeSystem: Boolean = false): List<UnpackAppInfo> =
+        withContext(Dispatchers.IO) {
+            val pm = context.packageManager
+            val apps = runCatching {
+                pm.getInstalledApplications(0)
+            }.getOrDefault(emptyList())
+
+            apps.asSequence()
+                .filter { includeSystem || (it.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) == 0 }
+                .filter { pm.getLaunchIntentForPackage(it.packageName) != null }
+                .map { ai ->
+                    UnpackAppInfo(
+                        packageName = ai.packageName,
+                        label = runCatching { ai.loadLabel(pm).toString() }.getOrDefault(ai.packageName),
+                        versionName = runCatching {
+                            pm.getPackageInfo(ai.packageName, 0).versionName.orEmpty()
+                        }.getOrDefault(""),
+                        apkPath = ai.sourceDir.orEmpty(),
+                        isSystem = (ai.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
+                    )
+                }
+                .sortedBy { it.label.lowercase() }
+                .toList()
+        }
+
+    /** 取目标应用的全部 APK（base + split）。免 root 直接读 sourceDir，多数系统允许。 */
+    suspend fun acquireApks(context: Context, packageName: String): List<File> =
+        withContext(Dispatchers.IO) {
+            val pm = context.packageManager
+            val info = runCatching {
+                pm.getApplicationInfo(packageName, 0)
+            }.getOrNull() ?: return@withContext emptyList()
+            val paths = linkedSetOf<String>()
+            info.sourceDir?.let(paths::add)
+            info.splitSourceDirs?.let(paths::addAll)
+            paths.map { File(it) }.filter { it.exists() && it.length() > 0 }
+        }
+
+    suspend fun detectPackers(apks: List<File>): List<PackerHit> = withContext(Dispatchers.IO) {
+        val evidenceByName = linkedMapOf<String, MutableList<String>>()
+        apks.forEach { apk ->
+            runCatching {
+                ZipFile(apk).use { zip ->
+                    zip.entries().asSequence().forEach { entry ->
+                        val name = entry.name.lowercase()
+                        PACKER_SIGNATURES.forEach { (packer, keys) ->
+                            if (keys.any { name.contains(it) }) {
+                                evidenceByName.getOrPut(packer) { mutableListOf() }
+                                    .add("${apk.name}: ${entry.name}")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        evidenceByName.map { (name, ev) ->
+            PackerHit(name, ev.distinct().take(6))
+        }
+    }
+
+    /** 静态提取：把 apk 内 classes*.dex 原样取出。对加固包通常只有壳的 dex。 */
+    suspend fun staticExtract(apks: List<File>, outDir: File): List<File> = withContext(Dispatchers.IO) {
+        outDir.mkdirs()
+        val written = mutableListOf<File>()
+        apks.forEachIndexed { index, apk ->
+            runCatching {
+                ZipFile(apk).use { zip ->
+                    zip.entries().asSequence()
+                        .filter { entry ->
+                            val n = entry.name
+                            !entry.isDirectory && n.endsWith(".dex") && n.count { it == '/' } == 0
+                        }
+                        .take(MAX_STATIC_DEX)
+                        .forEach { entry ->
+                            val name = if (apks.size > 1) "apk${index}_${entry.name}" else entry.name
+                            val target = File(outDir, name)
+                            zip.getInputStream(entry).use { input ->
+                                target.outputStream().use { output -> input.copyTo(output) }
+                            }
+                            if (isValidDex(target)) written.add(target) else target.delete()
+                        }
+                }
+            }
+        }
+        written
+    }
+
+    /**
+     * root 内存脱壳：把 dumper.dex 推到 /data/local/tmp，用 app_process 以 uid0 扫描目标进程内存。
+     * 目标未运行时先拉起，等 5 秒再取 pid。
+     */
+    suspend fun rootMemoryDump(
+        context: Context,
+        packageName: String,
+        outDir: File,
+        timeoutMs: Long = 240_000L
+    ): UnpackOutcome = withContext(Dispatchers.IO) {
+        val dumper = ensureDumperAsset(context)
+            ?: return@withContext UnpackOutcome(
+                ok = false, title = "脱壳失败", detail = "内置 dumper.dex 缺失（assets/unpack/dumper.dex）"
+            )
+
+        outDir.mkdirs()
+        // root 写入的文件默认 644/root 所有，app 仍可读；最后统一放宽权限便于导出。
+        val cmd = buildString {
+            append("D=/data/local/tmp/aicode_unpack; mkdir -p \$D; ")
+            append("cp '${dumper.absolutePath}' \$D/dumper.dex; chmod 644 \$D/dumper.dex; ")
+            append("PID=\$(pidof -s $packageName); ")
+            append("if [ -z \"\$PID\" ]; then monkey -p $packageName -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 5; PID=\$(pidof -s $packageName); fi; ")
+            append("if [ -z \"\$PID\" ]; then echo NO_PID; exit 3; fi; ")
+            append("echo TARGET_PID=\$PID; ")
+            append("CLASSPATH=\$D/dumper.dex /system/bin app_process /system/bin com.aicode.unpack.Dumper \$PID '${outDir.absolutePath}'; ")
+            append("RC=\$?; chmod -R 755 '${outDir.absolutePath}' 2>/dev/null; exit \$RC")
+        }
+
+        val result = RootShell.run(cmd, timeoutMs)
+        val dexFiles = outDir.listFiles { f -> f.isFile && f.name.endsWith(".dex") }
+            ?.sortedBy { it.name }
+            .orEmpty()
+        val noPid = result.output.contains("NO_PID")
+        val dumpedLine = result.output.lineSequence().firstOrNull { it.startsWith("RESULT ") }
+
+        UnpackOutcome(
+            ok = dexFiles.isNotEmpty(),
+            title = when {
+                dexFiles.isNotEmpty() -> "root 内存脱壳完成"
+                noPid -> "目标进程未启动"
+                else -> "未 dump 到 dex"
+            },
+            detail = buildString {
+                append(result.output.takeLast(1200))
+                if (dumpedLine == null && dexFiles.isNotEmpty()) append("\n落盘 ${dexFiles.size} 个 dex")
+            }.trim(),
+            outDir = outDir.absolutePath,
+            dexFiles = dexFiles.map { it.name }
+        )
+    }
+
+    /** 把内部产物同步一份到外部目录（/sdcard/Android/data/<pkg>/files/unpack），方便文件管理器查看。 */
+    suspend fun exportToExternal(context: Context, sourceDir: File, tag: String): File? =
+        withContext(Dispatchers.IO) {
+            val root = context.getExternalFilesDir("unpack") ?: return@withContext null
+            val dest = File(root, tag)
+            dest.mkdirs()
+            sourceDir.listFiles().orEmpty().forEach { f ->
+                runCatching {
+                    if (f.isFile) f.copyTo(File(dest, f.name), overwrite = true)
+                }
+            }
+            dest
+        }
+
+    suspend fun isRootReady(): Boolean = RootShell.detect().ready
+
+    private fun ensureDumperAsset(context: Context): File? = runCatching {
+        val target = File(context.filesDir, "unpack-tools/dumper.dex")
+        target.parentFile?.mkdirs()
+        val assetBytes = context.assets.open(DUMPER_ASSET).use { it.readBytes() }
+        val same = target.exists() && target.length().toInt() == assetBytes.size &&
+            target.readBytes().contentEquals(assetBytes)
+        if (!same) target.writeBytes(assetBytes)
+        target
+    }.getOrNull()
+
+    private fun isValidDex(file: File): Boolean = runCatching {
+        if (file.length() < 0x70) return false
+        file.inputStream().use { input ->
+            val magic = ByteArray(8)
+            if (input.read(magic) != 8) return false
+            magic[0] == 'd'.code.toByte() && magic[1] == 'e'.code.toByte() &&
+                magic[2] == 'x'.code.toByte() && magic[3] == '\n'.code.toByte()
+        }
+    }.getOrDefault(false)
+
+    fun md5(file: File): String = runCatching {
+        val md = MessageDigest.getInstance("MD5")
+        file.inputStream().use { input ->
+            val buf = ByteArray(8192)
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        md.digest().joinToString("") { "%02x".format(it) }
+    }.getOrDefault("")
+}

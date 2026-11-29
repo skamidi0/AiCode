@@ -39,6 +39,7 @@ import com.aicode.feature.agent.domain.tool.container.TerminalSessionTool
 import com.aicode.feature.agent.domain.tool.explorer.ListFilesTool
 import com.aicode.feature.agent.domain.tool.explorer.SearchCodeTool
 import com.aicode.feature.agent.domain.tool.root.RootTool
+import com.aicode.feature.agent.domain.tool.unpack.UnpackApkTool
 import com.aicode.feature.agent.domain.tool.shizuku.ShizukuTool
 import com.aicode.feature.agent.domain.tool.skill.LoadSkillTool
 import com.aicode.feature.agent.domain.tool.question.AskUserQuestionTool
@@ -376,6 +377,7 @@ object AgentModule {
         executeCommandTool: ExecuteCommandTool,
         shizukuTool: ShizukuTool,
         rootTool: RootTool,
+        unpackApkTool: UnpackApkTool,
         terminalSessionTool: TerminalSessionTool,
         listFilesTool: ListFilesTool,
         searchCodeTool: SearchCodeTool,
@@ -402,6 +404,7 @@ object AgentModule {
             register("Bash", executeCommandTool)
             register("Shizuku", shizukuTool)
             register("Root", rootTool)
+            register("UnpackApk", unpackApkTool)
             register("terminal", terminalSessionTool)
             register("list", listFilesTool)
             register("search", searchCodeTool)
