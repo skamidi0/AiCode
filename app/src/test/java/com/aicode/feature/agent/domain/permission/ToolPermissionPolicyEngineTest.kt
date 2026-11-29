@@ -45,7 +45,9 @@ class ToolPermissionPolicyEngineTest {
         coEvery { repo.loadEffectiveForCurrentProject() } returns rules.toList()
         val safety = mockk<ToolSafetySettingsRepository>(relaxed = true)
         coEvery { safety.isSafetyInterceptionDisabled() } returns safetyDisabled
-        return ToolPermissionPolicyEngine(repo, safety, appContext())
+        val root = mockk<com.aicode.feature.root.domain.RootSettingsRepository>(relaxed = true)
+        every { root.current() } returns com.aicode.feature.root.domain.RootSettings()
+        return ToolPermissionPolicyEngine(repo, safety, root, appContext())
     }
 
     private fun tool(vararg caps: ToolCapability): AgentTool {
@@ -618,7 +620,7 @@ class ToolPermissionPolicyEngineTest {
             PermissionRule("Bash", "git pull")
         )
         coEvery { repo.loadEffectiveForCurrentProject() } returns listOf(PermissionRule("writeFile", "*"))
-        val e = ToolPermissionPolicyEngine(repo, mockk(relaxed = true), appContext())
+        val e = ToolPermissionPolicyEngine(repo, mockk(relaxed = true), rootSettings(), appContext())
         val captured = e.captureProject("/project-a")
 
         val write = e.evaluate(tool(ToolCapability.WRITE_WORKSPACE), "writeFile", emptyMap(), AgentMode.BUILD, captured)
@@ -634,7 +636,7 @@ class ToolPermissionPolicyEngineTest {
     fun explicitProjectRemember_dedupesAndWritesOnlyCapturedProject() = runTest {
         val repo = mockk<PermissionRulesRepository>(relaxed = true)
         val project = mockk<PermissionRulesRepository.ProjectContext>()
-        val e = ToolPermissionPolicyEngine(repo, mockk(relaxed = true), appContext())
+        val e = ToolPermissionPolicyEngine(repo, mockk(relaxed = true), rootSettings(), appContext())
 
         e.remember("Bash", listOf("git pull", "git pull", "ls"), project)
 
@@ -650,7 +652,7 @@ class ToolPermissionPolicyEngineTest {
     fun remember_dedupesAndAddsEach() = runTest {
         val repo = mockk<PermissionRulesRepository>(relaxed = true)
         coEvery { repo.add(any(), any()) } just runs
-        val e = ToolPermissionPolicyEngine(repo, mockk(relaxed = true), appContext())
+        val e = ToolPermissionPolicyEngine(repo, mockk(relaxed = true), rootSettings(), appContext())
 
         e.remember("Bash", listOf("git pull", "git pull", "ls"), PermissionScope.PROJECT)
 
@@ -659,3 +661,10 @@ class ToolPermissionPolicyEngineTest {
         coVerify { repo.add(PermissionScope.PROJECT, PermissionRule("Bash", "ls", PermissionDecision.ALLOW)) }
     }
 }
+
+    /** 测试用 Root 设置：跳过逐次确认关闭，走正常评估分支。 */
+    private fun rootSettings(): com.aicode.feature.root.domain.RootSettingsRepository {
+        val root = mockk<com.aicode.feature.root.domain.RootSettingsRepository>(relaxed = true)
+        every { root.current() } returns com.aicode.feature.root.domain.RootSettings()
+        return root
+    }
