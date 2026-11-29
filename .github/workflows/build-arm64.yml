@@ -15,6 +15,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # versionCode 由 `git rev-list --count HEAD` 生成，浅克隆会算成 1，
+          # 必须拉全量历史，否则商店/覆盖安装会把新包当成旧包。
+          fetch-depth: 0
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -43,6 +47,9 @@ jobs:
 
       - name: Make gradlew executable
         run: chmod +x ./gradlew
+
+      - name: Unit tests（角色卡解析）
+        run: ./gradlew :app:testArmsoloDebugUnitTest --tests "*CharacterCardCodecTest*" --console=plain
 
       - name: Assemble arm64 debug
         run: |
