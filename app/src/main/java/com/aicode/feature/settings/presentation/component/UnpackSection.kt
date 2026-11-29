@@ -59,6 +59,7 @@ fun UnpackSection() {
     var log by remember { mutableStateOf("") }
     var packers by remember { mutableStateOf<List<PackerHit>>(emptyList()) }
     var autoLaunch by remember { mutableStateOf(true) }
+    var duration by remember { mutableStateOf(20) }
 
     LaunchedEffect(Unit) {
         rootReady = UnpackEngine.isRootReady()
@@ -173,6 +174,16 @@ fun UnpackSection() {
                     }
                 }
 
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                    Text("采样时长", style = MaterialTheme.typography.bodySmall)
+                    listOf(15, 30, 60).forEach { sec ->
+                        OutlinedButton(
+                            enabled = busy.isBlank(),
+                            onClick = { duration = sec }
+                        ) { Text(if (duration == sec) "● ${sec}s" else "${sec}s") }
+                    }
+                }
+
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Switch(checked = autoLaunch, onCheckedChange = { autoLaunch = it })
                     Text(
@@ -239,23 +250,40 @@ fun UnpackSection() {
                         onClick = {
                             scope.launch {
                                 busy = "root"
-                                log = "正在拉起目标应用并用 root 扫描内存…（首次可能弹 su 授权）"
-                                val out = File(context.filesDir, "unpack/${current.packageName}/root-${System.currentTimeMillis()}")
-                                val outcome = UnpackEngine.rootMemoryDump(context, current.packageName, out, launchIfNeeded = autoLaunch)
-                                val ext = UnpackEngine.exportToExternal(context, out, "${current.packageName}-root")
+                                log = "eBPF 引擎启动中：会挂 uprobe 边跑边记，静置 ${duration} 秒后回收并回填字节码…（首次可能弹 su 授权）"
+                                val stamp = System.currentTimeMillis()
+                                val out = File(context.filesDir, "unpack/${current.packageName}/ebpf-$stamp")
+                                val first = UnpackEngine.rootEbpfDump(
+                                    context, current.packageName, out, duration, autoLaunch
+                                )
+                                var used = "eBPF"
+                                var outcome = first
+                                if (!first.ok) {
+                                    // 内核没开 BPF / 内核版本太旧时退回到裸内存扫描
+                                    log = "eBPF 未产出 dex，改用内存扫描兜底…\n" + first.detail
+                                    val fallback = File(context.filesDir, "unpack/${current.packageName}/scan-$stamp")
+                                    outcome = UnpackEngine.rootMemoryDump(
+                                        context, current.packageName, fallback, launchIfNeeded = false
+                                    )
+                                    used = "内存扫描兜底"
+                                }
+                                val extDir = if (outcome.ok) File(outcome.outDir.orEmpty()) else out
+                                val ext = UnpackEngine.exportToExternal(context, extDir, "${current.packageName}-root-$stamp")
                                 log = buildString {
-                                    append(outcome.title).append('\n').append(outcome.detail)
+                                    append("[").append(used).append("] ").append(outcome.title).append('\n')
+                                    append(outcome.detail)
                                     if (outcome.dexFiles.isNotEmpty()) {
                                         append("\n\n共 ${outcome.dexFiles.size} 个 dex：\n")
                                         outcome.dexFiles.forEach { append("· $it\n") }
                                     }
                                     append("\n目录：${outcome.outDir}")
                                     if (ext != null) append("\n外部副本：${ext.absolutePath}")
+                                    append("\n引擎：eBPFDexDumper v0.2.8（GPL-3.0，github.com/chinleez/eBPFDexDumper-rs）")
                                 }
                                 busy = ""
                             }
                         }
-                    ) { Text(if (rootReady) "Root 内存脱壳" else "Root 不可用") }
+                    ) { Text(if (rootReady) "Root 运行时脱壳" else "Root 不可用") }
                 }
 
                 if (busy.isNotBlank()) {

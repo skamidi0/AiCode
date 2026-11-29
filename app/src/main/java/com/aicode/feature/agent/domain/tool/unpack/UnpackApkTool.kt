@@ -51,6 +51,12 @@ class UnpackApkTool @Inject constructor(
             description = "本地 APK 文件绝对路径；与 package 二选一",
             required = false
         ),
+        "seconds" to ToolParameter(
+            name = "seconds",
+            type = ParameterType.INTEGER,
+            description = "eBPF 采样秒数，默认 20；越长记录的已执行方法越多（指令抽取壳回填更完整），建议 15~60",
+            required = false
+        ),
         "launch" to ToolParameter(
             name = "launch",
             type = ParameterType.BOOLEAN,
@@ -103,13 +109,20 @@ class UnpackApkTool @Inject constructor(
             val out = File(context.filesDir, "unpack/$tag/memory-$stamp")
             val launch = args["launch"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase()
                 ?.let { it == "true" || it == "1" } ?: true
-            val outcome = UnpackEngine.rootMemoryDump(context, pkg, out, launchIfNeeded = launch)
+            val seconds = args["seconds"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 20
+            var outcome = UnpackEngine.rootEbpfDump(context, pkg, out, seconds, launch)
+            var engine = "eBPF"
+            if (!outcome.ok) {
+                val fallback = java.io.File(context.filesDir, "unpack/$tag/scan-$stamp")
+                outcome = UnpackEngine.rootMemoryDump(context, pkg, fallback, launchIfNeeded = false)
+                engine = "内存扫描兜底"
+            }
             val ext = UnpackEngine.exportToExternal(context, out, "$tag-memory-$stamp")
             return if (outcome.ok) {
                 ToolResult.Success(
                     JsonPrimitive(
                         buildString {
-                            append("脱壳完成（root 内存 dump）\n")
+                            append("脱壳完成（$engine）\n")
                             append("包名：$pkg\n")
                             append("输出目录：${out.absolutePath}\n")
                             if (ext != null) append("外部副本：${ext.absolutePath}\n")

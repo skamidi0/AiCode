@@ -44,6 +44,7 @@ object UnpackEngine {
 
     private const val TAG = "UnpackEngine"
     private const val DUMPER_ASSET = "unpack/dumper.dex"
+    private const val EBPF_ASSET = "unpack/eBPFDexDumper"
     private const val DUMPER_REMOTE = "/data/local/tmp/aicode_unpack/dumper.dex"
     private const val MAX_STATIC_DEX = 200
 
@@ -209,6 +210,58 @@ object UnpackEngine {
             dexFiles = dexFiles.map { it.relativeTo(outDir).path }
         )
     }
+
+    /**
+     * 首选 root 引擎：eBPFDexDumper（github.com/chinleez/eBPFDexDumper-rs，GPL-3.0）。
+     *
+     * 和裸内存扫描的区别：它用 eBPF uprobe 挂在 ART 解释器/Nterp 上，边跑边记录「真正执行过的方法」，
+     * 退出时把被壳抽掉的 code_item 字节码回填进 dex —— 指令抽取壳（360/爱加密那类）只有这样才修得回来。
+     * 所以必须让目标真的跑起来并操作一段时间（durationSeconds），不是静态读一次内存。
+     */
+    suspend fun rootEbpfDump(
+        context: Context,
+        packageName: String,
+        outDir: File,
+        durationSeconds: Int = 20,
+        launchIfNeeded: Boolean = true,
+        timeoutMs: Long = (durationSeconds + 90).toLong() * 1000L
+    ): UnpackOutcome = withContext(Dispatchers.IO) {
+        val bin = ensureEbpfAsset(context)
+            ?: return@withContext UnpackOutcome(false, "eBPF 引擎缺失", "assets/unpack/eBPFDexDumper 不存在")
+        outDir.mkdirs()
+        val cmd = buildString {
+            append("D=/data/local/tmp/aicode_ebpf; mkdir -p \$D; ")
+            append("cp '${bin.absolutePath}' \$D/ebpf; chmod 755 \$D/ebpf; ")
+            if (launchIfNeeded) {
+                append("if [ -z \"\$(pidof $packageName)\" ]; then monkey -p $packageName -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 4; fi; ")
+            }
+            append("mkdir -p '${outDir.absolutePath}'; ")
+            append("cd '${outDir.absolutePath}'; ")
+            append("\$D/ebpf dump -n $packageName -o '${outDir.absolutePath}' > '${outDir.absolutePath}/run.log' 2>&1 & EP=\$!; ")
+            append("echo EBPF_PID=\$EP; sleep $durationSeconds; ")
+            append("kill -INT \$EP 2>/dev/null; i=0; while kill -0 \$EP 2>/dev/null; do i=\$((i+1)); [ \$i -gt 40 ] && break; sleep 1; done; ")
+            append("kill -9 \$EP 2>/dev/null; wait \$EP 2>/dev/null; echo EXIT=\$?; ")
+            append("chmod -R 755 '${outDir.absolutePath}' 2>/dev/null; echo ---LOG---; tail -n 100 '${outDir.absolutePath}/run.log'")
+        }
+        val result = RootShell.run(cmd, timeoutMs)
+        val dexFiles = outDir.walkTopDown().filter { it.isFile && it.name.endsWith(".dex") }
+            .sortedBy { it.path }.toList()
+        UnpackOutcome(
+            ok = dexFiles.isNotEmpty(),
+            title = if (dexFiles.isNotEmpty()) "eBPF 运行时脱壳完成" else "eBPF 脱壳未产出 dex",
+            detail = result.output.takeLast(1600).trim(),
+            outDir = outDir.absolutePath,
+            dexFiles = dexFiles.map { it.relativeTo(outDir).path }
+        )
+    }
+
+    private fun ensureEbpfAsset(context: Context): File? = runCatching {
+        val target = File(context.filesDir, "unpack-tools/eBPFDexDumper")
+        target.parentFile?.mkdirs()
+        val bytes = context.assets.open(EBPF_ASSET).use { it.readBytes() }
+        if (!target.exists() || target.length().toInt() != bytes.size) target.writeBytes(bytes)
+        target
+    }.getOrNull()
 
     /** 把内部产物同步一份到外部目录（/sdcard/Android/data/<pkg>/files/unpack），方便文件管理器查看。 */
     suspend fun exportToExternal(context: Context, sourceDir: File, tag: String): File? =

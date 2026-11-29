@@ -1,0 +1,4 @@
+eBPFDexDumper v0.2.8 (android arm64)
+source: https://github.com/chinleez/eBPFDexDumper-rs
+license: GPL-3.0-or-later
+sha256: fa4ad777ef98a6579799b1fa4a4cab889fd1986817840bd53c8da79c60891cf9
