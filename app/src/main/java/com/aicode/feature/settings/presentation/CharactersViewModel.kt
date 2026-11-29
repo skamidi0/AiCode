@@ -177,6 +177,8 @@ class CharactersViewModel @Inject constructor(
             withContext(Dispatchers.IO) {
                 repository.delete(id)
                 repository.deleteAvatar(id)
+                // 清掉所有指向这张卡的会话绑定，否则那些会话的人设会静默失效。
+                activeRepository.clearSessionBindings(id)
             }
             refresh()
         }

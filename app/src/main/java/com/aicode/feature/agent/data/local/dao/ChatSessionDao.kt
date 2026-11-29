@@ -132,6 +132,10 @@ interface ChatSessionDao {
     @Query("UPDATE chat_sessions SET roleId = :roleId WHERE id = :id")
     suspend fun updateRoleId(id: String, roleId: String?)
 
+    /** 角色卡被删除时，把指向它的会话绑定清成「本会话无角色」，避免人设静默失效。 */
+    @Query("UPDATE chat_sessions SET roleId = '' WHERE roleId = :cardId")
+    suspend fun clearRoleId(cardId: String)
+
     @Query("UPDATE chat_sessions SET reasoningEffort = :effort WHERE id = :id")
     suspend fun updateReasoningEffort(id: String, effort: String)
 

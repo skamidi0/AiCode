@@ -73,15 +73,29 @@ class TeamChatViewModel @Inject constructor(
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
+    /**
+     * 群聊记录文件名：团队名做非法字符替换。
+     * 名字本来含非法字符时（如 "A/B" 与 "A:B" 都会变成 "A_B"），追加短 hash 防撞名；
+     * 本来就是合法文件名的团队保持原文件名，兼容历史记录。
+     */
     private fun transcriptFile(team: String): File {
         val dir = File(context.filesDir, "team_chats").apply { mkdirs() }
+        val safe = team.replace(Regex("""[\\/:*?"<>|]"""), "_")
+        val name = if (safe == team) safe
+        else "$safe-${team.hashCode().toUInt().toString(16)}"
+        return File(dir, "$name.json")
+    }
+
+    /** 兼容改造前只按团队名落盘的旧文件。 */
+    private fun legacyTranscriptFile(team: String): File {
+        val dir = File(context.filesDir, "team_chats")
         val safe = team.replace(Regex("""[\\/:*?"<>|]"""), "_")
         return File(dir, "$safe.json")
     }
 
     private suspend fun loadTranscript(team: String): List<ChatLine> = withContext(Dispatchers.IO) {
         runCatching {
-            val file = transcriptFile(team)
+            val file = transcriptFile(team).takeIf { it.exists() } ?: legacyTranscriptFile(team)
             if (!file.exists()) emptyList()
             else json.decodeFromString(Transcript.serializer(), file.readText()).lines
         }.getOrDefault(emptyList())

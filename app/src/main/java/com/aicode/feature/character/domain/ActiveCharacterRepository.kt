@@ -72,6 +72,11 @@ class ActiveCharacterRepository @Inject constructor(
      * 与「未绑定、跟随全局」（数据库 null）区分开。
      * 同时记为「上次选择」，供新建会话沿用。
      */
+    /** 角色卡被删除后清理悬空引用：所有指向该卡的会话改为「本会话无角色」。 */
+    suspend fun clearSessionBindings(cardId: String) {
+        runCatching { chatSessionDao.clearRoleId(cardId) }
+    }
+
     suspend fun setSessionRole(sessionId: String, cardId: String?) {
         val stored = cardId ?: ""
         chatSessionDao.updateRoleId(sessionId, stored)
