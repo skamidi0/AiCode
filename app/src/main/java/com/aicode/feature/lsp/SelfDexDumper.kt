@@ -81,7 +81,7 @@ object SelfDexDumper {
                             if (n <= 0) break
                             got += n
                         }
-                        if (got < 0x70) return@while
+                        if (got < 0x70) break
                         for (i in 0..got - 0x70) {
                             if (!(buf[i] == 'd'.code.toByte() && buf[i + 1] == 'e'.code.toByte() &&
                                     buf[i + 2] == 'x'.code.toByte() && buf[i + 3] == '\n'.code.toByte() &&
