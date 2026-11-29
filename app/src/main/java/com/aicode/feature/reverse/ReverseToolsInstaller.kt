@@ -32,8 +32,14 @@ class ReverseToolsInstaller @Inject constructor(
     companion object {
         const val R2_VERSION = "6.2.6"
         const val DEXSQL_VERSION = "0.1.1"
+        const val DAE_VERSION = "0.1.17"
+        const val DDC_VERSION = "0.1.35"
         private const val R2_URL =
             "https://github.com/radareorg/radare2/releases/download/$R2_VERSION/radare2-$R2_VERSION-android-aarch64.tar.gz"
+        private const val DAE_URL =
+            "https://github.com/ejfkdev/dae/releases/download/v$DAE_VERSION/dae-Linux-arm64"
+        private const val DDC_URL =
+            "https://github.com/ejfkdev/ddc/releases/download/v$DDC_VERSION/ddc-v$DDC_VERSION-aarch64-unknown-linux-musl"
         private const val DEXSQL_URL =
             "https://github.com/LSPosed/dexsql-release/releases/download/v$DEXSQL_VERSION/dexsql-linux-arm64"
         private const val CONTAINER_HOME = "/root/.aicode/reverse"
@@ -43,11 +49,15 @@ class ReverseToolsInstaller @Inject constructor(
     val r2Dir: File get() = File(rootDir, "r2")
     val r2Bin: File get() = File(r2Dir, "bin/r2")
     val dexsqlBin: File get() = File(rootDir, "bin/dexsql")
+    val daeBin: File get() = File(rootDir, "bin/dae")
+    val ddcBin: File get() = File(rootDir, "bin/ddc")
     val workDir: File get() = File(rootDir, "work")
 
     fun isContainerReady(): Boolean = containerEngine.isContainerInstalled()
     fun isR2Ready(): Boolean = r2Bin.exists()
     fun isDexSqlReady(): Boolean = dexsqlBin.exists()
+    fun isDaeReady(): Boolean = daeBin.exists()
+    fun isDdcReady(): Boolean = ddcBin.exists()
 
     /** 容器里跑一句命令（不触发容器初始化，没装就返回提示）。 */
     private suspend fun sh(command: String, timeoutMs: Long = 180_000L): String {
@@ -143,6 +153,61 @@ class ReverseToolsInstaller @Inject constructor(
             append(" --sql '").append(sql.replace("'", "'\\''")).append("'")
         }
         return sh(cmd, timeoutMs)
+    }
+
+    suspend fun installDae(onLog: (String) -> Unit): Boolean = installBinary(
+        "Dae", DAE_URL, daeBin, 16L, onLog
+    )
+
+    suspend fun installDdc(onLog: (String) -> Unit): Boolean = installBinary(
+        "ddc", DDC_URL, ddcBin, 4L, onLog
+    )
+
+    private suspend fun installBinary(
+        label: String,
+        url: String,
+        target: File,
+        sizeMb: Long,
+        onLog: (String) -> Unit
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (target.exists()) {
+            onLog("$label 已安装：${target.absolutePath}")
+            return@withContext true
+        }
+        runCatching {
+            File(rootDir, "bin").mkdirs()
+            onLog("下载 $label（约 ${sizeMb}MB）…")
+            download(url, target) { p -> onLog("下载 $label ${p}%") }
+            val rel = target.relativeTo(rootDir).invariantSeparatorsPath
+            val check = sh("chmod 755 '$CONTAINER_HOME/$rel' && '$CONTAINER_HOME/$rel' --version")
+            onLog(check.take(300))
+            target.exists()
+        }.getOrElse {
+            onLog("$label 安装失败：${it.message}")
+            false
+        }
+    }
+
+    /** 跑 dae：command 里除了二进制，其余参数原样拼接，目标文件自动 stage 到容器。 */
+    /** [template] 里用 {file} 占位目标文件；不写则默认放在二进制后面。 */
+    suspend fun runDae(target: File, template: String, timeoutMs: Long = 180_000L): String {
+        if (!isDaeReady()) return "Dae 未安装：先去「逆向分析」安装"
+        return runStaged(daeBin, target, template, timeoutMs)
+    }
+
+    suspend fun runDdc(target: File, template: String, timeoutMs: Long = 180_000L): String {
+        if (!isDdcReady()) return "ddc 未安装：先去「逆向分析」安装"
+        return runStaged(ddcBin, target, template, timeoutMs)
+    }
+
+    private suspend fun runStaged(bin: File, target: File, template: String, timeoutMs: Long): String {
+        workDir.mkdirs()
+        val staged = File(workDir, target.name)
+        if (target.absolutePath != staged.absolutePath) target.copyTo(staged, overwrite = true)
+        val binRel = bin.relativeTo(rootDir).invariantSeparatorsPath
+        val fileArg = "'$CONTAINER_HOME/work/${staged.name.replace("'", "")}'"
+        val args = if (template.contains("{file}")) template.replace("{file}", fileArg) else "$fileArg $template"
+        return sh("'$CONTAINER_HOME/$binRel' $args", timeoutMs)
     }
 
     private fun download(url: String, target: File, onProgress: (Int) -> Unit) {

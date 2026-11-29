@@ -286,6 +286,38 @@ fun UnpackSection() {
                     ) { Text(if (rootReady) "Root 运行时脱壳" else "Root 不可用") }
                 }
 
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    OutlinedButton(
+                        enabled = busy.isBlank(),
+                        onClick = {
+                            scope.launch {
+                                busy = "lsp"
+                                log = "正在用 root 取回 LSP 模块产出…"
+                                val out = File(context.filesDir, "unpack/${current.packageName}/lsp-${System.currentTimeMillis()}")
+                                val outcome = UnpackEngine.collectLspDumps(context, current.packageName, out)
+                                val ext = UnpackEngine.exportToExternal(context, out, "${current.packageName}-lsp")
+                                log = buildString {
+                                    append(outcome.title).append('\n').append(outcome.detail)
+                                    if (outcome.dexFiles.isNotEmpty()) {
+                                        append("\n\n共 ${outcome.dexFiles.size} 个 dex：\n")
+                                        outcome.dexFiles.take(30).forEach { append("· $it\n") }
+                                    }
+                                    append("\n目录：${outcome.outDir}")
+                                    if (ext != null) append("\n外部副本：${ext.absolutePath}")
+                                }
+                                busy = ""
+                            }
+                        }
+                    ) { Text("收集 LSP 结果") }
+                }
+
+                Text(
+                    "LSP 通道用法：在 LSPosed 里启用「AiCode」模块 → 勾选目标应用 → 冷启动目标应用（模块会在 6 秒和 20 秒各扫一次内存）→ " +
+                        "回到这里点「收集 LSP 结果」。模块只 dump 内存 dex，不修复抽取壳的字节码，强壳仍建议用 eBPF。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
                 if (busy.isNotBlank()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(modifier = Modifier.height(18.dp))

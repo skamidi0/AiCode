@@ -93,6 +93,27 @@ class UnpackApkTool @Inject constructor(
         val stamp = System.currentTimeMillis()
         val tag = pkg.ifBlank { apks.first().nameWithoutExtension }
 
+        if (mode == "lsp") {
+            if (pkg.isBlank()) return ToolResult.Error("mode=lsp 需要 package 参数", code = "BAD_ARGS")
+            if (!UnpackEngine.isRootReady()) return ToolResult.Error("取回 LSP 结果需要 root（模块写在目标应用目录）", code = "ROOT_NOT_READY")
+            val out = File(context.filesDir, "unpack/$tag/lsp-$stamp")
+            val outcome = UnpackEngine.collectLspDumps(context, pkg, out)
+            val ext = UnpackEngine.exportToExternal(context, out, "$tag-lsp-$stamp")
+            return if (outcome.ok) ToolResult.Success(
+                JsonPrimitive(
+                    buildString {
+                        append("LSP 脱壳结果已取回\n输出目录：${out.absolutePath}\n")
+                        if (ext != null) append("外部副本：${ext.absolutePath}\n")
+                        append("dex 数量：${outcome.dexFiles.size}\n")
+                        outcome.dexFiles.forEach { append("- $it\n") }
+                    }
+                )
+            ) else ToolResult.Partial(
+                JsonPrimitive(outcome.detail),
+                message = outcome.title
+            )
+        }
+
         val useMemory = when (mode) {
             "memory" -> true
             "static" -> false

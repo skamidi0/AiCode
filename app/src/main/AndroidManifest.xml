@@ -27,6 +27,11 @@
         android:usesCleartextTraffic="true"
         android:localeConfig="@xml/locales_config">
 
+        <!-- LSPosed 模块声明：让 aicode 出现在 LSPosed 模块列表，激活后勾选目标应用即可在目标进程内脱壳 -->
+        <meta-data android:name="xposedmodule" android:value="true" />
+        <meta-data android:name="xposeddescription" android:value="AiCode 内置脱壳模块：在目标进程内扫描内存 dex 并落盘到 Android/data/&lt;pkg&gt;/files/aicode_lsp" />
+        <meta-data android:name="xposedminversion" android:value="93" />
+
         <!-- configChanges 自行接管旋转、窗口尺寸与系统深浅色切换：Compose 会跟着新 Configuration 重组，
              不重建 Activity 才能保住终端 TerminalView、编辑器未保存内容与聊天列表位置。
              故意不含 locale —— 语言切换仍走 MainActivity 里的 recreate 路径。 -->

@@ -38,6 +38,8 @@ fun ReverseToolsSection() {
     var log by remember { mutableStateOf("") }
     var r2Ready by remember { mutableStateOf(installer.isR2Ready()) }
     var dexsqlReady by remember { mutableStateOf(installer.isDexSqlReady()) }
+    var daeReady by remember { mutableStateOf(installer.isDaeReady()) }
+    var ddcReady by remember { mutableStateOf(installer.isDdcReady()) }
     val containerReady = installer.isContainerReady()
 
     Column(
@@ -117,6 +119,53 @@ fun ReverseToolsSection() {
                 }
             }
         ) { Text(if (dexsqlReady) "重装 DexSQL" else "安装 DexSQL") }
+
+        HorizontalDivider()
+
+        Text("ddc ${ReverseToolsInstaller.DDC_VERSION}", style = MaterialTheme.typography.titleMedium)
+        Text(
+            if (ddcReady) "已安装：${installer.ddcBin.absolutePath}" else "未安装（musl 静态版，约 4MB，Alpine 也能跑）",
+            style = MaterialTheme.typography.bodySmall
+        )
+        Text(
+            "DEX → Java 反编译，输出可用 javac 校验；适合脱壳后的业务 dex。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Button(
+            enabled = !busy && containerReady,
+            onClick = {
+                scope.launch {
+                    busy = true
+                    ddcReady = installer.installDdc { log = it }
+                    busy = false
+                }
+            }
+        ) { Text(if (ddcReady) "重装 ddc" else "安装 ddc") }
+
+        HorizontalDivider()
+
+        Text("dae ${ReverseToolsInstaller.DAE_VERSION}", style = MaterialTheme.typography.titleMedium)
+        Text(
+            if (daeReady) "已安装：${installer.daeBin.absolutePath}" else "未安装（Linux arm64，约 16MB；需 Ubuntu/Debian 容器）",
+            style = MaterialTheme.typography.bodySmall
+        )
+        Text(
+            "Flutter 专用：分析 libapp.so（Dart AOT snapshot），导出符号给 IDA/r2/Frida，也能反编译成 Dart。" +
+                "配合 eBPF 的 dumpso 先把 libapp.so 从内存抓出来。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Button(
+            enabled = !busy && containerReady,
+            onClick = {
+                scope.launch {
+                    busy = true
+                    daeReady = installer.installDae { log = it }
+                    busy = false
+                }
+            }
+        ) { Text(if (daeReady) "重装 dae" else "安装 dae") }
 
         if (busy) {
             Text("安装中…（下载走 GitHub，慢的话挂代理）", style = MaterialTheme.typography.bodySmall)

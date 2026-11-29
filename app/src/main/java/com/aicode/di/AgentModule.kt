@@ -39,6 +39,8 @@ import com.aicode.feature.agent.domain.tool.container.TerminalSessionTool
 import com.aicode.feature.agent.domain.tool.explorer.ListFilesTool
 import com.aicode.feature.agent.domain.tool.explorer.SearchCodeTool
 import com.aicode.feature.agent.domain.tool.root.RootTool
+import com.aicode.feature.agent.domain.tool.reverse.DaeTool
+import com.aicode.feature.agent.domain.tool.reverse.DdcTool
 import com.aicode.feature.agent.domain.tool.reverse.DexSqlTool
 import com.aicode.feature.agent.domain.tool.reverse.R2Tool
 import com.aicode.feature.agent.domain.tool.unpack.UnpackApkTool
@@ -382,6 +384,8 @@ object AgentModule {
         unpackApkTool: UnpackApkTool,
         r2Tool: R2Tool,
         dexSqlTool: DexSqlTool,
+        daeTool: DaeTool,
+        ddcTool: DdcTool,
         terminalSessionTool: TerminalSessionTool,
         listFilesTool: ListFilesTool,
         searchCodeTool: SearchCodeTool,
@@ -411,6 +415,8 @@ object AgentModule {
             register("UnpackApk", unpackApkTool)
             register("R2", r2Tool)
             register("DexSql", dexSqlTool)
+            register("Dae", daeTool)
+            register("Ddc", ddcTool)
             register("terminal", terminalSessionTool)
             register("list", listFilesTool)
             register("search", searchCodeTool)

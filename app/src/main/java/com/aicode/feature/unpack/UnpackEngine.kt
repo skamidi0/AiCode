@@ -263,6 +263,37 @@ object UnpackEngine {
         target
     }.getOrNull()
 
+    /**
+     * 取回 LSP 模块的产出：模块把 dex 写在目标应用自己的外部目录，
+     * 这里用 root 复制到本应用目录（模块进程 uid 不同，普通读取拿不到）。
+     */
+    suspend fun collectLspDumps(
+        context: Context,
+        packageName: String,
+        outDir: File,
+        timeoutMs: Long = 60_000L
+    ): UnpackOutcome = withContext(Dispatchers.IO) {
+        outDir.mkdirs()
+        val src = "/sdcard/Android/data/$packageName/files/aicode_lsp"
+        val cmd = buildString {
+            append("if [ -d '$src' ]; then cp -r '$src/.' '${outDir.absolutePath}/'; echo COPIED; else echo NO_DIR; fi; ")
+            append("chmod -R 755 '${outDir.absolutePath}' 2>/dev/null; ")
+            append("echo ---LIST---; ls -R '${outDir.absolutePath}' | head -n 200")
+        }
+        val result = RootShell.run(cmd, timeoutMs)
+        val dexFiles = outDir.walkTopDown().filter { it.isFile && it.name.endsWith(".dex") }
+            .sortedBy { it.path }.toList()
+        UnpackOutcome(
+            ok = dexFiles.isNotEmpty(),
+            title = if (dexFiles.isNotEmpty()) "LSP 结果已取回" else "没有 LSP 产出",
+            detail = if (result.output.contains("NO_DIR")) {
+                "目标目录不存在：先在 LSPosed 里启用 aicode 模块、勾选 $packageName，再冷启动目标应用，等 20 秒后重试。\n" + result.output.takeLast(600)
+            } else result.output.takeLast(1200),
+            outDir = outDir.absolutePath,
+            dexFiles = dexFiles.map { it.relativeTo(outDir).path }
+        )
+    }
+
     /** 把内部产物同步一份到外部目录（/sdcard/Android/data/<pkg>/files/unpack），方便文件管理器查看。 */
     suspend fun exportToExternal(context: Context, sourceDir: File, tag: String): File? =
         withContext(Dispatchers.IO) {
