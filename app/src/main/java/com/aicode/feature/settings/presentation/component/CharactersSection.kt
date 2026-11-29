@@ -27,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -151,6 +152,8 @@ internal fun CharactersSection(
             } else {
                 cards.forEachIndexed { index, card ->
                     if (index > 0) SettingsDivider()
+                    // 按卡 id 分组：列表重排序后，行内的菜单展开状态不会跟着位置迁移到另一张卡。
+                    key(card.id) {
                     CharacterCardRow(
                         card = card,
                         isActive = card.id == activeId,
@@ -175,6 +178,7 @@ internal fun CharactersSection(
                         onShare = { onExport(card) { file -> shareFile(context, file, card.name) } },
                         onDelete = { cardToDelete = card.id }
                     )
+                    }
                 }
             }
         }

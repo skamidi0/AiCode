@@ -73,6 +73,11 @@ class TeamChatViewModel @Inject constructor(
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
+    companion object {
+        /** 群聊只保留最近这么多条（内存与落盘一致）。 */
+        private const val MAX_LINES = 300
+    }
+
     /**
      * 群聊记录文件名：团队名做非法字符替换。
      * 名字本来含非法字符时（如 "A/B" 与 "A:B" 都会变成 "A_B"），追加短 hash 防撞名；
@@ -97,7 +102,7 @@ class TeamChatViewModel @Inject constructor(
         runCatching {
             val file = transcriptFile(team).takeIf { it.exists() } ?: legacyTranscriptFile(team)
             if (!file.exists()) emptyList()
-            else json.decodeFromString(Transcript.serializer(), file.readText()).lines
+            else json.decodeFromString(Transcript.serializer(), file.readText()).lines.takeLast(MAX_LINES)
         }.getOrDefault(emptyList())
     }
 
@@ -110,7 +115,7 @@ class TeamChatViewModel @Inject constructor(
                 transcriptFile(team).writeText(
                     json.encodeToString(
                         Transcript.serializer(),
-                        Transcript(team, lines, System.currentTimeMillis())
+                        Transcript(team, lines.takeLast(MAX_LINES), System.currentTimeMillis())
                     )
                 )
             }
@@ -238,8 +243,9 @@ class TeamChatViewModel @Inject constructor(
         }
     }
 
+    /** 内存/落盘都只保留最近 [MAX_LINES] 条，避免聊到几千条后每次 persist 都序列化整份文件。 */
     private fun appendLine(line: ChatLine) {
-        _state.value = _state.value.copy(lines = _state.value.lines + line)
+        _state.value = _state.value.copy(lines = (_state.value.lines + line).takeLast(MAX_LINES))
     }
 
     private fun replaceLine(index: Int, line: ChatLine) {
