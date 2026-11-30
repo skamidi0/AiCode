@@ -46,6 +46,10 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.SavedStateRegistry
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.aicode.MainActivity
 import com.aicode.R
 import com.aicode.core.util.FileLogger
@@ -113,6 +117,7 @@ class VScreenOverlayService : Service() {
         val owner = OverlayOwner().also { overlayOwner = it }
         val view = ComposeView(this).apply {
             setViewTreeLifecycleOwner(owner)
+            setViewTreeSavedStateRegistryOwner(owner)
             setViewTreeViewModelStoreOwner(owner)
             setContent {
                 val state by repository.state.collectAsState()
@@ -286,15 +291,18 @@ class VScreenOverlayService : Service() {
         }
     }
 
-    private class OverlayOwner : LifecycleOwner, ViewModelStoreOwner {
+    private class OverlayOwner : LifecycleOwner, SavedStateRegistryOwner, ViewModelStoreOwner {
         private val registry = LifecycleRegistry(this)
+        private val savedStateController = SavedStateRegistryController.create(this)
         private val store = ViewModelStore()
 
         init {
+            savedStateController.performRestore(null)
             registry.currentState = Lifecycle.State.RESUMED
         }
 
         override val lifecycle: Lifecycle get() = registry
+        override val savedStateRegistry: SavedStateRegistry get() = savedStateController.savedStateRegistry
         override val viewModelStore: ViewModelStore get() = store
 
         fun destroy() {
