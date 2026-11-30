@@ -21,6 +21,7 @@ local.properties
 
 # Signing (release keystore + passwords — never commit)
 *.jks
+!keystore/aicode-debug.jks
 *.keystore
 keystore.properties
 

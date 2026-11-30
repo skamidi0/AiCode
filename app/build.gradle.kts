@@ -91,6 +91,15 @@ android {
     buildToolsVersion = "35.0.0"
 
     signingConfigs {
+        // 固定 debug 签名：CI runner 每次都会自动生成不同的 ~/.android/debug.keystore，
+        // 导致每次出包签名都变、装机必须卸载重装。这里入库一份固定 keystore，
+        // debug / armsoloDebug 全部用它签名，后续版本可以直接覆盖安装。
+        create("stableDebug") {
+            storeFile = rootProject.file("keystore/aicode-debug.jks")
+            storePassword = "aicode123"
+            keyAlias = "aicode-debug"
+            keyPassword = "aicode123"
+        }
         create("release") {
             if (keystorePropertiesFile.exists()) {
                 storeFile = file(keystoreProperties["storeFile"] as String)
@@ -174,6 +183,7 @@ android {
         // release 已解压的容器 rootfs 与工作区项目在 debug 下不可见（需重新解压/clone），属预期隔离行为。
         debug {
             applicationIdSuffix = ".debug"
+            signingConfig = signingConfigs.getByName("stableDebug")
         }
         release {
             isMinifyEnabled = true

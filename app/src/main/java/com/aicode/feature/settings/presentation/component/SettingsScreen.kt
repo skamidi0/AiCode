@@ -1997,10 +1997,12 @@ fun SettingsScreen(
             androidx.hilt.navigation.compose.hiltViewModel()
         val teamAgents by teamsViewModel.agentOptions.collectAsStateWithLifecycle()
         val teamModels by teamsViewModel.modelOptions.collectAsStateWithLifecycle()
+        val teamProviders by teamsViewModel.providerOptions.collectAsStateWithLifecycle()
         LaunchedEffect(Unit) { teamsViewModel.refresh() }
         TeamCreateSheet(
             agents = teamAgents,
             models = teamModels,
+            providers = teamProviders,
             existing = editingTeam,
             onDismiss = {
                 showTeamCreateSheet = false

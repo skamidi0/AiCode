@@ -38,6 +38,7 @@ import com.aicode.core.ui.AdaptiveModalBottomSheet
 import com.aicode.core.ui.AppTextField
 import com.aicode.feature.settings.presentation.TeamAgentOption
 import com.aicode.feature.settings.presentation.TeamModelOption
+import com.aicode.feature.settings.presentation.TeamProviderOption
 import com.aicode.feature.team.domain.TeamDefinition
 import com.aicode.feature.team.domain.TeamForm
 import com.aicode.feature.team.domain.TeamMember
@@ -226,6 +227,7 @@ private fun EmptyTeamsState() {
 internal fun TeamCreateSheet(
     agents: List<TeamAgentOption>,
     models: List<TeamModelOption>,
+    providers: List<TeamProviderOption> = emptyList(),
     existing: TeamDefinition? = null,
     onDismiss: () -> Unit,
     onAutoCompose: (String, (List<TeamMember>?, String?) -> Unit) -> Unit,
@@ -239,6 +241,8 @@ internal fun TeamCreateSheet(
     var members by remember(existing?.name) { mutableStateOf(existing?.effectiveMembers() ?: emptyList()) }
     var showAgentPicker by remember { mutableStateOf(false) }
     var showModelPicker by remember { mutableStateOf(false) }
+    var customProviderId by remember { mutableStateOf(providers.firstOrNull()?.id.orEmpty()) }
+    var customModel by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var composing by remember { mutableStateOf(false) }
     var composeHint by remember { mutableStateOf<String?>(null) }
@@ -382,7 +386,7 @@ internal fun TeamCreateSheet(
                     onClick = { showAgentPicker = !showAgentPicker; showModelPicker = false }
                 ) { Text("从子代理添加") }
                 androidx.compose.material3.OutlinedButton(
-                    enabled = members.size < TeamDefinition.MAX_MEMBERS && models.isNotEmpty(),
+                    enabled = members.size < TeamDefinition.MAX_MEMBERS && providers.isNotEmpty(),
                     onClick = { showModelPicker = !showModelPicker; showAgentPicker = false }
                 ) { Text("从模型添加") }
             }
@@ -408,24 +412,72 @@ internal fun TeamCreateSheet(
             }
 
             if (showModelPicker) {
-                SettingsGroup {
-                    models.take(80).forEachIndexed { index, option ->
-                        if (index > 0) SettingsDivider()
-                        SettingsRow(
-                            title = option.model,
-                            subtitle = option.providerName,
-                            onClick = {
+                if (models.isNotEmpty()) {
+                    SettingsGroup {
+                        models.take(80).forEachIndexed { index, option ->
+                            if (index > 0) SettingsDivider()
+                            SettingsRow(
+                                title = option.model,
+                                subtitle = option.providerName,
+                                onClick = {
+                                    addMember(
+                                        TeamMember(
+                                            name = option.model.take(TeamDefinition.MAX_NAME_LENGTH),
+                                            providerId = option.providerId,
+                                            model = option.model
+                                        )
+                                    )
+                                    showModelPicker = false
+                                }
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    "自定义绑定模型",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    "提供商列表里没有的模型，可以手动填模型名直接绑定；请求会按所选提供商 + 这个模型名发送。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (providers.isEmpty()) {
+                    Text("没有可用的 AI 提供商", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                        providers.forEach { provider ->
+                            androidx.compose.material3.TextButton(
+                                onClick = { customProviderId = provider.id }
+                            ) {
+                                Text(if (customProviderId == provider.id) "● ${provider.name}" else provider.name)
+                            }
+                        }
+                    }
+                    AppTextField(
+                        value = customModel,
+                        onValueChange = { customModel = it },
+                        label = "模型名（例如 deepseek-v4.1-flash）",
+                        placeholder = "按提供商实际接受的模型名填写"
+                    )
+                    androidx.compose.material3.OutlinedButton(
+                        enabled = customModel.isNotBlank() && customProviderId.isNotBlank(),
+                        onClick = {
+                            val provider = providers.firstOrNull { it.id == customProviderId }
+                            if (provider != null) {
                                 addMember(
                                     TeamMember(
-                                        name = option.model.take(TeamDefinition.MAX_NAME_LENGTH),
-                                        providerId = option.providerId,
-                                        model = option.model
+                                        name = customModel.trim().take(TeamDefinition.MAX_NAME_LENGTH),
+                                        providerId = provider.id,
+                                        model = customModel.trim()
                                     )
                                 )
-                                showModelPicker = false
+                                customModel = ""
                             }
-                        )
-                    }
+                        }
+                    ) { Text("添加自定义模型成员") }
                 }
             }
 

@@ -34,6 +34,12 @@ data class TeamAgentOption(
     val description: String
 )
 
+/** 团队页可选提供商（自定义模型绑定用）。 */
+data class TeamProviderOption(
+    val id: String,
+    val name: String
+)
+
 /** 团队页可选模型：提供商 + 模型名。 */
 data class TeamModelOption(
     val providerId: String,
@@ -63,6 +69,9 @@ class TeamsViewModel @Inject constructor(
     private val _agentOptions = MutableStateFlow<List<TeamAgentOption>>(emptyList())
     val agentOptions: StateFlow<List<TeamAgentOption>> = _agentOptions.asStateFlow()
 
+    private val _providerOptions = MutableStateFlow<List<TeamProviderOption>>(emptyList())
+    val providerOptions: StateFlow<List<TeamProviderOption>> = _providerOptions.asStateFlow()
+
     private val _modelOptions = MutableStateFlow<List<TeamModelOption>>(emptyList())
     val modelOptions: StateFlow<List<TeamModelOption>> = _modelOptions.asStateFlow()
 
@@ -87,7 +96,9 @@ class TeamsViewModel @Inject constructor(
         viewModelScope.launch {
             val providers = runCatching { aiProviderRepository.getAllProviders().first() }
                 .getOrDefault(emptyList())
-            _modelOptions.value = providers.filter { it.isEnabled }.flatMap { p ->
+                .filter { it.isEnabled }
+            _providerOptions.value = providers.map { TeamProviderOption(it.id, it.name) }
+            _modelOptions.value = providers.flatMap { p ->
                 p.models.map { m -> TeamModelOption(p.id, p.name, m) }
             }.distinctBy { Triple(it.providerId, it.model, it.providerName) }
         }
