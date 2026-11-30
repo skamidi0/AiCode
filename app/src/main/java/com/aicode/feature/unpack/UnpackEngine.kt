@@ -259,18 +259,50 @@ object UnpackEngine {
             append("chmod -R 755 '$out' 2>/dev/null; echo ---LOG---; tail -n 120 '$out/round1/run.log'")
         }
         val result = RootShell.run(cmd, timeoutMs)
-        val post = DexPostProcessor.process(outDir)
+        var post = DexPostProcessor.process(outDir)
+        var fallbackOutput = ""
+        var fallbackAttempted = false
+        var fallbackExit = -1
+        // eBPF uprobe 在部分 Android 内核/ROM 上会 attach 失败，或者目标壳根本不给
+        // ART 解释器执行机会。此时再用 maps-only：不挂 uprobe，只扫目标进程 maps，
+        // 至少把已经加载/解密到内存的 DEX 捞出来，避免“root 了但什么都没产出”。
+        if (post.uniqueCount == 0) {
+            fallbackAttempted = true
+            val fallback = RootShell.run(
+                buildString {
+                    append("D=/data/local/tmp/aicode_ebpf; mkdir -p \$D; ")
+                    append("cp '${bin.absolutePath}' \$D/ebpf; chmod 755 \$D/ebpf; ")
+                    if (launchIfNeeded) {
+                        append("if [ -z \"\$(pidof $packageName)\" ]; then monkey -p $packageName -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 4; fi; ")
+                    }
+                    append("mkdir -p '$out/maps-only'; cd '$out/maps-only'; ")
+                    append("\$D/ebpf dump -n $packageName -o '$out/maps-only' --probe-mode maps-only > run.log 2>&1; ")
+                    append("echo MAPS_EXIT=\$?; tail -n 120 run.log")
+                },
+                timeoutMs
+            )
+            fallbackExit = fallback.exitCode
+            fallbackOutput = fallback.output
+            post = DexPostProcessor.process(outDir)
+        }
         val soFiles = if (dumpSo) {
             outDir.walkTopDown().filter { it.isFile && it.name.endsWith(".so") }.toList()
         } else emptyList()
         UnpackOutcome(
             ok = post.uniqueCount > 0,
             title = when {
+                post.uniqueCount > 0 && fallbackAttempted ->
+                    "maps-only 内存扫描完成（业务 ${post.businessCount} / 壳 ${post.shellCount}）"
                 post.uniqueCount > 0 -> "eBPF 运行时脱壳完成（业务 ${post.businessCount} / 壳 ${post.shellCount}）"
-                else -> "eBPF 脱壳未产出 dex"
+                else -> "eBPF 与 maps-only 都未产出 dex"
             },
             detail = buildString {
-                append(result.output.takeLast(1400).trim())
+                append("eBPF exit=${result.exitCode}\n")
+                append(result.output.takeLast(1200).trim())
+                if (fallbackAttempted) {
+                    append("\n\n--- maps-only 兜底（exit=$fallbackExit）---\n")
+                    append(fallbackOutput.takeLast(1200).trim())
+                }
                 if (soFiles.isNotEmpty()) {
                     append("\n\n.so 抓取 ${soFiles.size} 个：")
                     soFiles.take(6).forEach { append("\n· ").append(it.name) }
