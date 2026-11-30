@@ -1,8 +1,17 @@
-name: build-arm64-skimd-r8
+name: build-arm64-skimd
 
-# 手动触发 + 推送到 custom 分支时自动构建
+# 推送到 custom 默认出 debug 快包；需要压体积时手动选择 r8。
 on:
   workflow_dispatch:
+    inputs:
+      variant:
+        description: "debug = 快速迭代；r8 = 最终压体积"
+        required: true
+        default: debug
+        type: choice
+        options:
+          - debug
+          - r8
   push:
     branches:
       - custom
@@ -12,6 +21,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      BUILD_VARIANT: ${{ github.event.inputs.variant || 'debug' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -53,15 +64,20 @@ jobs:
         continue-on-error: true
         run: ./gradlew :app:testArmsoloDebugUnitTest --tests "*CharacterCardCodecTest*" --console=plain
 
-      - name: Assemble arm64 skimd (R8)
+      - name: Assemble arm64 skimd (${{ env.BUILD_VARIANT }})
         run: |
-          ./gradlew :app:assembleArmsoloR8 \
+          if [ "$BUILD_VARIANT" = "r8" ]; then
+            TASK=assembleArmsoloR8
+          else
+            TASK=assembleArmsoloDebug
+          fi
+          ./gradlew ":app:$TASK" \
             --max-workers=4 --console=plain \
             -Dorg.gradle.jvmargs="-Xmx5120m -XX:MaxMetaspaceSize=1024m"
 
       - name: Verify APK
         run: |
-          APK=$(find app/build/outputs/apk/armsolo/r8 -name "*.apk" | head -n 1)
+          APK=$(find "app/build/outputs/apk/armsolo/$BUILD_VARIANT" -name "*.apk" | head -n 1)
           test -n "$APK"
           ls -lh "$APK"
           $ANDROID_HOME/build-tools/35.0.0/aapt2 dump badging "$APK" | grep -E "^package:|native-code"
@@ -69,6 +85,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: skimd-arm64-r8
-          path: app/build/outputs/apk/armsolo/r8/*.apk
+          name: skimd-arm64-${{ env.BUILD_VARIANT }}
+          path: app/build/outputs/apk/armsolo/${{ env.BUILD_VARIANT }}/*.apk
           retention-days: 14
