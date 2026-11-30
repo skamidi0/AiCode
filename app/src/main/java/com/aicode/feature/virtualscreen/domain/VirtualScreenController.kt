@@ -61,8 +61,8 @@ class VirtualScreenController @Inject constructor(
     fun setSize(widthDp: Int, heightDp: Int) {
         settingsRepository.update {
             it.copy(
-                widthDp = widthDp.coerceIn(VirtualScreenSettings.MIN_WIDTH_DP, VirtualScreenSettings.MAX_WIDTH_DP),
-                heightDp = heightDp.coerceIn(VirtualScreenSettings.MIN_HEIGHT_DP, VirtualScreenSettings.MAX_HEIGHT_DP)
+                widthDp = widthDp.coerceIn(VirtualScreenSettingsRepository.MIN_WIDTH_DP, VirtualScreenSettingsRepository.MAX_WIDTH_DP),
+                heightDp = heightDp.coerceIn(VirtualScreenSettingsRepository.MIN_HEIGHT_DP, VirtualScreenSettingsRepository.MAX_HEIGHT_DP)
             )
         }
     }
@@ -112,11 +112,11 @@ class VirtualScreenController @Inject constructor(
                 width,
                 height,
                 metrics.densityDpi,
-                flags,
                 null,
+                flags,
                 object : VirtualDisplay.Callback() {
-                    override fun onDisplayRemoved() {
-                        FileLogger.i(TAG, "virtual display removed")
+                    override fun onDisplayRemoved(display: VirtualDisplay) {
+                        FileLogger.i(TAG, "virtual display removed: ${display.displayId}")
                     }
                 },
                 mainHandler

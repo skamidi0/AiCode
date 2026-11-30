@@ -162,7 +162,7 @@ internal class VirtualScreenOverlayWindow(
         placeholderView.textSize = 12f
         placeholderView.gravity = Gravity.CENTER
         placeholderView.background = rounded(Color.parseColor("#22FFFFFF"), dp(14))
-        placeholderView.layoutWeight(1f)
+        placeholderView.layoutParams = LinearLayout.LayoutParams(0, 0, 1f)
         panel.addView(placeholderView)
 
         resizeHandle.text = "◻"
