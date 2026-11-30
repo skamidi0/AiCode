@@ -2513,12 +2513,10 @@
     <string name="usage_dialog_title">当前用量</string>
     <string name="usage_row_session_input">当前会话输入</string>
     <string name="usage_row_session_output">当前会话输出</string>
-    <string name="usage_row_requests">累计请求</string>
-    <string name="usage_row_input">累计输入</string>
-    <string name="usage_row_output">累计输出</string>
-    <string name="usage_row_cached">缓存读取</string>
-    <string name="usage_row_errors">失败次数</string>
-    <string name="usage_empty">暂无历史用量</string>
+    <string name="usage_row_requests">当前会话请求</string>
+    <string name="usage_row_cached">当前会话缓存读取</string>
+    <string name="usage_row_errors">当前会话失败次数</string>
+    <string name="usage_empty">暂无当前会话用量</string>
     <string name="touch_lock_active_title">防误触模式已开启</string>
     <string name="touch_lock_hold_hint">长按 %1$d 秒退出</string>
     <string name="touch_lock_holding_countdown">继续按住（%1$d 秒）</string>

@@ -769,9 +769,10 @@ fun AIChatPanel(
     val sessionOutputTokens = currentSession?.totalOutputTokens ?: 0
     val sessionLastInputTokens = currentSession?.lastInputTokens ?: 0
     var showUsageDialog by remember { mutableStateOf(false) }
-    val tokenStatsSummary = settingsViewModel?.let { vm ->
-        vm.tokenStats.collectAsStateWithLifecycle().value.summary
+    val sessionUsageFlow = remember(settingsViewModel, currentSessionId) {
+        settingsViewModel?.sessionUsage(currentSessionId.orEmpty())
     }
+    val sessionUsageSummary = sessionUsageFlow?.collectAsStateWithLifecycle()?.value
     val contextUsages by viewModel.contextUsages.collectAsStateWithLifecycle()
     val messagesReady = messagesState.loaded && messagesState.sessionId == currentSessionId
     val runningTool by viewModel.runningTool.collectAsStateWithLifecycle()
@@ -2187,25 +2188,11 @@ fun AIChatPanel(
                             stringResource(R.string.usage_row_session_output),
                             formatTokenCount(sessionOutputTokens.toLong())
                         )
-                        val summary = tokenStatsSummary
-                        if (summary == null) {
-                            Text(
-                                stringResource(R.string.usage_empty),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        } else {
+                        val summary = sessionUsageSummary
+                        if (summary != null) {
                             UsageRow(
                                 stringResource(R.string.usage_row_requests),
                                 summary.calls.toString()
-                            )
-                            UsageRow(
-                                stringResource(R.string.usage_row_input),
-                                formatTokenCount(summary.inputTokens)
-                            )
-                            UsageRow(
-                                stringResource(R.string.usage_row_output),
-                                formatTokenCount(summary.outputTokens)
                             )
                             UsageRow(
                                 stringResource(R.string.usage_row_cached),

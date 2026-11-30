@@ -11,6 +11,7 @@ import com.aicode.core.util.AILogger
 import com.aicode.core.util.ApkInstaller
 import com.aicode.core.util.FileLogger
 import com.aicode.core.util.LogLevel
+import com.aicode.feature.agent.data.local.dao.CallSummary
 import com.aicode.feature.agent.data.local.dao.ChatSessionDao
 import com.aicode.feature.agent.data.local.dao.LlmCallRecordDao
 import com.aicode.feature.agent.data.local.dao.RecentCallRecord
@@ -117,6 +118,7 @@ import com.aicode.feature.settings.domain.repository.AIProviderRepository
 import com.aicode.feature.terminal.data.repository.TerminalSettings
 import com.aicode.feature.terminal.data.repository.TerminalSettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -826,6 +828,10 @@ class SettingsViewModel @Inject constructor(
     /** Token 统计：周期内汇总、趋势、渠道、模型、明细的组合状态。 */
     private val _tokenStats = MutableStateFlow(TokenStatsUiState())
     val tokenStats: StateFlow<TokenStatsUiState> = _tokenStats.asStateFlow()
+
+    /** 指定会话的调用汇总；聊天页用量弹窗用它隔离当前会话与全局累计。 */
+    fun sessionUsage(sessionId: String): Flow<CallSummary> =
+        llmCallRecordDao.getSessionSummary(sessionId)
 
     /** Token 统计：调用明细分页页码（0 起）。 */
     private val _tokenStatsPage = MutableStateFlow(0)

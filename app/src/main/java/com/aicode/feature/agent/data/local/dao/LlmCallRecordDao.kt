@@ -253,6 +253,27 @@ interface LlmCallRecordDao {
         model: String? = null
     ): Flow<CallSummary>
 
+    /** 单个会话的调用汇总：用量弹窗只展示当前会话，不混入其它会话或全局累计。 */
+    @Query(
+        """
+        SELECT COUNT(*) AS calls,
+               SUM(inputTokens) AS inputTokens,
+               SUM(outputTokens) AS outputTokens,
+               SUM(cachedInputTokens) AS cachedInputTokens,
+               SUM(cacheCreationTokens) AS cacheCreationTokens,
+               SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END) AS errors,
+               AVG(ttfbMillis) AS avgTtfbMillis,
+               AVG(durationMillis) AS avgDurationMillis,
+               SUM(retryCount) AS retryCount,
+               1000.0 * SUM(CASE WHEN kind = 'chat' AND status = 'success' AND outputTokens > 0 AND ttfbMillis IS NOT NULL AND durationMillis > ttfbMillis THEN outputTokens ELSE 0 END) /
+                   NULLIF(SUM(CASE WHEN kind = 'chat' AND status = 'success' AND outputTokens > 0 AND ttfbMillis IS NOT NULL AND durationMillis > ttfbMillis THEN durationMillis - ttfbMillis ELSE 0 END), 0)
+                   AS outputTokensPerSecond
+        FROM llm_call_records
+        WHERE sessionId = :sessionId
+        """
+    )
+    fun getSessionSummary(sessionId: String): Flow<CallSummary>
+
     /** 当前周期调用总数，供分页显示总页数。 */
     @Query(
         """
