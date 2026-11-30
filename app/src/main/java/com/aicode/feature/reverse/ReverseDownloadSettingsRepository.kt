@@ -20,8 +20,30 @@ class ReverseDownloadSettingsRepository @Inject constructor(
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun load(): ReverseDownloadConfig {
-        val raw = prefs.getString(KEY_CONFIG, null) ?: return ReverseDownloadConfig()
-        return runCatching { parse(raw) }.getOrElse { ReverseDownloadConfig() }
+        val raw = prefs.getString(KEY_CONFIG, null)
+        val config = raw?.let { runCatching { parse(it) }.getOrNull() } ?: ReverseDownloadConfig()
+        val merged = mergeBuiltinMirrors(config)
+        if (merged != config) save(merged)
+        return merged
+    }
+
+    /**
+     * 老用户升级后补入新增的内置线路，只补一次：内置版本升到 [ReverseDownloadConfig.BUILTIN_VERSION] 后，
+     * 用户自己删掉的线路不会再被强制加回来。
+     */
+    private fun mergeBuiltinMirrors(config: ReverseDownloadConfig): ReverseDownloadConfig {
+        if (config.builtinVersion >= ReverseDownloadConfig.BUILTIN_VERSION) return config
+        val kept = config.mirrors.filterNot { it.id in RETIRED_BUILTIN_IDS }
+        val existingIds = kept.mapTo(HashSet()) { it.id }
+        val additions = ReverseDownloadConfig.DEFAULT_MIRRORS.filterNot { it.id in existingIds }
+        val merged = kept + additions
+        val selected = config.selectedMirrorId?.takeIf { id -> merged.any { it.id == id } }
+            ?: merged.firstOrNull()?.id
+        return config.copy(
+            mirrors = merged,
+            selectedMirrorId = selected,
+            builtinVersion = ReverseDownloadConfig.BUILTIN_VERSION
+        )
     }
 
     fun save(config: ReverseDownloadConfig) {
@@ -35,13 +57,13 @@ class ReverseDownloadSettingsRepository @Inject constructor(
     }
 
     /** 按当前模式生成下载候选，官方永远排在最后（除非用户关闭回退）。 */
-    fun candidatesFor(originalUrl: String): List<DownloadCandidate> {
+    fun candidatesFor(originalUrl: String, requireApiCapable: Boolean = false): List<DownloadCandidate> {
         val config = load()
         val mirrors = when (config.mode) {
             ReverseDownloadMode.OFFICIAL -> emptyList()
             ReverseDownloadMode.MIRROR -> listOfNotNull(config.activeMirror())
             ReverseDownloadMode.AUTO -> config.autoMirrors()
-        }
+        }.filter { !requireApiCapable || it.apiCapable }
         val result = mirrors.map { mirror ->
             DownloadCandidate(
                 label = mirror.name,
@@ -60,6 +82,7 @@ class ReverseDownloadSettingsRepository @Inject constructor(
         put("filter", config.filter.name)
         put("selectedMirrorId", config.selectedMirrorId ?: "")
         put("fallbackToOfficial", config.fallbackToOfficial)
+        put("builtinVersion", config.builtinVersion)
         put("mirrors", JSONArray().apply {
             config.mirrors.forEach { mirror ->
                 put(JSONObject().apply {
@@ -68,6 +91,7 @@ class ReverseDownloadSettingsRepository @Inject constructor(
                     put("urlTemplate", mirror.urlTemplate)
                     put("channel", mirror.channel.name)
                     put("enabled", mirror.enabled)
+                    put("apiCapable", mirror.apiCapable)
                     mirror.speedBps?.let { put("speedBps", it) }
                     mirror.latencyMs?.let { put("latencyMs", it) }
                     mirror.lastTestedAt?.let { put("lastTestedAt", it) }
@@ -97,7 +121,11 @@ class ReverseDownloadSettingsRepository @Inject constructor(
                             speedBps = item.optLong("speedBps", -1L).takeIf { it >= 0 },
                             latencyMs = item.optLong("latencyMs", -1L).takeIf { it >= 0 },
                             lastTestedAt = item.optLong("lastTestedAt", -1L).takeIf { it >= 0 },
-                            lastTestError = item.optString("lastTestError").takeIf { it.isNotBlank() }
+                            lastTestError = item.optString("lastTestError").takeIf { it.isNotBlank() },
+                            apiCapable = item.optBoolean(
+                                "apiCapable",
+                                item.optString("id") !in API_INCAPABLE_IDS
+                            )
                         )
                     )
                 }
@@ -111,13 +139,20 @@ class ReverseDownloadSettingsRepository @Inject constructor(
                 .getOrDefault(MirrorFilter.ALL),
             selectedMirrorId = json.optString("selectedMirrorId").takeIf { it.isNotBlank() },
             fallbackToOfficial = json.optBoolean("fallbackToOfficial", true),
-            mirrors = mirrors
+            mirrors = mirrors,
+            builtinVersion = json.optInt("builtinVersion", 0)
         )
     }
 
     private companion object {
         const val PREFS_NAME = "reverse_download_settings"
         const val KEY_CONFIG = "config"
+
+        /** 已知不能稳定代理 api.github.com 的内置下载镜像；老配置没写 apiCapable 时据此兜底。 */
+        val API_INCAPABLE_IDS = setOf("gitproxy", "ghproxy-vip", "crashmc", "idayer")
+
+        /** 实测低于 1MB/s 的旧内置线路，升级时从用户配置里清理掉。 */
+        val RETIRED_BUILTIN_IDS = setOf("ghfast", "monlor", "geekertao", "isteed")
     }
 }
 

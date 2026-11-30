@@ -277,47 +277,53 @@ class ReverseToolsInstaller @Inject constructor(
         }
 
     private fun testOneMirror(mirror: MirrorSource, originalUrl: String): MirrorSource {
-        return try {
-            val start = System.nanoTime()
-            val conn = (URL(mirror.buildUrl(originalUrl)).openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = true
-                connectTimeout = 15_000
-                readTimeout = 20_000
-                setRequestProperty("User-Agent", "skimd-reverse-speedtest")
-                setRequestProperty("Range", "bytes=0-1048575")
-            }
-            var firstByteMs: Long? = null
-            var total = 0L
-            try {
-                if (conn.responseCode !in 200..299) error("HTTP ${conn.responseCode}")
-                conn.inputStream.use { input ->
-                    val buf = ByteArray(64 * 1024)
-                    while (total < 1024 * 1024) {
-                        val n = input.read(buf, 0, minOf(buf.size.toLong(), 1024L * 1024 - total).toInt())
-                        if (n <= 0) break
-                        if (firstByteMs == null) firstByteMs = (System.nanoTime() - start) / 1_000_000
-                        total += n
-                    }
-                }
-            } finally {
-                conn.disconnect()
-            }
-            if (total <= 0) error("没有读到数据")
-            val elapsedMs = ((System.nanoTime() - start) / 1_000_000).coerceAtLeast(1)
-            mirror.copy(
-                speedBps = total * 1000L / elapsedMs,
-                latencyMs = firstByteMs,
-                lastTestedAt = System.currentTimeMillis(),
-                lastTestError = null
-            )
-        } catch (t: Throwable) {
-            mirror.copy(
-                speedBps = null,
-                latencyMs = null,
-                lastTestedAt = System.currentTimeMillis(),
-                lastTestError = t.message ?: "测速失败"
-            )
+        // 先按 Range 测 1MB；有的镜像不支持 Range，会直接返回整包或报错，再退回普通 GET 读 1MB 即断开。
+        val ranged = runCatching { measureMirror(mirror, originalUrl, useRange = true) }
+        if (ranged.isSuccess) return ranged.getOrThrow()
+        val plain = runCatching { measureMirror(mirror, originalUrl, useRange = false) }
+        if (plain.isSuccess) return plain.getOrThrow()
+        val error = plain.exceptionOrNull() ?: ranged.exceptionOrNull()
+        return mirror.copy(
+            speedBps = null,
+            latencyMs = null,
+            lastTestedAt = System.currentTimeMillis(),
+            lastTestError = error?.message ?: "测速失败"
+        )
+    }
+
+    private fun measureMirror(mirror: MirrorSource, originalUrl: String, useRange: Boolean): MirrorSource {
+        val start = System.nanoTime()
+        val conn = (URL(mirror.buildUrl(originalUrl)).openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = true
+            connectTimeout = 15_000
+            readTimeout = 20_000
+            setRequestProperty("User-Agent", "skimd-reverse-speedtest")
+            if (useRange) setRequestProperty("Range", "bytes=0-1048575")
         }
+        var firstByteMs: Long? = null
+        var total = 0L
+        try {
+            if (conn.responseCode !in 200..299) error("HTTP ${conn.responseCode}")
+            conn.inputStream.use { input ->
+                val buf = ByteArray(64 * 1024)
+                while (total < 1024 * 1024) {
+                    val n = input.read(buf, 0, minOf(buf.size.toLong(), 1024L * 1024 - total).toInt())
+                    if (n <= 0) break
+                    if (firstByteMs == null) firstByteMs = (System.nanoTime() - start) / 1_000_000
+                    total += n
+                }
+            }
+        } finally {
+            conn.disconnect()
+        }
+        if (total <= 0) error("没有读到数据")
+        val elapsedMs = ((System.nanoTime() - start) / 1_000_000).coerceAtLeast(1)
+        return mirror.copy(
+            speedBps = total * 1000L / elapsedMs,
+            latencyMs = firstByteMs,
+            lastTestedAt = System.currentTimeMillis(),
+            lastTestError = null
+        )
     }
 
     /** 执行 r2 命令；[target] 是宿主文件，先拷进容器可见目录。 */

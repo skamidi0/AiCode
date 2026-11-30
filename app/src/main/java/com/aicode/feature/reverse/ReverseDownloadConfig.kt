@@ -37,7 +37,9 @@ data class MirrorSource(
     val speedBps: Long? = null,
     val latencyMs: Long? = null,
     val lastTestedAt: Long? = null,
-    val lastTestError: String? = null
+    val lastTestError: String? = null,
+    /** 是否能稳定代理 api.github.com；纯下载镜像设 false，检查更新时自动跳过，避免白等超时。 */
+    val apiCapable: Boolean = true
 ) {
     fun buildUrl(originalUrl: String): String {
         val template = urlTemplate.trim()
@@ -67,7 +69,9 @@ data class ReverseDownloadConfig(
     val filter: MirrorFilter = MirrorFilter.ALL,
     val selectedMirrorId: String? = DEFAULT_MIRRORS.first().id,
     val fallbackToOfficial: Boolean = true,
-    val mirrors: List<MirrorSource> = DEFAULT_MIRRORS
+    val mirrors: List<MirrorSource> = DEFAULT_MIRRORS,
+    /** 内置镜像版本；老用户升级时据此补入新增内置线路，0 表示尚未迁移。 */
+    val builtinVersion: Int = 0
 ) {
     fun activeMirror(): MirrorSource? =
         mirrors.firstOrNull { it.id == selectedMirrorId && it.enabled }
@@ -86,13 +90,24 @@ data class ReverseDownloadConfig(
         )
 
     companion object {
+    /** 内置镜像版本：新增/剔除内置线路时 +1，老用户下次加载配置会自动同步。 */
+    const val BUILTIN_VERSION = 4
+
     /**
-     * 2026-11-30 实测可用节点：
-     * - gh-proxy.com：Release 大文件、API 都通过；实测约 1.6MB/s（4MB Range）
-     * - api.gitproxy.dev：Release 大文件通过；实测约 1.4MB/s，API 会限流，只作下载通道
-     * - ghfast.top：Release 大文件通过；实测约 0.8MB/s，作为备用高速通道
+     * 2026-11-30 实测（真实 GitHub Release 资产完整下载并核对 SHA-256）：
+     * - gh-proxy.com：25MB radare2 全包 6.97MB/s，GitHub API 通过，为主力
+     * - gh.idayer.com：25MB radare2 全包 6.71MB/s，纯下载
+     * - tvv.tw：25MB radare2 全包 6.58MB/s，GitHub API 通过
+     * - gitproxy.dev：25MB radare2 全包 6.54MB/s，纯下载
+     * - ghproxy.vip：25MB radare2 全包 5.55MB/s
+     * - cdn.crashmc.com：25MB radare2 全包 4.74MB/s
      *
-     * ghproxy.net / gh.llkk.cc / github.moeyy.xyz 在本次实测中超时或 404，不内置，用户仍可自行添加。
+     * 低于 1MB/s 的 ghfast、gh.monlor、ghfile.geekertao、cors.isteed 已剔除；
+     * 老配置中的这四条会在升级后自动清理，不再出现在列表里。
+     * 纯下载镜像代理 api.github.com 会被限流/403，因此 apiCapable=false。
+     *
+     * 新搜到的 gh-proxy.org / ghm.078465.xyz / gh.chjina.com / fastgit.cc / github.boki.moe
+     * 在同一 25MB 文件上没有超过现有主力，因此不内置；用户仍可自行添加。
      */
     val DEFAULT_MIRRORS: List<MirrorSource> = listOf(
         MirrorSource(
@@ -105,13 +120,35 @@ data class ReverseDownloadConfig(
             id = "gitproxy",
             name = "GitProxy",
             urlTemplate = "https://api.gitproxy.dev/{url_no_scheme}",
-            channel = MirrorChannel.STABLE
+            channel = MirrorChannel.STABLE,
+            apiCapable = false
         ),
         MirrorSource(
-            id = "ghfast",
-            name = "ghfast",
-            urlTemplate = "https://ghfast.top/{url}",
+            id = "ghproxy-vip",
+            name = "GHProxy VIP",
+            urlTemplate = "https://ghproxy.vip/{url}",
+            channel = MirrorChannel.FAST,
+            apiCapable = false
+        ),
+        MirrorSource(
+            id = "idayer",
+            name = "Idayer",
+            urlTemplate = "https://gh.idayer.com/{url}",
+            channel = MirrorChannel.FAST,
+            apiCapable = false
+        ),
+        MirrorSource(
+            id = "tvv",
+            name = "TVV",
+            urlTemplate = "https://tvv.tw/{url}",
             channel = MirrorChannel.FAST
+        ),
+        MirrorSource(
+            id = "crashmc",
+            name = "CrashMC",
+            urlTemplate = "https://cdn.crashmc.com/{url}",
+            channel = MirrorChannel.FAST,
+            apiCapable = false
         )
     )
 

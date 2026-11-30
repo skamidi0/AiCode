@@ -160,8 +160,9 @@ class ReverseReleaseChecker @Inject constructor(
 
     private fun fetchLatest(repo: String): JSONObject {
         val api = "https://api.github.com/repos/$repo/releases/latest"
-        // 检查更新也按用户当前下载环境走；即使镜像下载不可用，仍保留官方直连和 gh-proxy 兜底。
-        val configured = downloadSettings.candidatesFor(api).map { it.url }
+        // 检查更新只走能代理 GitHub API 的镜像；纯下载镜像会在这一步被过滤掉，避免白等超时。
+        // 即使镜像不可用，仍保留官方直连和 gh-proxy 兜底。
+        val configured = downloadSettings.candidatesFor(api, requireApiCapable = true).map { it.url }
         val candidates = (configured + listOf(api, "https://gh-proxy.com/$api")).distinct()
         var lastError: Throwable? = null
         for (url in candidates) {
