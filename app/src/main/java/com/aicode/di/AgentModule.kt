@@ -45,7 +45,6 @@ import com.aicode.feature.agent.domain.tool.reverse.DexSqlTool
 import com.aicode.feature.agent.domain.tool.reverse.R2Tool
 import com.aicode.feature.agent.domain.tool.unpack.UnpackApkTool
 import com.aicode.feature.agent.domain.tool.shizuku.ShizukuTool
-import com.aicode.feature.agent.domain.tool.virtualscreen.VirtualScreenTool
 import com.aicode.feature.agent.domain.tool.skill.LoadSkillTool
 import com.aicode.feature.agent.domain.tool.question.AskUserQuestionTool
 import com.aicode.feature.agent.domain.tool.todo.TodoTool
@@ -401,8 +400,7 @@ object AgentModule {
         memoryTool: MemoryTool,
         taskTool: TaskTool,
         messageParentTool: MessageParentTool,
-        browserTool: BrowserTool,
-        virtualScreenTool: VirtualScreenTool
+        browserTool: BrowserTool
     ): ToolRegistry {
         return ToolRegistry().apply {
             register("readFile", readFileTool)
@@ -434,7 +432,6 @@ object AgentModule {
             register("task", taskTool)
             register("messageParent", messageParentTool)
             register("browser", browserTool)
-            register("VirtualScreen", virtualScreenTool)
         }
     }
 

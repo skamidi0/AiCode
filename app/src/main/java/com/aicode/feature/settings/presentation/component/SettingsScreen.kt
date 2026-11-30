@@ -167,7 +167,6 @@ import com.aicode.feature.onboarding.presentation.onboardingTarget
 import com.aicode.feature.settings.data.local.ProviderPreset
 import com.aicode.feature.terminal.data.repository.TerminalSettings
 import com.aicode.feature.terminal.presentation.component.TerminalSettingsSheet
-import com.aicode.feature.virtualscreen.presentation.VirtualScreenViewModel
 
 /** 使用手册在线文档站地址。 */
 private const val USER_GUIDE_DOCS_URL = "https://aicode.murk.top"
@@ -218,7 +217,6 @@ internal enum class SettingsSection(@param:StringRes val titleRes: Int) {
     Permissions(R.string.settings_permissions),
     AppPermissions(R.string.settings_app_permissions),
     RootPermission(R.string.settings_root_permission),
-    VirtualScreen(R.string.settings_virtual_screen),
     BackgroundRun(R.string.settings_category_background),
     RemoteServers(R.string.settings_remote_servers),
     Unpack(R.string.settings_unpack),
@@ -1745,11 +1743,6 @@ fun SettingsScreen(
                         onSetSkipConfirm = rootViewModel::setSkipConfirm
                     )
                 }
-                SettingsSection.VirtualScreen -> {
-                    val virtualScreenViewModel: VirtualScreenViewModel =
-                        androidx.hilt.navigation.compose.hiltViewModel()
-                    VirtualScreenSection(virtualScreenViewModel)
-                }
                 SettingsSection.Unpack -> UnpackSection()
                 SettingsSection.Reverse -> ReverseToolsSection()
                 SettingsSection.BackgroundRun -> BackgroundRunSection(
@@ -2667,13 +2660,6 @@ internal fun SettingsMenu(
                 icon = FeatherIcons.Terminal,
                 title = stringResource(SettingsSection.RootPermission.titleRes),
                 onClick = { onOpen(SettingsSection.RootPermission) }
-            )
-            SettingsDivider()
-            SettingsRow(
-                icon = FeatherIcons.Zap,
-                title = stringResource(SettingsSection.VirtualScreen.titleRes),
-                subtitle = stringResource(R.string.virtual_screen_menu_desc),
-                onClick = { onOpen(SettingsSection.VirtualScreen) }
             )
             SettingsDivider()
             SettingsRow(
