@@ -383,6 +383,7 @@ fun SettingsScreen(
     var showAddProviderSheet by remember { mutableStateOf(false) }
     // 团队新建弹层：团队成员来自「子代理」页已启用的定义。
     var showTeamCreateSheet by remember { mutableStateOf(false) }
+    var editingTeam by remember { mutableStateOf<com.aicode.feature.team.domain.TeamDefinition?>(null) }
     var providerPresetPrefill by remember { mutableStateOf<ProviderPreset?>(null) }
     var showMcpDialog by remember { mutableStateOf(false) }
     var editingMcp by remember { mutableStateOf<McpServerEntry?>(null) }
@@ -1690,6 +1691,7 @@ fun SettingsScreen(
                         onSelectTeam = teamChatViewModel::selectTeam,
                         onSetRounds = teamChatViewModel::setRounds,
                         onSend = teamChatViewModel::send,
+                        onStop = teamChatViewModel::stop,
                         onClear = teamChatViewModel::clearLines
                     )
                 }
@@ -1701,7 +1703,14 @@ fun SettingsScreen(
                     TeamsSection(
                         teams = teams,
                         agents = teamAgents,
-                        onOpenCreate = { showTeamCreateSheet = true },
+                        onOpenCreate = {
+                            editingTeam = null
+                            showTeamCreateSheet = true
+                        },
+                        onEdit = { team ->
+                            editingTeam = team
+                            showTeamCreateSheet = true
+                        },
                         onDelete = teamsViewModel::deleteTeam
                     )
                 }
@@ -1992,12 +2001,20 @@ fun SettingsScreen(
         TeamCreateSheet(
             agents = teamAgents,
             models = teamModels,
-            onDismiss = { showTeamCreateSheet = false },
+            existing = editingTeam,
+            onDismiss = {
+                showTeamCreateSheet = false
+                editingTeam = null
+            },
             onAutoCompose = teamsViewModel::autoCompose,
             onSave = { form ->
-                teamsViewModel.createTeam(form) { result ->
-                    if (result is TeamSaveResult.Failed) {
-                        android.widget.Toast.makeText(
+                teamsViewModel.saveTeam(form, editingTeam?.name) { result ->
+                    when (result) {
+                        is TeamSaveResult.Saved -> {
+                            showTeamCreateSheet = false
+                            editingTeam = null
+                        }
+                        is TeamSaveResult.Failed -> android.widget.Toast.makeText(
                             context,
                             result.message,
                             android.widget.Toast.LENGTH_LONG

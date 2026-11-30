@@ -52,13 +52,14 @@ class TeamRepository @Inject constructor(
     fun find(name: String): TeamDefinition? =
         listAll().firstOrNull { it.name.equals(name.trim(), ignoreCase = true) }
 
-    /** 保存团队（新建）。成功返回 null，失败返回业务错误。 */
-    fun save(form: TeamForm): TeamSaveError? {
+    /** 保存团队（新建或编辑）。[originalName] 为编辑前的名称，新建传 null；改名会写新文件并删旧文件。 */
+    fun save(form: TeamForm, originalName: String? = null): TeamSaveError? {
         val trimmedName = form.name.trim()
         if (!TeamDefinition.isValidName(trimmedName)) return TeamSaveError.INVALID_NAME
         if (form.description.length > TeamDefinition.MAX_DESCRIPTION_LENGTH) return TeamSaveError.INVALID_NAME
         if (form.strategy.length > TeamDefinition.MAX_STRATEGY_LENGTH) return TeamSaveError.INVALID_NAME
-        if (find(trimmedName) != null) return TeamSaveError.NAME_CONFLICT
+        val sameName = originalName != null && originalName.equals(trimmedName, ignoreCase = true)
+        if (!sameName && find(trimmedName) != null) return TeamSaveError.NAME_CONFLICT
 
         val members = form.members
             .map { it.copy(name = it.name.trim(), prompt = it.prompt.trim(), agent = it.agent.trim(), model = it.model.trim()) }
@@ -76,9 +77,12 @@ class TeamRepository @Inject constructor(
                 members = members,
                 strategy = form.strategy.trim(),
                 memberAgentNames = members.mapNotNull { it.agent.takeIf { a -> a.isNotBlank() } },
-                createdAt = System.currentTimeMillis()
+                createdAt = find(originalName.orEmpty())?.createdAt ?: System.currentTimeMillis()
             )
             teamFile(trimmedName).writeText(JSON.encodeToString(TeamDefinition.serializer(), definition))
+            if (!sameName && originalName != null && !originalName.equals(trimmedName, ignoreCase = true)) {
+                teamFile(originalName).delete()
+            }
             _revision.value++
             null
         }.getOrElse {

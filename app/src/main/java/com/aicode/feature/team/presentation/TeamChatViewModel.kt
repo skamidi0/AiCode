@@ -17,6 +17,7 @@ import com.aicode.feature.team.domain.TeamRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -86,6 +87,7 @@ class TeamChatViewModel @Inject constructor(
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private var runJob: Job? = null
 
     companion object {
         /** 群聊只保留最近这么多条（内存与落盘一致）。 */
@@ -169,6 +171,15 @@ class TeamChatViewModel @Inject constructor(
         }
     }
 
+    /** 停止当前讨论（取消协程；已产出的发言保留）。 */
+    fun stop() {
+        runJob?.cancel()
+        runJob = null
+        _state.value = _state.value.copy(pending = null, running = false)
+        appendLine(ChatLine("系统", "（讨论已停止）"))
+        persist()
+    }
+
     fun setRounds(rounds: Int) {
         if (_state.value.running) return
         _state.value = _state.value.copy(rounds = rounds.coerceIn(1, MAX_ROUNDS))
@@ -205,7 +216,7 @@ class TeamChatViewModel @Inject constructor(
             running = true
         )
 
-        viewModelScope.launch {
+        runJob = viewModelScope.launch {
             try {
                 val defaultConfig = resolveProvider(null) ?: run {
                     appendLine(ChatLine("系统", "没有可用的 AI 提供商，请先在「AI 供应商」中添加并启用。", isError = true))
@@ -222,6 +233,7 @@ class TeamChatViewModel @Inject constructor(
                     }
                 }
             } finally {
+                runJob = null
                 _state.value = _state.value.copy(pending = null, running = false)
                 persist()
             }

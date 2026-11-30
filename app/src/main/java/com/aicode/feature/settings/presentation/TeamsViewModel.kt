@@ -93,15 +93,21 @@ class TeamsViewModel @Inject constructor(
         }
     }
 
-    fun createTeam(form: TeamForm, onResult: (TeamSaveResult) -> Unit) {
+    fun findTeam(name: String): TeamDefinition? = teamRepository.find(name)
+
+    /** 保存团队；[originalName] 非空表示编辑（支持改名）。 */
+    fun saveTeam(form: TeamForm, originalName: String?, onResult: (TeamSaveResult) -> Unit) {
         viewModelScope.launch {
-            val error = withContext(Dispatchers.IO) { teamRepository.save(form) }
+            val error = withContext(Dispatchers.IO) { teamRepository.save(form, originalName) }
             _teams.value = withContext(Dispatchers.IO) { teamRepository.listAll() }
             onResult(
                 if (error == null) TeamSaveResult.Saved else TeamSaveResult.Failed(error.toMessage())
             )
         }
     }
+
+    fun createTeam(form: TeamForm, onResult: (TeamSaveResult) -> Unit) =
+        saveTeam(form, null, onResult)
 
     /**
      * 「让 AI 排人分工」：根据团队说明从已启用子代理里挑人，并给每人一个队内角色名与职责。

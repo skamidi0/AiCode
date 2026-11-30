@@ -46,6 +46,7 @@ internal fun TeamChatSection(
     onSelectTeam: (String) -> Unit,
     onSetRounds: (Int) -> Unit,
     onSend: (String) -> Unit,
+    onStop: () -> Unit,
     onClear: () -> Unit
 ) {
     var input by remember { mutableStateOf("") }
@@ -137,6 +138,8 @@ internal fun TeamChatSection(
                         CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(Spacing.sm))
                         Text("成员正在依次发言…", style = MaterialTheme.typography.bodySmall)
+                        Spacer(Modifier.weight(1f))
+                        androidx.compose.material3.TextButton(onClick = onStop) { Text("停止") }
                     }
                 }
             }

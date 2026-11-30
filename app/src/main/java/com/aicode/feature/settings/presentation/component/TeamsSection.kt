@@ -42,6 +42,7 @@ import com.aicode.feature.team.domain.TeamDefinition
 import com.aicode.feature.team.domain.TeamForm
 import com.aicode.feature.team.domain.TeamMember
 import compose.icons.FeatherIcons
+import compose.icons.feathericons.Edit2
 import compose.icons.feathericons.Plus
 import compose.icons.feathericons.Trash2
 import compose.icons.feathericons.Users
@@ -58,6 +59,7 @@ internal fun TeamsSection(
     teams: List<TeamDefinition>,
     agents: List<TeamAgentOption>,
     onOpenCreate: () -> Unit,
+    onEdit: (TeamDefinition) -> Unit,
     onDelete: (String) -> Unit
 ) {
     var teamToDelete by remember { mutableStateOf<String?>(null) }
@@ -98,17 +100,28 @@ internal fun TeamsSection(
                         title = team.name,
                         subtitle = listOfNotNull(
                             team.description.takeIf { it.isNotBlank() },
-                            stringResource(R.string.teams_member_count, team.effectiveMembers().size)
+                            stringResource(R.string.teams_member_count, team.effectiveMembers().size),
+                        team.ownerName.takeIf { it.isNotBlank() }?.let { "群主 $it" }
                         ).joinToString(" · "),
-                        onClick = null,
+                        onClick = { onEdit(team) },
                         trailing = {
-                            IconButton(onClick = { teamToDelete = team.name }) {
-                                Icon(
-                                    imageVector = FeatherIcons.Trash2,
-                                    contentDescription = stringResource(R.string.teams_delete),
-                                    tint = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = { onEdit(team) }) {
+                                    Icon(
+                                        imageVector = FeatherIcons.Edit2,
+                                        contentDescription = "编辑团队",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                IconButton(onClick = { teamToDelete = team.name }) {
+                                    Icon(
+                                        imageVector = FeatherIcons.Trash2,
+                                        contentDescription = stringResource(R.string.teams_delete),
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     )
@@ -213,16 +226,17 @@ private fun EmptyTeamsState() {
 internal fun TeamCreateSheet(
     agents: List<TeamAgentOption>,
     models: List<TeamModelOption>,
+    existing: TeamDefinition? = null,
     onDismiss: () -> Unit,
     onAutoCompose: (String, (List<TeamMember>?, String?) -> Unit) -> Unit,
     onSave: (TeamForm) -> Unit
 ) {
-    var name by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-    var ownerName by remember { mutableStateOf(TeamDefinition.DEFAULT_OWNER_NAME) }
-    var ownerAvatar by remember { mutableStateOf(AVATAR_PRESETS.first()) }
-    var strategy by remember { mutableStateOf("") }
-    var members by remember { mutableStateOf<List<TeamMember>>(emptyList()) }
+    var name by remember(existing?.name) { mutableStateOf(existing?.name.orEmpty()) }
+    var description by remember(existing?.name) { mutableStateOf(existing?.description.orEmpty()) }
+    var ownerName by remember(existing?.name) { mutableStateOf(existing?.ownerName ?: TeamDefinition.DEFAULT_OWNER_NAME) }
+    var ownerAvatar by remember(existing?.name) { mutableStateOf(existing?.ownerAvatar?.takeIf { it.isNotBlank() } ?: AVATAR_PRESETS.first()) }
+    var strategy by remember(existing?.name) { mutableStateOf(existing?.strategy.orEmpty()) }
+    var members by remember(existing?.name) { mutableStateOf(existing?.effectiveMembers() ?: emptyList()) }
     var showAgentPicker by remember { mutableStateOf(false) }
     var showModelPicker by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -255,7 +269,7 @@ internal fun TeamCreateSheet(
             verticalArrangement = Arrangement.spacedBy(Spacing.md)
         ) {
             Text(
-                text = stringResource(R.string.teams_new_team),
+                text = if (existing == null) stringResource(R.string.teams_new_team) else "编辑团队",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
@@ -451,7 +465,6 @@ internal fun TeamCreateSheet(
                                     strategy = strategy.trim()
                                 )
                             )
-                            onDismiss()
                         }
                     },
                     modifier = Modifier.weight(1f)
