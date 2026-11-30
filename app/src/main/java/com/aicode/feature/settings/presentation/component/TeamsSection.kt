@@ -1,6 +1,7 @@
 package com.aicode.feature.settings.presentation.component
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,7 +37,10 @@ import com.aicode.core.theme.Spacing
 import com.aicode.core.ui.AdaptiveModalBottomSheet
 import com.aicode.core.ui.AppTextField
 import com.aicode.feature.settings.presentation.TeamAgentOption
+import com.aicode.feature.settings.presentation.TeamModelOption
 import com.aicode.feature.team.domain.TeamDefinition
+import com.aicode.feature.team.domain.TeamForm
+import com.aicode.feature.team.domain.TeamMember
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Plus
 import compose.icons.feathericons.Trash2
@@ -94,7 +98,7 @@ internal fun TeamsSection(
                         title = team.name,
                         subtitle = listOfNotNull(
                             team.description.takeIf { it.isNotBlank() },
-                            stringResource(R.string.teams_member_count, team.memberAgentNames.size)
+                            stringResource(R.string.teams_member_count, team.effectiveMembers().size)
                         ).joinToString(" · "),
                         onClick = null,
                         trailing = {
@@ -201,20 +205,46 @@ private fun EmptyTeamsState() {
 }
 
 /**
- * 新建团队弹层：名称 + 说明 + 勾选子代理成员。
- * 保存成功后由调用方关闭弹层；失败时就地展示错误文案。
+ * 新建团队弹层：名称 + 说明 + 群主 + 成员（子代理或模型）+ 协作方式。
+ * 「让 AI 排人」由 ViewModel 调模型生成候选成员，失败原样展示错误，不静默兜底。
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun TeamCreateSheet(
     agents: List<TeamAgentOption>,
+    models: List<TeamModelOption>,
     onDismiss: () -> Unit,
-    onSave: (name: String, description: String, members: List<String>) -> Unit
+    onAutoCompose: (String, (List<TeamMember>?, String?) -> Unit) -> Unit,
+    onSave: (TeamForm) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
-    var selected by remember { mutableStateOf(setOf<String>()) }
+    var ownerName by remember { mutableStateOf(TeamDefinition.DEFAULT_OWNER_NAME) }
+    var ownerAvatar by remember { mutableStateOf(AVATAR_PRESETS.first()) }
+    var strategy by remember { mutableStateOf("") }
+    var members by remember { mutableStateOf<List<TeamMember>>(emptyList()) }
+    var showAgentPicker by remember { mutableStateOf(false) }
+    var showModelPicker by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var composing by remember { mutableStateOf(false) }
+    var composeHint by remember { mutableStateOf<String?>(null) }
+
+    fun addMember(member: TeamMember) {
+        if (members.size >= TeamDefinition.MAX_MEMBERS) {
+            error = "成员最多 ${TeamDefinition.MAX_MEMBERS} 个"
+            return
+        }
+        if (members.any { it.name.equals(member.name, true) }) {
+            error = "已有同名成员「${member.name}」"
+            return
+        }
+        members = members + member
+        error = null
+    }
+
+    fun toggleLead(index: Int) {
+        members = members.mapIndexed { i, m -> m.copy(isLead = i == index && !m.isLead) }
+    }
 
     AdaptiveModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -242,38 +272,87 @@ internal fun TeamCreateSheet(
                 placeholder = stringResource(R.string.teams_field_desc_hint)
             )
 
-            Text(
-                text = stringResource(R.string.teams_pick_members, selected.size),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium
-            )
-            if (agents.isEmpty()) {
+            Text("群主", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AVATAR_PRESETS.forEach { emoji ->
+                    Text(
+                        text = emoji,
+                        fontSize = 22.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(
+                                if (ownerAvatar == emoji) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                                else androidx.compose.ui.graphics.Color.Transparent
+                            )
+                            .clickable { ownerAvatar = emoji }
+                            .padding(6.dp)
+                    )
+                }
+                androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
+                AppTextField(
+                    value = ownerName,
+                    onValueChange = { if (it.length <= 20) ownerName = it },
+                    placeholder = "你的显示名",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
-                    text = stringResource(R.string.teams_no_agents),
+                    text = "团队成员 ${members.size}/${TeamDefinition.MAX_MEMBERS}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.weight(1f)
+                )
+                androidx.compose.material3.TextButton(
+                    enabled = !composing,
+                    onClick = {
+                        composing = true
+                        composeHint = null
+                        onAutoCompose(description) { composed, err ->
+                            composing = false
+                            if (composed.isNullOrEmpty()) {
+                                composeHint = err ?: "AI 没有给出可用成员"
+                            } else {
+                                members = composed.take(TeamDefinition.MAX_MEMBERS)
+                                composeHint = "AI 已排好 ${composed.size} 人，可再手动调整"
+                            }
+                        }
+                    }
+                ) { Text(if (composing) "编排中…" else "让 AI 排人") }
+            }
+            Text(
+                text = composeHint ?: "按团队说明自动挑选子代理并分配角色；也可以手动从子代理或模型添加。",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (composeHint?.startsWith("AI 已") == true) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (members.isEmpty()) {
+                Text(
+                    text = "还没有成员，先添加子代理或模型。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
                 SettingsGroup {
-                    agents.forEachIndexed { index, agent ->
+                    members.forEachIndexed { index, member ->
                         if (index > 0) SettingsDivider()
-                        val checked = agent.name in selected
                         SettingsRow(
-                            title = agent.name,
-                            subtitle = agent.description.takeIf { it.isNotBlank() },
-                            onClick = {
-                                if (checked) {
-                                    selected = selected - agent.name
-                                } else if (selected.size < TeamDefinition.MAX_MEMBERS) {
-                                    selected = selected + agent.name
-                                    // 触觉之外没有额外反馈，选中态靠右侧开关表达
-                                }
-                            },
+                            title = (if (member.isLead) "★ " else "") + member.name,
+                            subtitle = member.subtitle + if (member.prompt.isNotBlank()) " · ${member.prompt}" else "",
+                            onClick = { toggleLead(index) },
                             trailing = {
                                 Text(
-                                    text = if (checked) "✓" else "",
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontSize = 16.sp
+                                    text = "移除",
+                                    color = MaterialTheme.colorScheme.error,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier
+                                        .clickable { members = members.filterIndexed { i, _ -> i != index } }
+                                        .padding(6.dp)
                                 )
                             }
                         )
@@ -281,12 +360,69 @@ internal fun TeamCreateSheet(
                 }
             }
 
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                androidx.compose.material3.OutlinedButton(
+                    enabled = members.size < TeamDefinition.MAX_MEMBERS,
+                    onClick = { showAgentPicker = !showAgentPicker; showModelPicker = false }
+                ) { Text("从子代理添加") }
+                androidx.compose.material3.OutlinedButton(
+                    enabled = members.size < TeamDefinition.MAX_MEMBERS && models.isNotEmpty(),
+                    onClick = { showModelPicker = !showModelPicker; showAgentPicker = false }
+                ) { Text("从模型添加") }
+            }
+
+            if (showAgentPicker) {
+                if (agents.isEmpty()) {
+                    Text("没有可用子代理", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                } else {
+                    SettingsGroup {
+                        agents.forEachIndexed { index, agent ->
+                            if (index > 0) SettingsDivider()
+                            SettingsRow(
+                                title = agent.name,
+                                subtitle = agent.description.takeIf { it.isNotBlank() },
+                                onClick = {
+                                    addMember(TeamMember(name = agent.name, agent = agent.name))
+                                    showAgentPicker = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (showModelPicker) {
+                SettingsGroup {
+                    models.take(80).forEachIndexed { index, option ->
+                        if (index > 0) SettingsDivider()
+                        SettingsRow(
+                            title = option.model,
+                            subtitle = option.providerName,
+                            onClick = {
+                                addMember(
+                                    TeamMember(
+                                        name = option.model.take(TeamDefinition.MAX_NAME_LENGTH),
+                                        providerId = option.providerId,
+                                        model = option.model
+                                    )
+                                )
+                                showModelPicker = false
+                            }
+                        )
+                    }
+                }
+            }
+
+            AppTextField(
+                value = strategy,
+                onValueChange = { if (it.length <= TeamDefinition.MAX_STRATEGY_LENGTH) strategy = it },
+                label = "协作方式",
+                placeholder = "例如：先各自给方案，队长汇总；有分歧时列出依据，不要和稀泥",
+                singleLine = false
+            )
+
             error?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
+                Text(text = it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
 
             Row(
@@ -300,13 +436,21 @@ internal fun TeamCreateSheet(
                 androidx.compose.material3.Button(
                     onClick = {
                         error = when {
-                            !TeamDefinition.isValidName(name) ->
-                                "团队名需 1~40 字符，且不含 / \\ : * ? \" < > |"
-                            selected.isEmpty() -> "至少选择一个子代理作为成员"
+                            !TeamDefinition.isValidName(name) -> "团队名需 1~40 字符，且不含 / \\ : * ? \" < > |"
+                            members.isEmpty() -> "至少添加一个成员"
                             else -> null
                         }
                         if (error == null) {
-                            onSave(name, description, selected.toList())
+                            onSave(
+                                TeamForm(
+                                    name = name.trim(),
+                                    description = description.trim(),
+                                    ownerName = ownerName.trim().ifBlank { TeamDefinition.DEFAULT_OWNER_NAME },
+                                    ownerAvatar = ownerAvatar,
+                                    members = members,
+                                    strategy = strategy.trim()
+                                )
+                            )
                             onDismiss()
                         }
                     },
@@ -316,3 +460,5 @@ internal fun TeamCreateSheet(
         }
     }
 }
+
+private val AVATAR_PRESETS = listOf("🦊", "🐼", "🐯", "🦉", "🤖", "🐧")

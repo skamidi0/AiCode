@@ -96,6 +96,7 @@ import com.aicode.feature.settings.presentation.CharactersViewModel
 import com.aicode.feature.settings.presentation.RootViewModel
 import com.aicode.feature.settings.presentation.SkillImportState
 import com.aicode.feature.settings.presentation.TeamsViewModel
+import com.aicode.feature.settings.presentation.TeamSaveResult
 import com.aicode.feature.settings.presentation.SkillUiEntry
 import com.aicode.feature.agent.domain.skill.SkillImportError
 import com.aicode.feature.agent.domain.skill.SkillScope
@@ -1687,6 +1688,7 @@ fun SettingsScreen(
                     TeamChatSection(
                         state = chatState,
                         onSelectTeam = teamChatViewModel::selectTeam,
+                        onSetRounds = teamChatViewModel::setRounds,
                         onSend = teamChatViewModel::send,
                         onClear = teamChatViewModel::clearLines
                     )
@@ -1985,12 +1987,23 @@ fun SettingsScreen(
         val teamsViewModel: TeamsViewModel =
             androidx.hilt.navigation.compose.hiltViewModel()
         val teamAgents by teamsViewModel.agentOptions.collectAsStateWithLifecycle()
+        val teamModels by teamsViewModel.modelOptions.collectAsStateWithLifecycle()
         LaunchedEffect(Unit) { teamsViewModel.refresh() }
         TeamCreateSheet(
             agents = teamAgents,
+            models = teamModels,
             onDismiss = { showTeamCreateSheet = false },
-            onSave = { name, description, members ->
-                teamsViewModel.createTeam(name, description, members) { }
+            onAutoCompose = teamsViewModel::autoCompose,
+            onSave = { form ->
+                teamsViewModel.createTeam(form) { result ->
+                    if (result is TeamSaveResult.Failed) {
+                        android.widget.Toast.makeText(
+                            context,
+                            result.message,
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
             }
         )
     }

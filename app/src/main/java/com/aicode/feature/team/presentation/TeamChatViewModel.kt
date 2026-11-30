@@ -1,37 +1,40 @@
 package com.aicode.feature.team.presentation
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aicode.feature.agent.domain.model.AgentMessage
 import com.aicode.feature.agent.domain.provider.ProviderInstanceFactory
+import com.aicode.feature.agent.domain.subagent.AgentDefinition
 import com.aicode.feature.agent.domain.subagent.AgentDefinitionRepository
 import com.aicode.feature.character.domain.ActiveCharacterRepository
 import com.aicode.feature.settings.data.repository.DefaultModelSettingsRepository
 import com.aicode.feature.settings.domain.model.AIProviderConfig
 import com.aicode.feature.settings.domain.repository.AIProviderRepository
 import com.aicode.feature.team.domain.TeamDefinition
+import com.aicode.feature.team.domain.TeamMember
 import com.aicode.feature.team.domain.TeamRepository
-import android.content.Context
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
-import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.io.File
 import javax.inject.Inject
 
 /**
- * 团队群聊：把团队里的子代理当成「群成员」，用户每发一条消息，成员按顺序各回一段。
+ * 团队群聊：多轮讨论 + 主持人收敛。
  *
- * 这是纯对话模式——不挂工具、不跑 Agent 循环，避免一次群聊触发多次写文件等高危动作。
- * 每轮一个成员只发一次言；上下文按「用户/成员」标签整体回灌给模型。
+ * 每轮成员按顺序发言，一轮结束后由主持人判断「是否已明确到谁做什么、交付什么」；
+ * 收敛就输出方案并提前结束，最多跑 [MAX_ROUNDS] 轮。纯对话，不挂工具，
+ * 避免一次群聊触发多次写文件等高危动作。
  */
 @HiltViewModel
 class TeamChatViewModel @Inject constructor(
@@ -49,7 +52,8 @@ class TeamChatViewModel @Inject constructor(
         val speaker: String,
         val content: String,
         val isUser: Boolean = false,
-        val isError: Boolean = false
+        val isError: Boolean = false,
+        val round: Int = 0
     )
 
     /** 群聊落盘结构：`filesDir/team_chats/<团队名>.json`。 */
@@ -65,7 +69,17 @@ class TeamChatViewModel @Inject constructor(
         val selectedTeam: TeamDefinition? = null,
         val lines: List<ChatLine> = emptyList(),
         val pending: String? = null,
-        val running: Boolean = false
+        val running: Boolean = false,
+        val rounds: Int = DEFAULT_ROUNDS
+    ) {
+        val ownerName: String get() = selectedTeam?.ownerName ?: TeamDefinition.DEFAULT_OWNER_NAME
+    }
+
+    private data class Speaker(
+        val member: TeamMember,
+        val prompt: String,
+        val providerId: String?,
+        val model: String?
     )
 
     private val _state = MutableStateFlow(UiState())
@@ -76,6 +90,8 @@ class TeamChatViewModel @Inject constructor(
     companion object {
         /** 群聊只保留最近这么多条（内存与落盘一致）。 */
         private const val MAX_LINES = 300
+        const val DEFAULT_ROUNDS = 2
+        const val MAX_ROUNDS = 4
     }
 
     /**
@@ -153,6 +169,11 @@ class TeamChatViewModel @Inject constructor(
         }
     }
 
+    fun setRounds(rounds: Int) {
+        if (_state.value.running) return
+        _state.value = _state.value.copy(rounds = rounds.coerceIn(1, MAX_ROUNDS))
+    }
+
     fun clearLines() {
         if (_state.value.running) return
         _state.value = _state.value.copy(lines = emptyList())
@@ -169,17 +190,15 @@ class TeamChatViewModel @Inject constructor(
             )
             return
         }
-        val members = team.memberAgentNames.mapNotNull { name ->
-            agentDefinitionRepository.listEnabled().firstOrNull { it.definition.name == name }?.definition
-        }
-        if (members.isEmpty()) {
+        val speakers = team.effectiveMembers().mapNotNull { resolveSpeaker(it) }
+        if (speakers.isEmpty()) {
             _state.value = _state.value.copy(
-                lines = _state.value.lines + ChatLine("系统", "团队成员对应的子代理都不存在或已停用。", isError = true)
+                lines = _state.value.lines + ChatLine("系统", "团队成员都不可用（子代理不存在或未配置模型）。", isError = true)
             )
             return
         }
 
-        val userLine = ChatLine("我", query, isUser = true)
+        val userLine = ChatLine(team.ownerName.ifBlank { "我" }, query, isUser = true)
         _state.value = _state.value.copy(
             lines = _state.value.lines + userLine,
             pending = query,
@@ -188,53 +207,19 @@ class TeamChatViewModel @Inject constructor(
 
         viewModelScope.launch {
             try {
-                val config = resolveProvider()
-                if (config == null) {
+                val defaultConfig = resolveProvider(null) ?: run {
                     appendLine(ChatLine("系统", "没有可用的 AI 提供商，请先在「AI 供应商」中添加并启用。", isError = true))
                     return@launch
                 }
-                val defaultModel = runCatching { defaultModelSettingsRepository.getDefaultModel() }.getOrNull()
-                    .orEmpty().ifBlank { null }
-
-                for (member in members) {
-                    appendLine(ChatLine(member.name, "…思考中", isUser = false)) // 占位，被真实回复替换
-                    val placeholderIndex = _state.value.lines.lastIndex
-                    val systemPrompt = buildMemberSystemPrompt(member.name, member.prompt, team)
-                    val transcript = _state.value.lines
-                        .filterIndexed { index, _ -> index != placeholderIndex }
-                        .takeLast(20)
-                        .map { line ->
-                            if (line.isUser) {
-                                AgentMessage.UserMessage(content = line.content)
-                            } else {
-                                AgentMessage.AssistantMessage(content = "[${line.speaker}] ${line.content}")
-                            }
-                        }
-                    val model = member.model?.takeIf { it.isNotBlank() } ?: defaultModel ?: config.selectedModel
-                    // 每个成员按自己的绑定模型独立建实例：同一提供商换 selectedModel 即可。
-                    val memberProvider = runCatching {
-                        providerInstanceFactory.create(config.copy(selectedModel = model), null)
-                    }.getOrElse { e ->
-                        replaceLine(placeholderIndex, ChatLine(member.name, "（创建模型实例失败：${e.message}）", isError = true))
-                        continue
+                for (round in 1.._state.value.rounds) {
+                    for (speaker in speakers) {
+                        speakOne(team, speaker, query, round, defaultConfig)
                     }
-                    val reply = runCatching {
-                        memberProvider.complete(
-                            systemPrompt = systemPrompt,
-                            messages = transcript
-                        )
+                    val plan = judgeConverged(team, defaultConfig)
+                    if (plan != null) {
+                        appendLine(ChatLine("主持人", plan, round = round))
+                        break
                     }
-                    runCatching { memberProvider.close() }
-                    val content = reply.getOrNull()?.let { parseText(it) }
-                        ?: "（本回合没有回复：${reply.exceptionOrNull()?.message ?: "未知原因"}）"
-                    replaceLine(
-                        index = placeholderIndex,
-                        line = ChatLine(
-                            speaker = member.name,
-                            content = content,
-                            isError = reply.isFailure
-                        )
-                    )
                 }
             } finally {
                 _state.value = _state.value.copy(pending = null, running = false)
@@ -243,7 +228,114 @@ class TeamChatViewModel @Inject constructor(
         }
     }
 
-    /** 内存/落盘都只保留最近 [MAX_LINES] 条，避免聊到几千条后每次 persist 都序列化整份文件。 */
+    /** 让一个成员按当前群聊上下文发言，占位行先插入，收到回复后替换。 */
+    private suspend fun speakOne(
+        team: TeamDefinition,
+        speaker: Speaker,
+        task: String,
+        round: Int,
+        defaultConfig: AIProviderConfig
+    ) {
+        val placeholder = ChatLine(speaker.member.name, "…思考中", round = round)
+        appendLine(placeholder)
+        val index = _state.value.lines.lastIndex
+
+        val config = resolveProvider(speaker.providerId, speaker.model) ?: defaultConfig
+        val model = speaker.model?.takeIf { it.isNotBlank() } ?: config.selectedModel
+        val provider = runCatching {
+            providerInstanceFactory.create(config.copy(selectedModel = model), "team-chat")
+        }.getOrNull()
+        if (provider == null) {
+            replaceLine(index, ChatLine(speaker.member.name, "（创建模型实例失败）", isError = true, round = round))
+            return
+        }
+        val systemPrompt = buildSpeakerPrompt(team, speaker)
+        val history = _state.value.lines
+            .filterIndexed { i, _ -> i != index }
+            .takeLast(30)
+            .map { line ->
+                if (line.isUser) AgentMessage.UserMessage(content = line.content)
+                else AgentMessage.AssistantMessage(content = "[${line.speaker}] ${line.content}")
+            }
+        val reply = runCatching {
+            provider.complete(
+                systemPrompt = systemPrompt,
+                messages = listOf(AgentMessage.UserMessage(content = "【讨论主题】\n$task\n\n请基于上面的群聊记录发言。")) +
+                    history
+            )
+        }
+        runCatching { provider.close() }
+        val content = reply.getOrNull()?.content?.trim().orEmpty()
+            .ifBlank { "（本回合没有回复：${reply.exceptionOrNull()?.message ?: "空内容"}）" }
+        replaceLine(
+            index = index,
+            line = ChatLine(speaker.member.name, content, isError = reply.isFailure, round = round)
+        )
+    }
+
+    /** 会议主持：判断讨论是否收敛；收敛返回 3~6 行方案，否则 null。 */
+    private suspend fun judgeConverged(team: TeamDefinition, defaultConfig: AIProviderConfig): String? {
+        val provider = runCatching {
+            providerInstanceFactory.create(defaultConfig, "team-judge")
+        }.getOrNull() ?: return null
+        val transcript = _state.value.lines
+            .filterNot { it.isUser || it.isError }
+            .takeLast(40)
+            .joinToString("\n") { "${it.speaker}：${it.content}" }
+        val prompt = buildString {
+            append("「${team.name}」的讨论记录：\n")
+            append(transcript)
+            append("\n\n判断标准：是否已经明确到「谁负责做什么、交付什么」，且没有未决的关键分歧。\n")
+            append("如果已收敛：第一行输出 CONVERGED，随后用 3-6 行写出最终方案（谁负责什么、验收标准）。\n")
+            append("如果没收敛：只输出一行，以 CONTINUE 开头，跟一句还差什么。")
+        }
+        val reply = runCatching {
+            provider.complete(
+                systemPrompt = "你是会议主持。只判断讨论是否已经收敛到可以立刻开工的具体方案，不做别的。",
+                messages = listOf(AgentMessage.UserMessage(content = prompt))
+            )
+        }
+        runCatching { provider.close() }
+        val text = reply.getOrNull()?.content?.trim().orEmpty()
+        if (!text.startsWith("CONVERGED", ignoreCase = true)) return null
+        return text.lineSequence().drop(1).joinToString("\n").trim()
+            .ifBlank { "（主持人未给出细节，按上面这轮讨论的结论执行）" }
+    }
+
+    private fun resolveSpeaker(member: TeamMember): Speaker? {
+        if (member.usesAgent) {
+            val definition: AgentDefinition = agentDefinitionRepository.findIncludingDisabled(member.agent)
+                ?: return null
+            return Speaker(
+                member = member,
+                prompt = definition.prompt,
+                providerId = definition.providerId,
+                model = definition.model
+            )
+        }
+        if (member.model.isBlank()) return null
+        return Speaker(
+            member = member,
+            prompt = member.prompt.ifBlank { "你是「${member.name}」，就讨论的问题给出你自己的判断。" },
+            providerId = member.providerId.takeIf { it.isNotBlank() },
+            model = member.model
+        )
+    }
+
+    private suspend fun resolveProvider(providerId: String?, model: String? = null): AIProviderConfig? {
+        val providers = runCatching { aiProviderRepository.getAllProviders().first() }
+            .getOrDefault(emptyList())
+            .filter { it.isEnabled }
+        if (providers.isEmpty()) return null
+        val defaultId = defaultModelSettingsRepository.getDefaultProviderId()
+        val config = providerId?.let { id -> providers.firstOrNull { it.id == id } }
+            ?: providers.firstOrNull { it.id == defaultId }
+            ?: providers.first()
+        val selected = model?.takeIf { it.isNotBlank() && it in config.models } ?: config.selectedModel
+        return config.copy(selectedModel = selected)
+    }
+
+    /** 内存/落盘都只保留最近 [MAX_LINES] 条。 */
     private fun appendLine(line: ChatLine) {
         _state.value = _state.value.copy(lines = (_state.value.lines + line).takeLast(MAX_LINES))
     }
@@ -254,39 +346,26 @@ class TeamChatViewModel @Inject constructor(
         _state.value = _state.value.copy(lines = lines)
     }
 
-    /** 取 AIResponse 里的纯文本：不同适配器字段可能为空，优先 content，其次思考块。 */
-    private fun parseText(response: com.aicode.feature.agent.domain.provider.AIResponse): String {
-        val text = runCatching { response.content }.getOrNull().orEmpty()
-        return text.ifBlank { "（模型返回了空内容）" }
-    }
-
     /**
-     * 成员系统提示词：成员自身 prompt + 群聊规则 + 当前启用角色的人设（若有，视为群主设定）。
+     * 成员系统提示词：成员自身 prompt + 团队职责/协作约定 + 群聊规则 + 当前角色人设（若有）。
      */
-    private fun buildMemberSystemPrompt(name: String, prompt: String, team: TeamDefinition): String {
+    private fun buildSpeakerPrompt(team: TeamDefinition, speaker: Speaker): String {
         val sb = StringBuilder()
-        sb.appendLine(prompt.trim())
+        sb.appendLine(speaker.prompt.trim())
+        sb.appendLine()
+        sb.appendLine("你是「${team.name}」团队的成员「${speaker.member.name}」，正与其他成员围在同一张桌上讨论。")
+        if (team.description.isNotBlank()) sb.appendLine("团队职责：${team.description.trim()}")
+        if (speaker.member.isLead) sb.appendLine("你是队长：轮到总结时优先给出可执行方案与分工。")
+        if (team.strategy.isNotBlank()) sb.appendLine("团队协作约定：${team.strategy.trim()}")
         sb.appendLine()
         sb.appendLine("## 群聊模式")
-        sb.appendLine("你正在一个多人聊天室里，身份是「$name」。其他成员和用户都能看到全部发言。")
-        sb.appendLine("规则：只以「$name」的口吻发言；一次回复不超过 200 字；不要替别人发言，不要复述别人的话；")
-        sb.appendLine("需要配合时直接说出你的判断或下一步动作，不要输出工具调用或代码块以外的旁白。")
-        if (team.description.isNotBlank()) {
-            sb.appendLine("团队目标：${team.description.trim()}")
-        }
+        sb.appendLine("规则：只以「${speaker.member.name}」的口吻发言；一次回复不超过 200 字；不要替别人发言；")
+        sb.appendLine("可以反对、补充、指出别人漏掉的前提；已有结论就直接给结论，不重复讨论过程；")
+        sb.appendLine("只发言不动手，不要输出工具调用或执行命令。")
         activeCharacterRepository.buildPersonaBlock()?.let {
             sb.appendLine()
             sb.append(it)
         }
         return sb.toString().trim()
-    }
-
-    private suspend fun resolveProvider(): AIProviderConfig? {
-        val providers = runCatching { aiProviderRepository.getAllProviders().first() }
-            .getOrDefault(emptyList())
-        val enabled = providers.filter { it.isEnabled }
-        if (enabled.isEmpty()) return null
-        val defaultId = runCatching { defaultModelSettingsRepository.getDefaultProviderId() }.getOrNull()
-        return enabled.firstOrNull { it.id == defaultId } ?: enabled.first()
     }
 }

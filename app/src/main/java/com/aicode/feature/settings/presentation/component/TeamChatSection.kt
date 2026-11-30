@@ -44,6 +44,7 @@ import com.aicode.feature.team.presentation.TeamChatViewModel
 internal fun TeamChatSection(
     state: TeamChatViewModel.UiState,
     onSelectTeam: (String) -> Unit,
+    onSetRounds: (Int) -> Unit,
     onSend: (String) -> Unit,
     onClear: () -> Unit
 ) {
@@ -57,10 +58,26 @@ internal fun TeamChatSection(
         verticalArrangement = Arrangement.spacedBy(Spacing.sm)
     ) {
         Text(
-            text = if (state.selectedTeam == null) "还没有团队，请先在「团队」页新建" else "群成员：${state.selectedTeam.memberAgentNames.joinToString("、")}",
+            text = if (state.selectedTeam == null) "还没有团队，请先在「团队」页新建"
+            else "群成员：" + state.selectedTeam.effectiveMembers().joinToString("、") { it.name } +
+                " · 最多 ${state.rounds} 轮，主持人收敛即结束",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+
+        if (state.selectedTeam != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("讨论轮数", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                listOf(1, 2, 3, 4).forEach { n ->
+                    androidx.compose.material3.TextButton(
+                        enabled = !state.running,
+                        onClick = { onSetRounds(n) }
+                    ) { Text(if (state.rounds == n) "● $n" else "$n") }
+                }
+                Spacer(Modifier.weight(1f))
+                Text("队长/主持人会判断收敛", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
 
         if (state.teams.size > 1) {
             Row(

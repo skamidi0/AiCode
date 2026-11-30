@@ -52,30 +52,38 @@ class TeamRepository @Inject constructor(
     fun find(name: String): TeamDefinition? =
         listAll().firstOrNull { it.name.equals(name.trim(), ignoreCase = true) }
 
-    /** 保存团队（新建或覆盖同名）。成功返回 null，失败返回可直接展示的错误文案。 */
-    fun save(name: String, description: String, memberAgentNames: List<String>): String? {
-        val trimmedName = name.trim()
-        if (!TeamDefinition.isValidName(trimmedName)) return "团队名不合法：需 1~40 字符，且不含 / \\ : * ? \" < > |"
-        if (description.length > TeamDefinition.MAX_DESCRIPTION_LENGTH) {
-            return "团队说明过长（上限 ${TeamDefinition.MAX_DESCRIPTION_LENGTH} 字）"
-        }
-        val members = memberAgentNames.map { it.trim() }.filter { it.isNotBlank() }.distinct()
-        if (members.isEmpty()) return "至少选择一个子代理作为成员"
-        if (members.size > TeamDefinition.MAX_MEMBERS) return "成员最多 ${TeamDefinition.MAX_MEMBERS} 个"
-        val existing = find(trimmedName)
+    /** 保存团队（新建）。成功返回 null，失败返回业务错误。 */
+    fun save(form: TeamForm): TeamSaveError? {
+        val trimmedName = form.name.trim()
+        if (!TeamDefinition.isValidName(trimmedName)) return TeamSaveError.INVALID_NAME
+        if (form.description.length > TeamDefinition.MAX_DESCRIPTION_LENGTH) return TeamSaveError.INVALID_NAME
+        if (form.strategy.length > TeamDefinition.MAX_STRATEGY_LENGTH) return TeamSaveError.INVALID_NAME
+        if (find(trimmedName) != null) return TeamSaveError.NAME_CONFLICT
+
+        val members = form.members
+            .map { it.copy(name = it.name.trim(), prompt = it.prompt.trim(), agent = it.agent.trim(), model = it.model.trim()) }
+            .filter { it.name.isNotBlank() }
+            .distinctBy { it.name.lowercase() }
+        if (members.isEmpty()) return TeamSaveError.NO_MEMBERS
+        if (members.size > TeamDefinition.MAX_MEMBERS) return TeamSaveError.MEMBER_LIMIT
+
         return runCatching {
             val definition = TeamDefinition(
                 name = trimmedName,
-                description = description.trim(),
-                memberAgentNames = members,
-                createdAt = existing?.createdAt ?: System.currentTimeMillis()
+                description = form.description.trim(),
+                ownerName = form.ownerName.trim().ifBlank { TeamDefinition.DEFAULT_OWNER_NAME },
+                ownerAvatar = form.ownerAvatar.trim(),
+                members = members,
+                strategy = form.strategy.trim(),
+                memberAgentNames = members.mapNotNull { it.agent.takeIf { a -> a.isNotBlank() } },
+                createdAt = System.currentTimeMillis()
             )
             teamFile(trimmedName).writeText(JSON.encodeToString(TeamDefinition.serializer(), definition))
             _revision.value++
             null
         }.getOrElse {
             FileLogger.w(TAG, "保存团队定义失败: $trimmedName", it)
-            "保存失败：${it.message}"
+            TeamSaveError.IO_FAILED
         }
     }
 
