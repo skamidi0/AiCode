@@ -120,7 +120,13 @@ class ReverseToolsInstaller @Inject constructor(
             inner.copyRecursively(staging, overwrite = true)
 
             // 先在 staging 上补权限并试跑，成功后再替换旧目录，更新失败不会破坏旧版本。
-            val check = sh("chmod -R 755 '$CONTAINER_HOME/r2_staging' && '$CONTAINER_HOME/r2_staging/bin/r2' -v; echo __AICODE_EXIT__:\$?")
+            // radare2 的 Android 包把 libr_*.so 放在 lib/ 下，直接执行 bin/r2 会找不到动态库；
+            // 自检和正式运行都必须带上 LD_LIBRARY_PATH，否则下载完成后会卡在“安装”不动。
+            val check = sh(
+                "chmod -R 755 '$CONTAINER_HOME/r2_staging' && " +
+                    "LD_LIBRARY_PATH='$CONTAINER_HOME/r2_staging/lib' " +
+                    "'$CONTAINER_HOME/r2_staging/bin/r2' -v; echo __AICODE_EXIT__:\$?"
+            )
             onLog(check.take(400))
             if (!check.contains("__AICODE_EXIT__:0") ||
                 !check.contains("radare2", ignoreCase = true) ||

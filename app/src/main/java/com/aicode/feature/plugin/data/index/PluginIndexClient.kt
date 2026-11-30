@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import com.aicode.feature.plugin.data.PluginStoreSettingsRepository
 import com.aicode.feature.plugin.domain.SemVer
+import com.aicode.feature.reverse.ReverseDownloadSettingsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.FileOutputStream
@@ -72,7 +73,8 @@ class NoMatchingReleaseException(message: String) : IOException(message)
 class PluginIndexClient @Inject constructor(
     @param:ApplicationContext private val context: Context,
     client: OkHttpClient,
-    private val storeSettings: PluginStoreSettingsRepository
+    private val storeSettings: PluginStoreSettingsRepository,
+    private val reverseSettings: ReverseDownloadSettingsRepository
 ) {
     private val http = client.newBuilder()
         .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
@@ -107,9 +109,8 @@ class PluginIndexClient @Inject constructor(
                     return@withContext PluginIndexSnapshot(index, stale = true, fetchedAt = source.lastFetchedAt)
                 }
             }
-            val url = accelerated(source.indexUrl)
             val bytes = try {
-                getBytes(url, MAX_INDEX_BYTES, noCache = forceRefresh)
+                getBytesWithFallback(source.indexUrl, MAX_INDEX_BYTES, noCache = forceRefresh)
             } catch (e: IOException) {
                 if (forceRefresh) throw e
                 val fallback = readCache(cached) ?: throw e
@@ -195,9 +196,9 @@ class PluginIndexClient @Inject constructor(
         if (asset.size <= 0 || asset.size > MAX_ARCHIVE_BYTES) {
             throw PluginIndexException("资产大小非法: ${asset.size}")
         }
-        val bytes = getBytes(
-            accelerated(asset.url),
-            asset.size,
+        val bytes = getBytesWithFallback(
+            asset.url,
+            MAX_ARCHIVE_BYTES,
             noCache = true,
             expectedSize = asset.size,
             onProgress = onProgress,
@@ -208,13 +209,35 @@ class PluginIndexClient @Inject constructor(
         DownloadedPluginPackage(file, asset)
     }
 
-    /** 配置了镜像加速时给 GitHub 地址加上前缀；其他主机的索引仓库保持原地址。 */
-    private suspend fun accelerated(url: String): String {
-        val mirror = storeSettings.downloadMirror.first().trim()
-        if (mirror.isEmpty()) return url
-        val host = runCatching { URI(url).host?.lowercase() }.getOrNull() ?: return url
-        if (host !in MIRRORED_HOSTS) return url
-        return mirror.trimEnd('/') + "/" + url
+    /**
+     * 生成下载候选：手动镜像优先；未填时直接复用「逆向分析」里的 9 条内置镜像
+     * （API 请求只保留能代理 api.github.com 的线路），最后一个永远是官方直连。
+     */
+    private suspend fun candidateUrls(url: String, requireApiCapable: Boolean = false): List<String> {
+        val host = runCatching { URI(url).host?.lowercase() }.getOrNull()
+        if (host !in MIRRORED_HOSTS) return listOf(url)
+        val manual = storeSettings.downloadMirror.first().trim()
+        val mirrorUrls = if (manual.isNotEmpty()) {
+            manual.lines().map { it.trim() }.filter { it.isNotEmpty() }.map { mirrorUrl(it, url) }
+        } else {
+            reverseSettings.load().mirrors
+                .filter { it.enabled && (!requireApiCapable || it.apiCapable) }
+                .map { it.buildUrl(url) }
+        }
+        return (mirrorUrls + url).distinct()
+    }
+
+    /** 支持 `{url}` / `{url_no_scheme}` 模板；普通前缀按“前缀 + 完整 URL”拼接。 */
+    private fun mirrorUrl(prefix: String, originalUrl: String): String {
+        val template = prefix.trim()
+        if (template.isEmpty()) return originalUrl
+        val noScheme = originalUrl.removePrefix("https://").removePrefix("http://")
+        return when {
+            template.contains("{url_no_scheme}") -> template.replace("{url_no_scheme}", noScheme)
+            template.contains("{url}") -> template.replace("{url}", originalUrl)
+            template.endsWith("/") -> template + originalUrl
+            else -> "$template/$originalUrl"
+        }
     }
 
     private fun assetName(id: String, version: String): String = "${id}_$version.zip"
@@ -234,7 +257,19 @@ class PluginIndexClient @Inject constructor(
         return segments[0] to segments[1].removeSuffix(".git")
     }
 
-    private suspend inline fun <reified T> apiGet(url: String): T = suspendCancellableCoroutine { cont ->
+    private suspend inline fun <reified T> apiGet(url: String): T {
+        var lastError: IOException? = null
+        for (candidate in candidateUrls(url, requireApiCapable = true)) {
+            try {
+                return apiGetOnce<T>(candidate)
+            } catch (e: IOException) {
+                lastError = e
+            }
+        }
+        throw lastError ?: IOException("GitHub API 请求失败: $url")
+    }
+
+    private suspend inline fun <reified T> apiGetOnce(url: String): T = suspendCancellableCoroutine { cont ->
         val request = Request.Builder()
             .url(url)
             .header("Accept", "application/vnd.github+json")
@@ -268,6 +303,26 @@ class PluginIndexClient @Inject constructor(
                 }
             }
         })
+    }
+
+    private suspend fun getBytesWithFallback(
+        originalUrl: String,
+        maxBytes: Long,
+        noCache: Boolean,
+        expectedSize: Long? = null,
+        onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> },
+        client: OkHttpClient = http,
+        requireApiCapable: Boolean = false
+    ): ByteArray {
+        var lastError: IOException? = null
+        for (url in candidateUrls(originalUrl, requireApiCapable)) {
+            try {
+                return getBytes(url, maxBytes, noCache, expectedSize, onProgress, client)
+            } catch (e: IOException) {
+                lastError = e
+            }
+        }
+        throw lastError ?: IOException("下载失败: $originalUrl")
     }
 
     private suspend fun getBytes(
@@ -353,7 +408,7 @@ class PluginIndexClient @Inject constructor(
     }
 
     private suspend fun downloadLogo(url: String, file: File) {
-        val bytes = getBytes(accelerated(url), MAX_LOGO_BYTES, noCache = true)
+        val bytes = getBytesWithFallback(url, MAX_LOGO_BYTES, noCache = true)
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) }
         if (options.outWidth <= 0 || options.outHeight <= 0) throw IOException("插件图标格式无效")
@@ -406,6 +461,7 @@ class PluginIndexClient @Inject constructor(
     private companion object {
         const val GITHUB_API = "https://api.github.com"
         val MIRRORED_HOSTS = setOf(
+            "api.github.com",
             "raw.githubusercontent.com",
             "github.com",
             "objects.githubusercontent.com",

@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.aicode.feature.plugin.data.PluginStoreSettingsRepository
+import com.aicode.feature.reverse.ReverseDownloadSettingsRepository
 import io.mockk.every
 import io.mockk.mockk
 import java.io.IOException
@@ -74,7 +75,13 @@ class PluginIndexClientDownloadCancellationTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val settings = mockk<PluginStoreSettingsRepository>()
         every { settings.downloadMirror } returns flowOf("")
-        val client = PluginIndexClient(context, OkHttpClient.Builder().build(), settings)
+        val reverseSettings = mockk<ReverseDownloadSettingsRepository>()
+        val client = PluginIndexClient(
+            context,
+            OkHttpClient.Builder().build(),
+            settings,
+            reverseSettings
+        )
         val progressReceived = CompletableDeferred<Unit>()
         val download = async(Dispatchers.IO) {
             client.download(
