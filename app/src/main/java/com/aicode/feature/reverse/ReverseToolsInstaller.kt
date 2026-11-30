@@ -21,8 +21,8 @@ import javax.inject.Singleton
  *
  * 为什么在容器里跑：
  * - DexSQL 官方只发 glibc 版（linux-arm64），Android bionic 跑不了；Ubuntu/Debian 容器内可运行。
- * - radare2 官方发了 android-aarch64 包（bionic，bin + lib），放进 proot 里执行，
- *   动态链接器用绑定的 /system/bin/linker64，避免 App 私有目录不可执行（SELinux）的问题。
+ * - radare2 使用官方 Linux arm64 Debian 包（glibc ELF），直接在 PRoot 的 Ubuntu/Debian 容器内运行，
+ *   避免 Android bionic 动态链接器与 glibc rootfs 混用时自检失败。
  *
  * 下载支持官方直连/镜像/自动择优；所有文件优先用 GitHub Release 的 digest 做 SHA-256 校验，
  * 镜像只负责传输，不能绕过官方摘要校验。
@@ -46,7 +46,7 @@ class ReverseToolsInstaller @Inject constructor(
 
     val rootDir: File get() = File(containerInstaller.aicodeDir, "reverse")
     val r2Dir: File get() = File(rootDir, "r2")
-    val r2Bin: File get() = File(r2Dir, "bin/r2")
+    val r2Bin: File get() = File(r2Dir, "usr/bin/r2")
     val dexsqlBin: File get() = File(rootDir, "bin/dexsql")
     val daeBin: File get() = File(rootDir, "bin/dae")
     val ddcBin: File get() = File(rootDir, "bin/ddc")
@@ -98,34 +98,36 @@ class ReverseToolsInstaller @Inject constructor(
         val info = release ?: ReverseToolCatalog.defaultRelease(ReverseToolCatalog.R2)!!
         runCatching {
             rootDir.mkdirs()
-            val tgz = File(rootDir, "radare2-${info.version}.tar.gz.part")
-            onLog("下载 radare2 ${info.version}（约 25MB）…")
-            download(info.downloadUrl, tgz, "radare2 ${info.version}", info.sha256, onLog)
+            val deb = File(rootDir, "radare2-${info.version}.deb")
+            onLog("下载 radare2 ${info.version}（约 8MB）…")
+            download(info.downloadUrl, deb, "radare2 ${info.version}", info.sha256, onLog)
 
-            val extractDir = File(rootDir, "r2_extract").apply {
-                deleteRecursively(); mkdirs()
-            }
-            onLog("解压…")
-            val tar = File("/system/bin/tar")
-            if (!tar.exists()) error("系统没有 tar，无法解压")
-            val proc = ProcessBuilder(tar.absolutePath, "-xzf", tgz.absolutePath, "-C", extractDir.absolutePath)
-                .redirectErrorStream(true).start()
-            val out = proc.inputStream.bufferedReader().readText()
-            proc.waitFor()
-            if (proc.exitValue() != 0) error("解压失败：$out")
-
-            val inner = extractDir.walkTopDown().firstOrNull { it.isDirectory && it.name == "radare2" }
-                ?: error("压缩包里找不到 radare2 目录")
             val staging = File(rootDir, "r2_staging").apply { deleteRecursively() }
-            inner.copyRecursively(staging, overwrite = true)
+            val stagingContainer = "$CONTAINER_HOME/r2_staging"
+            val debContainerPath = "$CONTAINER_HOME/${deb.relativeTo(rootDir).invariantSeparatorsPath}"
+
+            onLog("解压 Debian 包…")
+            val extractCheck = sh(
+                "command -v dpkg-deb >/dev/null 2>&1 && " +
+                    "dpkg-deb -x '$debContainerPath' '$stagingContainer'; " +
+                    "echo __AICODE_EXIT__:\$?"
+            )
+            onLog(extractCheck.take(300))
+            if (!extractCheck.contains("__AICODE_EXIT__:0")) {
+                error("radare2 解压失败，已保留旧版本")
+            }
+
+            val stagedBin = File(staging, "usr/bin/r2")
+            val stagedLib = File(staging, "usr/lib")
+            if (!stagedBin.exists()) error("安装包里找不到 r2 启动器")
+            if (!stagedLib.isDirectory) error("安装包里找不到 radare2 动态库")
 
             // 先在 staging 上补权限并试跑，成功后再替换旧目录，更新失败不会破坏旧版本。
-            // radare2 的 Android 包把 libr_*.so 放在 lib/ 下，直接执行 bin/r2 会找不到动态库；
-            // 自检和正式运行都必须带上 LD_LIBRARY_PATH，否则下载完成后会卡在“安装”不动。
+            // libr_*.so 放在 usr/lib 下，自检和正式运行都必须带上 LD_LIBRARY_PATH。
             val check = sh(
-                "chmod -R 755 '$CONTAINER_HOME/r2_staging' && " +
-                    "LD_LIBRARY_PATH='$CONTAINER_HOME/r2_staging/lib' " +
-                    "'$CONTAINER_HOME/r2_staging/bin/r2' -v; echo __AICODE_EXIT__:\$?"
+                "chmod -R 755 '$stagingContainer' && " +
+                    "LD_LIBRARY_PATH='$stagingContainer/usr/lib' " +
+                    "'$stagingContainer/usr/bin/r2' -v; echo __AICODE_EXIT__:\$?"
             )
             onLog(check.take(400))
             if (!check.contains("__AICODE_EXIT__:0") ||
@@ -144,8 +146,7 @@ class ReverseToolsInstaller @Inject constructor(
             }
             backup.deleteRecursively()
 
-            tgz.delete()
-            extractDir.deleteRecursively()
+            deb.delete()
             markInstalled(ReverseToolCatalog.R2, info.version)
             isR2Ready()
         }.getOrElse {
@@ -339,7 +340,7 @@ class ReverseToolsInstaller @Inject constructor(
         val staged = File(workDir, target.name)
         if (target.absolutePath != staged.absolutePath) target.copyTo(staged, overwrite = true)
         val cmd = buildString {
-            append("LD_LIBRARY_PATH='$CONTAINER_HOME/r2/lib' '$CONTAINER_HOME/r2/bin/r2' -q -e scr.color=0")
+            append("LD_LIBRARY_PATH='$CONTAINER_HOME/r2/usr/lib' '$CONTAINER_HOME/r2/usr/bin/r2' -q -e scr.color=0")
             append(" -c '").append(commands.replace("'", "'\\''")).append("'")
             append(" '$CONTAINER_HOME/work/").append(staged.name.replace("'", "")).append("'")
         }

@@ -14,7 +14,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 import javax.inject.Inject
 
-/** radare2 命令执行（在 Linux 容器里跑 android-aarch64 版）。 */
+/** radare2 命令执行（在 Linux 容器里跑官方 arm64 Debian 版）。 */
 class R2Tool @Inject constructor(
     private val installer: ReverseToolsInstaller
 ) : AgentTool() {

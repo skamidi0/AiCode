@@ -127,13 +127,13 @@ fun ReverseToolsSection() {
 
         ToolCard(
             spec = ReverseToolCatalog.spec(ReverseToolCatalog.R2)!!,
-            description = "反汇编 / 函数分析，官方 android-aarch64 包，约 25MB。",
+            description = "反汇编 / 函数分析，官方 Linux arm64 Debian 包，约 8MB。",
             installed = r2Ready,
             installedVersion = installedVersions[ReverseToolCatalog.R2],
             latest = state.updates[ReverseToolCatalog.R2],
             containerReady = containerReady,
             busy = busyTool != null,
-            sizeText = "约 25MB",
+            sizeText = "约 8MB",
             onInstall = { release, force ->
                 scope.launch {
                     busyTool = ReverseToolCatalog.R2

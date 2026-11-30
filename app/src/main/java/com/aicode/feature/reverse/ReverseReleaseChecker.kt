@@ -57,9 +57,9 @@ object ReverseToolCatalog {
             repo = "radareorg/radare2",
             currentVersion = R2_VERSION,
             currentTag = R2_VERSION,
-            currentAssetName = "radare2-$R2_VERSION-android-aarch64.tar.gz",
-            currentSha256 = "dc7e71c8d6dd9692f0a1a6c12b4717873b3e3771e1b57a5c3c08e760f9a3e40c",
-            assetMatcher = { it.endsWith("android-aarch64.tar.gz") }
+            currentAssetName = "radare2_${R2_VERSION}_arm64.deb",
+            currentSha256 = "527a8c8a970d5d5013d46ba20d50ef884e33650285c9b3ced64f225b87b7573d",
+            assetMatcher = { it.endsWith("arm64.deb") }
         ),
         ToolSpec(
             id = DEXSQL,
