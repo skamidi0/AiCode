@@ -30,6 +30,10 @@ import com.aicode.core.ui.AppSwitch
 import com.aicode.feature.agent.domain.shizuku.ShizukuState
 import com.aicode.feature.root.domain.RootDeviceStatus
 import com.aicode.feature.vscreen.domain.VScreenChannel
+import com.aicode.feature.settings.presentation.component.SettingsDivider
+import com.aicode.feature.settings.presentation.component.SettingsGroup
+import com.aicode.feature.settings.presentation.component.SettingsGroupHeader
+import com.aicode.feature.settings.presentation.component.SettingsRow
 import com.aicode.feature.vscreen.presentation.VScreenViewModel
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.CheckCircle
