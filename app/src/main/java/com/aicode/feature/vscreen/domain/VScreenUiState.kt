@@ -31,6 +31,7 @@ class VScreenFrameBuffer {
 
     @Synchronized
     fun setFrames(full: Bitmap?, preview: Bitmap?) {
+        // 旧帧可能仍在 Compose 绘制中，不在这里立即回收；释放时统一 clear()。
         fullFrame = full
         previewFrame = preview
     }

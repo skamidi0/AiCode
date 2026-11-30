@@ -175,7 +175,7 @@ class VScreenRepository @Inject constructor(
             _state.value.width,
             _state.value.height,
             PixelFormat.RGBA_8888,
-            2
+            3
         )
         pumpThread = HandlerThread("vscreen-pump").also { it.start() }
         pumpHandler = Handler(pumpThread!!.looper)
@@ -183,14 +183,21 @@ class VScreenRepository @Inject constructor(
             runCatching {
                 val image = readerInner.acquireLatestImage() ?: return@runCatching
                 val plane = image.planes[0]
-                val buffer = plane.buffer
-                val bitmap = Bitmap.createBitmap(
-                    _state.value.width,
+                val rowStride = plane.rowStride
+                val pixelStride = plane.pixelStride.coerceAtLeast(1)
+                val rowPixels = rowStride / pixelStride
+                val scratch = Bitmap.createBitmap(
+                    rowPixels,
                     _state.value.height,
                     Bitmap.Config.ARGB_8888
                 )
+                val buffer = plane.buffer
                 buffer.rewind()
-                bitmap.copyPixelsFromBuffer(buffer)
+                scratch.copyPixelsFromBuffer(buffer)
+                val bitmap = Bitmap.createBitmap(
+                    scratch, 0, 0, _state.value.width, _state.value.height
+                )
+                scratch.recycle()
                 image.close()
                 val preview = Bitmap.createScaledBitmap(bitmap, 270, 480, true)
                 frames.setFrames(bitmap, preview)

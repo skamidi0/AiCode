@@ -39,6 +39,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.app.NotificationCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.SavedStateRegistryController
+import androidx.lifecycle.SavedStateRegistryOwner
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeSavedStateRegistryOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import com.aicode.MainActivity
 import com.aicode.R
 import com.aicode.core.util.FileLogger
@@ -59,6 +69,7 @@ class VScreenOverlayService : Service() {
 
     private var windowManager: WindowManager? = null
     private var overlayView: ComposeView? = null
+    private var overlayOwner: OverlayOwner? = null
     private var minimized = false
     private var fullscreen = false
 
@@ -80,6 +91,8 @@ class VScreenOverlayService : Service() {
 
     override fun onDestroy() {
         detachOverlay()
+        overlayOwner?.destroy()
+        overlayOwner = null
         super.onDestroy()
     }
 
@@ -100,45 +113,54 @@ class VScreenOverlayService : Service() {
             y = 120
         }
 
-        val view = ComposeView(this)
-        view.setContent {
-            val state by repository.state.collectAsState()
-            val frame = repository.frameBuffer().previewFrame
-            var minimize by remember { mutableStateOf(false) }
-            var full by remember { mutableStateOf(false) }
+        val owner = OverlayOwner().also { overlayOwner = it }
+        val view = ComposeView(this).apply {
+            setViewTreeLifecycleOwner(owner)
+            setViewTreeSavedStateRegistryOwner(owner)
+            setViewTreeViewModelStoreOwner(owner)
+            setContent {
+                val state by repository.state.collectAsState()
+                val frame = repository.frameBuffer().previewFrame
+                var minimize by remember { mutableStateOf(false) }
+                var full by remember { mutableStateOf(false) }
 
-            if (minimize) {
-                MiniOverlay(
-                    title = state.focusedText.ifBlank { state.message.ifBlank { "虚拟屏" } },
-                    onExpand = { minimize = false }
-                )
-            } else {
-                PanelOverlay(
-                    state = state,
-                    frame = frame,
-                    fullscreen = full,
-                    onFullscreenToggle = {
-                        full = !full
-                        fullscreen = full
-                        updateWindowSize(params, density)
-                    },
-                    onMinimize = { minimize = true; minimized = true },
-                    onStop = repository::stopActions
-                )
+                if (minimize) {
+                    MiniOverlay(
+                        title = state.focusedText.ifBlank { state.message.ifBlank { "虚拟屏" } },
+                        onExpand = { minimize = false }
+                    )
+                } else {
+                    PanelOverlay(
+                        state = state,
+                        frame = frame,
+                        fullscreen = full,
+                        onFullscreenToggle = {
+                            full = !full
+                            fullscreen = full
+                            updateWindowSize(params, density)
+                        },
+                        onMinimize = { minimize = true; minimized = true },
+                        onStop = repository::stopActions
+                    )
+                }
             }
         }
 
         var downX = 0f
         var downY = 0f
+        var startX = 0
+        var startY = 0
         view.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = event.rawX
                     downY = event.rawY
+                    startX = params.x
+                    startY = params.y
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    params.x = (event.rawX - downX + 24).toInt()
-                    params.y = (event.rawY - downY + 120).toInt()
+                    params.x = (startX + (event.rawX - downX)).toInt()
+                    params.y = (startY + (event.rawY - downY)).toInt()
                     windowManager?.updateViewLayout(view, params)
                 }
             }
@@ -265,6 +287,26 @@ class VScreenOverlayService : Service() {
             contentAlignment = Alignment.Center
         ) {
             Text(title.take(4), color = MaterialTheme.colorScheme.onPrimary)
+        }
+    }
+
+    private class OverlayOwner : LifecycleOwner, SavedStateRegistryOwner, ViewModelStoreOwner {
+        private val registry = LifecycleRegistry(this)
+        private val savedState = SavedStateRegistryController.create(this)
+        private val store = ViewModelStore()
+
+        init {
+            savedState.performRestore(null)
+            registry.currentState = Lifecycle.State.RESUMED
+        }
+
+        override val lifecycle: Lifecycle get() = registry
+        override val savedStateRegistry: SavedStateRegistry get() = savedState.savedStateRegistry
+        override val viewModelStore: ViewModelStore get() = store
+
+        fun destroy() {
+            registry.currentState = Lifecycle.State.DESTROYED
+            store.clear()
         }
     }
 
