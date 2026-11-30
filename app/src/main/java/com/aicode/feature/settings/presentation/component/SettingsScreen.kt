@@ -1615,7 +1615,7 @@ fun SettingsScreen(
                         viewModel.resetContainer(profile)
                     },
                     resetState = containerReset,
-                    onRestoreBuiltin = { viewModel.restoreBuiltinAlpine() },
+                    onRestoreBuiltin = { viewModel.restoreBuiltinContainer() },
                     remoteConnections = remoteConnections,
                     onReorder = { fromIndex, toIndex ->
                         viewModel.reorderContainerProfiles(fromIndex, toIndex)

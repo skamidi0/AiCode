@@ -36,7 +36,7 @@ class ContainerInstallerResetTest {
     fun resetRootfs_内置容器_返回时目录已彻底删除() = runTest {
         val rootfs = fakeRootfs(File(filesDir, "rootfs"), ".installed")
 
-        installer.resetRootfs(ContainerProfile.BUILTIN_ALPINE)
+        installer.resetRootfs(ContainerProfile.BUILTIN_UBUNTU)
 
         assertFalse("重置返回时 rootfs 必须已删完", rootfs.exists())
         assertFalse(installer.isInstalled())
@@ -47,7 +47,7 @@ class ContainerInstallerResetTest {
         fakeRootfs(File(filesDir, "rootfs"), ".installed")
         val reported = mutableListOf<Int>()
 
-        installer.resetRootfs(ContainerProfile.BUILTIN_ALPINE) { reported += it }
+        installer.resetRootfs(ContainerProfile.BUILTIN_UBUNTU) { reported += it }
 
         // rootfs 本身 + usr + usr/bin + busybox；安装标记在删除前先删，不计入
         assertEquals(4, reported.last())
@@ -98,7 +98,7 @@ class ContainerInstallerResetTest {
         val rootfs = fakeRootfs(File(filesDir, "rootfs"), ".installed")
         Files.createSymbolicLink(File(rootfs, "mnt").toPath(), outside.toPath())
 
-        installer.resetRootfs(ContainerProfile.BUILTIN_ALPINE)
+        installer.resetRootfs(ContainerProfile.BUILTIN_UBUNTU)
 
         assertFalse(rootfs.exists())
         assertTrue("符号链接指向的目录不能被跟着删掉", outside.exists())
@@ -113,7 +113,7 @@ class ContainerInstallerResetTest {
         fakeRootfs(File(filesDir, "rootfs"), ".installed")
         File(filesDir, "rootfs/tmp").mkdirs()
 
-        installer.resetRootfs(ContainerProfile.BUILTIN_ALPINE)
+        installer.resetRootfs(ContainerProfile.BUILTIN_UBUNTU)
 
         // PROOT_TMP_DIR 曾固定取内置 rootfs 的 tmp，重置内置容器会让所有容器报 can't canonicalize。
         val customTmp = installer.prootTmpDirFor(custom)

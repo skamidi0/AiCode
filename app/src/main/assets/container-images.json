@@ -48,7 +48,7 @@
       "name": "Alpine Linux",
       "version": "3.21.10",
       "eol": "2026-11-01",
-      "description": "极简 Linux 发行版，rootfs 仅数 MB；与内置 Alpine 同为 3.21 分支",
+      "description": "极简 Linux 发行版，rootfs 仅数 MB；适合轻量命令，逆向工具建议用 Ubuntu 22.04",
       "sizeBytes": 3831092,
       "distro": "alpine",
       "path": "alpine/v3.21/releases/{abi}/alpine-minirootfs-3.21.10-{abi}.tar.gz",

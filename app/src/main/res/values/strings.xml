@@ -1073,8 +1073,8 @@
     <string name="container_custom_badge">自定义</string>
     <string name="container_ssh_badge">SSH</string>
     <string name="container_empty">暂无容器与镜像</string>
-    <string name="container_empty_desc">添加一个自定义镜像，或恢复内置 Alpine。</string>
-    <string name="container_restore_builtin">恢复内置 Alpine</string>
+    <string name="container_empty_desc">添加一个自定义镜像，或恢复内置 Ubuntu 22.04。</string>
+    <string name="container_restore_builtin">恢复内置 Ubuntu</string>
     <string name="container_set_as_default">设为默认容器</string>
     <string name="container_default_badge">默认</string>
     <string name="container_default_desc">远程工作区模式下，本地 MCP 服务运行在此容器上</string>

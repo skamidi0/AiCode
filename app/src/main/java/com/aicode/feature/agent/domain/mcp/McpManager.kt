@@ -263,19 +263,19 @@ class McpManager @Inject constructor(
         return if (active.mode == ExecutionMode.LOCAL_PROOT) active else resolveDefaultContainerProfile()
     }
 
-    /** 当前激活 profile：按 id 从配置列表解析，找不到回退内置 Alpine。 */
+    /** 当前激活 profile：按 id 从配置列表解析，找不到回退内置 Ubuntu 22.04。 */
     private suspend fun currentActiveProfile(): ContainerProfile {
         val id = containerSettingsRepository.activeProfileIdFlow.first()
         val profiles = containerSettingsRepository.customProfilesFlow.first()
-        return profiles.firstOrNull { it.id == id } ?: ContainerProfile.BUILTIN_ALPINE
+        return profiles.firstOrNull { it.id == id } ?: ContainerProfile.BUILTIN_UBUNTU
     }
 
-    /** 默认容器：设置的 id 且为本地 PRoot 模式；找不到/被删/是远程则回退内置 Alpine。 */
+    /** 默认容器：设置的 id 且为本地 PRoot 模式；找不到/被删/是远程则回退内置 Ubuntu 22.04。 */
     private suspend fun resolveDefaultContainerProfile(): ContainerProfile {
         val id = containerSettingsRepository.defaultContainerIdFlow.first()
         val profiles = containerSettingsRepository.customProfilesFlow.first()
         return profiles.firstOrNull { it.id == id && it.mode == ExecutionMode.LOCAL_PROOT }
-            ?: ContainerProfile.BUILTIN_ALPINE
+            ?: ContainerProfile.BUILTIN_UBUNTU
     }
 
     /**

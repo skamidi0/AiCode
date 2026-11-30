@@ -49,7 +49,7 @@ fun DownloadedImageRecord.effectiveVersion(): String =
  * 持久化当前选中的容器 profile 与用户自定义 profile 列表。
  *
  * DataStore 用法与 [ThemeSettingsRepository] 一致（构造注入即可，无需 DI module）。
- * 无 [ACTIVE_PROFILE_ID_KEY] 时返回 [ContainerProfile.BUILTIN_ID]，等同改动前——默认内置 Alpine。
+ * 无 [ACTIVE_PROFILE_ID_KEY] 时返回 [ContainerProfile.BUILTIN_ID]——默认内置 Ubuntu 22.04。
  */
 @Singleton
 class ContainerSettingsRepository @Inject constructor(
@@ -58,9 +58,9 @@ class ContainerSettingsRepository @Inject constructor(
     private companion object {
         val ACTIVE_PROFILE_ID_KEY = stringPreferencesKey("active_profile_id")
         val CUSTOM_PROFILES_KEY = stringPreferencesKey("custom_profiles_json")
-        /** 远程工作区模式下本地 MCP stdio 等服务的运行容器；无值时默认内置 Alpine。 */
+        /** 远程工作区模式下本地 MCP stdio 等服务的运行容器；无值时默认内置 Ubuntu。 */
         val DEFAULT_CONTAINER_ID_KEY = stringPreferencesKey("default_container_profile_id")
-        /** 首次启动是否已写入内置 Alpine 默认项；置位后用户删光列表不再自动补回。 */
+        /** 首次启动是否已写入内置 Ubuntu 默认项；置位后用户删光列表不再自动补回。 */
         val INITIALIZED_KEY = booleanPreferencesKey("initialized")
         /** 列表顺序是否已归一为「新建在前」的显示序；见 [ensureProfileDisplayOrder]。 */
         val ORDER_MIGRATED_KEY = booleanPreferencesKey("profile_order_migrated")
@@ -73,17 +73,23 @@ class ContainerSettingsRepository @Inject constructor(
         val json = Json { ignoreUnknownKeys = true }
     }
 
-    /** 当前选中的 profile id；无值时默认内置 Alpine。 */
+    /** 当前选中的 profile id；无值或仍是旧版 Alpine id 时落到内置 Ubuntu。 */
     val activeProfileIdFlow: Flow<String> = context.containerDataStore.data.map { prefs ->
-        prefs[ACTIVE_PROFILE_ID_KEY]?.takeIf { it.isNotBlank() } ?: ContainerProfile.BUILTIN_ID
+        prefs[ACTIVE_PROFILE_ID_KEY]
+            ?.takeIf { it.isNotBlank() }
+            ?.takeUnless { it == ContainerProfile.LEGACY_BUILTIN_ID }
+            ?: ContainerProfile.BUILTIN_ID
     }
 
-    /** 远程模式下的默认容器 id；无值时默认内置 Alpine。 */
+    /** 远程模式下的默认容器 id；无值或仍是旧版 Alpine id 时落到内置 Ubuntu。 */
     val defaultContainerIdFlow: Flow<String> = context.containerDataStore.data.map { prefs ->
-        prefs[DEFAULT_CONTAINER_ID_KEY]?.takeIf { it.isNotBlank() } ?: ContainerProfile.BUILTIN_ID
+        prefs[DEFAULT_CONTAINER_ID_KEY]
+            ?.takeIf { it.isNotBlank() }
+            ?.takeUnless { it == ContainerProfile.LEGACY_BUILTIN_ID }
+            ?: ContainerProfile.BUILTIN_ID
     }
 
-    /** 用户自定义 profile 列表（不含内置）。解析失败回退空列表。 */
+    /** 用户 profile 列表（含内置项；旧版内置 Alpine 会在 ensureBuiltinDefault 中迁移）。解析失败回退空列表。 */
     val customProfilesFlow: Flow<List<ContainerProfile>> = context.containerDataStore.data.map { prefs ->
         prefs[CUSTOM_PROFILES_KEY]?.let { raw ->
             runCatching { json.decodeFromString(profileSerializer, raw) }.getOrNull()
@@ -91,13 +97,13 @@ class ContainerSettingsRepository @Inject constructor(
     }
 
     /**
-     * 当前选中的 profile。id 在列表中已不存在（被删除）时回退列表首项，列表为空回退内置 Alpine，
+     * 当前选中的 profile。id 在列表中已不存在（被删除）时回退列表首项，列表为空回退内置 Ubuntu，
      * 保证调用方总能拿到一个可用 profile。
      */
     val activeProfileFlow: Flow<ContainerProfile> = combine(activeProfileIdFlow, customProfilesFlow) { id, profiles ->
         profiles.firstOrNull { it.id == id }
             ?: profiles.firstOrNull()
-            ?: ContainerProfile.BUILTIN_ALPINE
+            ?: ContainerProfile.BUILTIN_UBUNTU
     }
 
     suspend fun setActiveProfile(id: String) {
@@ -109,21 +115,40 @@ class ContainerSettingsRepository @Inject constructor(
     }
 
     /**
-     * 首次启动（或旧版本升级）兜底：把内置 Alpine 补入列表（若缺），保证列表始终有内置项。
-     * 置位初始化标记后不再自动补回——用户后续删光列表由空态手动恢复。
-     * 存量设备已配自定义镜像时同样补入（旧版列表始终含内置项，升级不能让它消失）。
+     * 内置容器迁移与首次写入：
+     * - 首次启动：写入内置 Ubuntu，并置位初始化标记；
+     * - 旧版升级：把列表里的内置 Alpine（旧 id 或 isBuiltin 标记）替换成内置 Ubuntu，即使初始化标记已置位；
+     * - 用户主动删光列表后：初始化标记已存在且没有旧内置项，不再自动补回，由空态手动恢复。
      */
     suspend fun ensureBuiltinDefault() {
         context.containerDataStore.edit { prefs ->
-            if (prefs[INITIALIZED_KEY] == true) return@edit
-            prefs[INITIALIZED_KEY] = true
+            val initialized = prefs[INITIALIZED_KEY] == true
             val current = prefs[CUSTOM_PROFILES_KEY]?.let { raw ->
                 runCatching { json.decodeFromString(profileSerializer, raw) }.getOrNull()
             } ?: emptyList()
-            if (current.none { it.id == ContainerProfile.BUILTIN_ID }) {
-                prefs[CUSTOM_PROFILES_KEY] = json.encodeToString(
-                    profileSerializer, listOf(ContainerProfile.BUILTIN_ALPINE) + current
-                )
+            val hasLegacyBuiltin = current.any {
+                it.id == ContainerProfile.LEGACY_BUILTIN_ID ||
+                    (it.isBuiltin && it.id != ContainerProfile.BUILTIN_ID)
+            }
+            val others = current.filterNot {
+                it.id == ContainerProfile.BUILTIN_ID ||
+                    it.id == ContainerProfile.LEGACY_BUILTIN_ID ||
+                    it.isBuiltin
+            }
+            val next = if (!initialized || hasLegacyBuiltin) {
+                listOf(ContainerProfile.BUILTIN_UBUNTU) + others
+            } else {
+                current
+            }
+            if (next != current) {
+                prefs[CUSTOM_PROFILES_KEY] = json.encodeToString(profileSerializer, next)
+            }
+            prefs[INITIALIZED_KEY] = true
+            if (prefs[ACTIVE_PROFILE_ID_KEY] == ContainerProfile.LEGACY_BUILTIN_ID) {
+                prefs[ACTIVE_PROFILE_ID_KEY] = ContainerProfile.BUILTIN_ID
+            }
+            if (prefs[DEFAULT_CONTAINER_ID_KEY] == ContainerProfile.LEGACY_BUILTIN_ID) {
+                prefs[DEFAULT_CONTAINER_ID_KEY] = ContainerProfile.BUILTIN_ID
             }
         }
     }

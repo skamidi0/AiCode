@@ -97,11 +97,11 @@ class LinuxContainerEngine @Inject constructor(
 
     /**
      * 当前选中的 profile（缓存自 [containerSettingsRepository.activeProfileFlow]，避免同步读 DataStore）。
-     * 启动首帧为内置 Alpine（等同改动前）；切换 profile 或编辑当前 profile 后由 flow collector 更新。
+     * 启动首帧为内置 Ubuntu 22.04（等同改动前）；切换 profile 或编辑当前 profile 后由 flow collector 更新。
      * fallback 到内置保证安全。
      */
     @Volatile
-    private var currentProfile: ContainerProfile = ContainerProfile.BUILTIN_ALPINE
+    private var currentProfile: ContainerProfile = ContainerProfile.BUILTIN_UBUNTU
 
     init {
         CoroutineScope(Dispatchers.IO).launch {

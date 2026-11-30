@@ -218,9 +218,9 @@ app/build/outputs/apk/<flavor>/debug/app-<flavor>-debug.apk
 | apt 下载 403 | 镜像源临时不可用 | 换镜像源（清华 → 中科大） |
 | Gradle 锁文件冲突 | 上次构建未正常退出 | 删除 `~/.gradle/caches/*.lock`，或加 `--no-daemon` |
 
-## 补充：内置 Alpine 容器的修复
+## 补充：内置 Ubuntu 容器的修复
 
-在内置 Alpine 容器里编译 Android 应用，可能遇到 `Failed to delete /tmp/tempdir_*`。原因是 AGP 的 apkzlib 里 `TemporaryFile` 用 `File.delete()` 删临时目录，这个操作在 PRoot 环境下可能失败。自定义 Debian 镜像不受影响。
+在内置 Ubuntu 容器里编译 Android 应用，可能遇到 `Failed to delete /tmp/tempdir_*`。原因是 AGP 的 apkzlib 里 `TemporaryFile` 用 `File.delete()` 删临时目录，这个操作在 PRoot 环境下可能失败，与发行版无关，Ubuntu / Debian 容器同样可能遇到。
 
 ::: warning 版本相关
 下述代码针对 Gradle 8.11.1 / AGP 8.x 中的 apkzlib（包名 `com.android.tools.build.apkzlib.bytestorage.TemporaryFile`）。不同版本的包路径与内部结构可能不同，请按实际使用的 jar 反编译结构调整。

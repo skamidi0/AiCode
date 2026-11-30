@@ -69,7 +69,7 @@ class ContainerRuntimeTest {
         val settingsRepo = mockk<ContainerSettingsRepository>(relaxed = true)
         val homeResolver = mockk<PathHomeResolver>(relaxed = true)
 
-        every { settingsRepo.activeProfileFlow } returns flowOf(ContainerProfile.BUILTIN_ALPINE)
+        every { settingsRepo.activeProfileFlow } returns flowOf(ContainerProfile.BUILTIN_UBUNTU)
         every { installer.rootfsDirFor(any()) } returns rootfs
         every { installer.prootTmpDirFor(any()) } returns File(rootfs, "tmp")
         every { installer.aicodeDir } returns aicodeDir
@@ -79,7 +79,7 @@ class ContainerRuntimeTest {
         every { installer.tawcrootBin } returns File(nativeDir, "libtawcroot.so")
 
         val engine = LinuxContainerEngine(context, installer, detector, settingsRepo, homeResolver)
-        val tawcProfile = ContainerProfile.BUILTIN_ALPINE.copy(runtime = ContainerRuntime.TAWCROOT)
+        val tawcProfile = ContainerProfile.BUILTIN_UBUNTU.copy(runtime = ContainerRuntime.TAWCROOT)
 
         assertEquals(ContainerRuntime.PROOT, engine.resolveEffectiveRuntime(tawcProfile))
 

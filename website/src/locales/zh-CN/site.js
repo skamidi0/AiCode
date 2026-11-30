@@ -1,7 +1,7 @@
 export default {
   meta: {
     title: "AiCode 官方网站 — Android 上的开源 AI Coding Agent",
-    description: "AiCode 官方网站。运行在 Android 上的通用开源 AI Coding Agent，内置完整 Alpine Linux 容器与多标签终端，支持本地开发与远程 SSH、可视化 Git、MCP 协议与多供应商模型。"
+    description: "AiCode 官方网站。运行在 Android 上的通用开源 AI Coding Agent，内置完整 Ubuntu 22.04 Linux 容器与多标签终端，支持本地开发与远程 SSH、可视化 Git、MCP 协议与多供应商模型。"
   },
   nav: {
     logoAlt: "AiCode 标志",
@@ -45,7 +45,7 @@ export default {
       },
       terminal: {
         title: "内置终端与 Linux 容器",
-        desc: "基于 Termux 与 PRoot 的本地 Linux 容器，内置 Alpine 镜像，支持导入自定义 rootfs、挂载宿主目录；终端支持多标签与后台常驻运行。"
+        desc: "基于 Termux 与 PRoot 的本地 Linux 容器，内置 Ubuntu 镜像，支持导入自定义 rootfs、挂载宿主目录；终端支持多标签与后台常驻运行。"
       },
       remote: {
         title: "远程 SSH 与 Shizuku 后端",
@@ -77,7 +77,7 @@ export default {
       },
       environment: {
         title: "选择环境，开始对话",
-        desc: "默认使用内置 Alpine 本地容器；也可在「容器与镜像」切换远程 SSH 服务器，新建会话即可开始开发。"
+        desc: "默认使用内置 Ubuntu 22.04 本地容器；也可在「容器与镜像」切换远程 SSH 服务器，新建会话即可开始开发。"
       }
     },
     packageTitle: "获取最新安装包",

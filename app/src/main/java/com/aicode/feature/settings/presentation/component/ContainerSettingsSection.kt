@@ -116,8 +116,8 @@ import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
 /**
- * 容器镜像二级页：所有容器（含内置 Alpine）统一管理——列表单选切换、编辑、重置、左滑删除；
- * 删光后空态可一键恢复内置 Alpine。内置 Alpine 首次启动自动写入列表，不享受特殊待遇。
+ * 容器镜像二级页：所有容器（含内置 Ubuntu）统一管理——列表单选切换、编辑、重置、左滑删除；
+ * 删光后空态可一键恢复内置 Ubuntu。内置 Ubuntu 首次启动自动写入列表，不享受特殊待遇。
  *
  * 选中某个 profile 时按其 [ContainerProfile.mode] 同步切全局执行模式——本地镜像走 PRoot 容器，
  * 远程 SSH 镜像走 SSH exec/SFTP。
@@ -366,7 +366,7 @@ internal fun ContainerSection(
             onReset = { pendingReset = editing },
             onConfirm = { profile, setDefault ->
                 onEditCustom(profile.copy(id = editing.id))
-                // 本地镜像才可作默认容器；关闭默认时若原本就是默认则回退内置 Alpine。
+                // 本地镜像才可作默认容器；关闭默认时若原本就是默认则回退内置 Ubuntu。
                 if (profile.mode == ExecutionMode.LOCAL_PROOT) {
                     if (setDefault) {
                         onSetDefaultContainer(editing.id)
@@ -632,7 +632,7 @@ private fun profileSubtitle(context: Context, profile: ContainerProfile, connect
  * 模式创建后不可改，本地切远程会丢本地 rootfs，换模式只能新建）。
  * 本地镜像分支：名称、shell 路径、额外绑定、额外参数、选 tar.gz 文件。
  * 远程 SSH 分支：名称、下拉选工作区已配置的 SFTP 通道、远程工作区路径。
- * 编辑内置 Alpine 时镜像来源保持内置（可选导入新文件覆盖，导入后转为自定义容器）。
+ * 编辑内置 Ubuntu 时镜像来源保持内置（可选导入新文件覆盖，导入后转为自定义容器）。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -654,7 +654,7 @@ private fun ProfileEditSheet(
     var importing by remember { mutableStateOf(false) }
     // SFTP 通道才适合 SSH exec（FTP/LOCAL 不走 sshj）
     val sshConnections = remoteConnections.filter { it.protocol == RemoteProtocol.SFTP }
-    // 编辑内置 Alpine 时保持 Asset 来源（可选导入覆盖）
+    // 编辑内置 Ubuntu 时保持 Asset 来源（可选导入覆盖）
     val initialAsset = initial?.rootfsSource as? RootfsSource.Asset
 
     var mode by remember { mutableStateOf(initial?.mode ?: ExecutionMode.LOCAL_PROOT) }

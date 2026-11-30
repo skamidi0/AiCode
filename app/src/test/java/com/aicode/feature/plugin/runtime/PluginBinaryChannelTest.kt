@@ -530,7 +530,7 @@ class PluginBinaryChannelTest {
         val transport = PluginProcessTransport(
             pluginId = "test-plugin",
             engine = engine,
-            profile = ContainerProfile.BUILTIN_ALPINE,
+            profile = ContainerProfile.BUILTIN_UBUNTU,
             workingDir = "/root/.aicode/plugins/test",
             program = "node",
             programArgs = listOf("index.js"),
@@ -604,7 +604,7 @@ class PluginBinaryChannelTest {
         val transport = PluginProcessTransport(
             pluginId = "test-plugin",
             engine = engine,
-            profile = ContainerProfile.BUILTIN_ALPINE,
+            profile = ContainerProfile.BUILTIN_UBUNTU,
             workingDir = "/root/.aicode/plugins/test",
             program = "node",
             programArgs = listOf("index.js"),

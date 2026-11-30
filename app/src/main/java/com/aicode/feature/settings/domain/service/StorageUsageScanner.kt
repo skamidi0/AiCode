@@ -134,7 +134,7 @@ class StorageUsageScanner @Inject constructor(
             val size = dirSize(dir, cancelled)
             total += size
             val label = nameById[id]
-                ?: if (id == ContainerProfile.BUILTIN_ID) ContainerProfile.BUILTIN_ALPINE.name else dir.name
+                ?: if (id == ContainerProfile.BUILTIN_ID) ContainerProfile.BUILTIN_UBUNTU.name else dir.name
             details += StorageDetail(label = label, bytes = size, note = dir.name)
             if (size > (largest?.second ?: 0L)) largest = dir to size
         }

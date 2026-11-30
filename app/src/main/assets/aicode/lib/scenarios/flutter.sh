@@ -9,7 +9,7 @@ scenario_name_flutter() { echo "Flutter 开发（Flutter + Android SDK）"; }
 
 install_scenario_flutter() {
     if [ "$PMGR" != "apt" ]; then
-        echo "${C_YELLOW}注意${C_RESET}：编译 Flutter 应用建议使用 Debian / Ubuntu 镜像，内置 Alpine（musl）需额外处理。"
+        echo "${C_YELLOW}注意${C_RESET}：编译 Flutter 应用建议使用 Ubuntu / Debian 镜像；当前容器不是 apt 系，可能缺少 glibc 兼容层。"
         printf "当前包管理器为 %s，仍要继续吗？[y/N]: " "${PMGR:-未知}"
         read a
         case "$a" in y|Y) ;; *) return 2 ;; esac

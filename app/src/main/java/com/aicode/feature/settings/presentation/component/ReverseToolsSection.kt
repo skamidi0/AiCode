@@ -105,7 +105,7 @@ fun ReverseToolsSection() {
             style = MaterialTheme.typography.bodySmall
         )
         Text(
-            "注意：DexSQL 是 glibc 二进制。容器必须是 Ubuntu / Debian；Alpine（musl）跑不了，会在自检时报 libc 错误。",
+            "注意：DexSQL 是 glibc 二进制。内置 Ubuntu 22.04 已满足；自定义镜像若是 Alpine（musl），会在自检时报 libc 错误。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.error
         )
@@ -124,7 +124,7 @@ fun ReverseToolsSection() {
 
         Text("ddc ${ReverseToolsInstaller.DDC_VERSION}", style = MaterialTheme.typography.titleMedium)
         Text(
-            if (ddcReady) "已安装：${installer.ddcBin.absolutePath}" else "未安装（musl 静态版，约 4MB，Alpine 也能跑）",
+            if (ddcReady) "已安装：${installer.ddcBin.absolutePath}" else "未安装（musl 静态版，约 4MB）",
             style = MaterialTheme.typography.bodySmall
         )
         Text(
