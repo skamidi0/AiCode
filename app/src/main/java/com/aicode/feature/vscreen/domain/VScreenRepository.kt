@@ -203,8 +203,7 @@ class VScreenRepository @Inject constructor(
     private fun ensureDisplay(surface: Surface): VirtualDisplay? {
         virtualDisplay?.let { return it }
         val flags = (DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_FOCUS)
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY)
         virtualDisplay = displayManager?.createVirtualDisplay(
             "AiCode-VScreen",
             _state.value.width,
