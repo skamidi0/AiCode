@@ -3,17 +3,29 @@ package com.aicode.feature.settings.presentation.component
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,22 +37,54 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.aicode.core.theme.Spacing
+import com.aicode.feature.reverse.MirrorChannel
+import com.aicode.feature.reverse.MirrorFilter
+import com.aicode.feature.reverse.MirrorSource
+import com.aicode.feature.reverse.ReverseDownloadConfig
+import com.aicode.feature.reverse.ReverseDownloadMode
+import com.aicode.feature.reverse.ReverseReleaseInfo
+import com.aicode.feature.reverse.ReverseToolCatalog
 import com.aicode.feature.reverse.ReverseToolsInstaller
+import com.aicode.feature.settings.presentation.ReverseSettingsState
 import com.aicode.feature.settings.presentation.ReverseToolsViewModel
 import kotlinx.coroutines.launch
 
-/** 逆向分析工具链：radare2 + DexSQL 一键装进容器，AI 可调用（R2 / DexSql 工具）。 */
+/** 逆向分析工具链：radare2、DexSQL、ddc、dae 一键装进容器，AI 可直接调用。 */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReverseToolsSection() {
-    val installer: ReverseToolsInstaller = hiltViewModel<ReverseToolsViewModel>().installer
+    val viewModel = hiltViewModel<ReverseToolsViewModel>()
+    val installer: ReverseToolsInstaller = viewModel.installer
+    val state: ReverseSettingsState = viewModel.state
     val scope = rememberCoroutineScope()
-    var busy by remember { mutableStateOf(false) }
+    var busyTool by remember { mutableStateOf<String?>(null) }
     var log by remember { mutableStateOf("") }
-    var r2Ready by remember { mutableStateOf(installer.isR2Ready()) }
-    var dexsqlReady by remember { mutableStateOf(installer.isDexSqlReady()) }
-    var daeReady by remember { mutableStateOf(installer.isDaeReady()) }
-    var ddcReady by remember { mutableStateOf(installer.isDdcReady()) }
-    val containerReady = installer.isContainerReady()
+    var showMirrors by remember { mutableStateOf(false) }
+    var detectTick by remember { mutableStateOf(0) }
+
+    // 读一次 detectTick，安装/重装后重算按钮状态。
+    val containerReady = remember(detectTick) { installer.isContainerReady() }
+    val r2Ready = remember(busyTool, detectTick) { installer.isR2Ready() }
+    val dexsqlReady = remember(busyTool, detectTick) { installer.isDexSqlReady() }
+    val daeReady = remember(busyTool, detectTick) { installer.isDaeReady() }
+    val ddcReady = remember(busyTool, detectTick) { installer.isDdcReady() }
+    val installedVersions = mapOf(
+        ReverseToolCatalog.R2 to installer.installedVersion(ReverseToolCatalog.R2),
+        ReverseToolCatalog.DEXSQL to installer.installedVersion(ReverseToolCatalog.DEXSQL),
+        ReverseToolCatalog.DAE to installer.installedVersion(ReverseToolCatalog.DAE),
+        ReverseToolCatalog.DDC to installer.installedVersion(ReverseToolCatalog.DDC)
+    )
+    val readyMap = mapOf(
+        ReverseToolCatalog.R2 to r2Ready,
+        ReverseToolCatalog.DEXSQL to dexsqlReady,
+        ReverseToolCatalog.DAE to daeReady,
+        ReverseToolCatalog.DDC to ddcReady
+    )
+    val updateCount = ReverseToolCatalog.SPECS.count { spec ->
+        val installed = installedVersions[spec.id]
+        val latest = state.updates[spec.id]
+        installed != null && latest != null && isNewerVersion(latest.version, installed)
+    }
 
     Column(
         modifier = Modifier
@@ -51,124 +95,134 @@ fun ReverseToolsSection() {
     ) {
         Text("逆向分析", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
         Text(
-            "radare2：反汇编 / 函数分析；DexSQL：用 SQL 查类、方法、字符串与调用关系。两者都跑在 Linux 容器里，" +
-                "AI 通过 R2 / DexSql 两个工具直接调用。",
+            "radare2：反汇编 / 函数分析；DexSQL：用 SQL 查类、方法、字符串与调用关系；" +
+                "ddc 反编译 DEX；dae 分析 Flutter libapp.so。装进容器后 AI 可直接调用。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        Text(
-            "容器状态：" + if (containerReady) "已就绪" else "未就绪（先去「终端」完成容器初始化）",
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (containerReady) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-        )
-
-        HorizontalDivider()
-
-        Text("radare2 ${ReverseToolsInstaller.R2_VERSION}", style = MaterialTheme.typography.titleMedium)
-        Text(
-            if (r2Ready) "已安装：${installer.r2Bin.absolutePath}" else "未安装（官方 android-aarch64 包，约 25MB）",
-            style = MaterialTheme.typography.bodySmall
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            Button(
-                enabled = !busy && containerReady,
-                onClick = {
-                    scope.launch {
-                        busy = true
-                        r2Ready = installer.installR2 { log = it }
-                        busy = false
-                    }
-                }
-            ) { Text(if (r2Ready) "重装 radare2" else "安装 radare2") }
-            OutlinedButton(
-                enabled = r2Ready && !busy,
-                onClick = {
-                    scope.launch {
-                        busy = true
-                        val f = java.io.File(installer.workDir, "test.txt").apply {
-                            parentFile?.mkdirs(); writeText("aicode r2 test")
-                        }
-                        log = installer.runR2(f, "izz~aicode", 60_000)
-                        busy = false
-                    }
-                }
-            ) { Text("自检") }
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text(
+                "容器状态：" + if (containerReady) "已就绪" else "未就绪（先去「终端」完成容器初始化）",
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (containerReady) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(onClick = { detectTick++ }) { Text("重新检测") }
         }
 
-        HorizontalDivider()
-
-        Text("DexSQL ${ReverseToolsInstaller.DEXSQL_VERSION}", style = MaterialTheme.typography.titleMedium)
-        Text(
-            if (dexsqlReady) "已安装：${installer.dexsqlBin.absolutePath}"
-            else "未安装（官方 linux-arm64 / glibc，约 19MB）",
-            style = MaterialTheme.typography.bodySmall
+        DownloadEnvironmentCard(
+            config = state.config,
+            checking = state.checkingUpdates,
+            updateCount = updateCount,
+            updateErrors = state.updateErrors,
+            onMode = viewModel::setMode,
+            onFilter = viewModel::setFilter,
+            onFallback = viewModel::setFallbackToOfficial,
+            onManageMirrors = { showMirrors = true },
+            onCheckUpdates = { viewModel.checkUpdates(force = true) }
         )
-        Text(
-            "注意：DexSQL 是 glibc 二进制。内置 Ubuntu 22.04 已满足；自定义镜像若是 Alpine（musl），会在自检时报 libc 错误。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.error
-        )
-        Button(
-            enabled = !busy && containerReady,
-            onClick = {
-                scope.launch {
-                    busy = true
-                    dexsqlReady = installer.installDexSql { log = it }
-                    busy = false
-                }
-            }
-        ) { Text(if (dexsqlReady) "重装 DexSQL" else "安装 DexSQL") }
 
         HorizontalDivider()
 
-        Text("ddc ${ReverseToolsInstaller.DDC_VERSION}", style = MaterialTheme.typography.titleMedium)
-        Text(
-            if (ddcReady) "已安装：${installer.ddcBin.absolutePath}" else "未安装（musl 静态版，约 4MB）",
-            style = MaterialTheme.typography.bodySmall
-        )
-        Text(
-            "DEX → Java 反编译，输出可用 javac 校验；适合脱壳后的业务 dex。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Button(
-            enabled = !busy && containerReady,
-            onClick = {
+        ToolCard(
+            spec = ReverseToolCatalog.spec(ReverseToolCatalog.R2)!!,
+            description = "反汇编 / 函数分析，官方 android-aarch64 包，约 25MB。",
+            installed = r2Ready,
+            installedVersion = installedVersions[ReverseToolCatalog.R2],
+            latest = state.updates[ReverseToolCatalog.R2],
+            containerReady = containerReady,
+            busy = busyTool != null,
+            sizeText = "约 25MB",
+            onInstall = { release, force ->
                 scope.launch {
-                    busy = true
-                    ddcReady = installer.installDdc { log = it }
-                    busy = false
+                    busyTool = ReverseToolCatalog.R2
+                    installer.installR2(release, force) { log = it }
+                    busyTool = null
+                    detectTick++
+                }
+            },
+            onSelfTest = {
+                scope.launch {
+                    busyTool = ReverseToolCatalog.R2
+                    val f = java.io.File(installer.workDir, "test.txt").apply {
+                        parentFile?.mkdirs(); writeText("aicode r2 test")
+                    }
+                    log = installer.runR2(f, "izz~aicode", 60_000)
+                    busyTool = null
                 }
             }
-        ) { Text(if (ddcReady) "重装 ddc" else "安装 ddc") }
+        )
 
         HorizontalDivider()
 
-        Text("dae ${ReverseToolsInstaller.DAE_VERSION}", style = MaterialTheme.typography.titleMedium)
-        Text(
-            if (daeReady) "已安装：${installer.daeBin.absolutePath}" else "未安装（Linux arm64，约 16MB；需 Ubuntu/Debian 容器）",
-            style = MaterialTheme.typography.bodySmall
-        )
-        Text(
-            "Flutter 专用：分析 libapp.so（Dart AOT snapshot），导出符号给 IDA/r2/Frida，也能反编译成 Dart。" +
-                "配合 eBPF 的 dumpso 先把 libapp.so 从内存抓出来。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Button(
-            enabled = !busy && containerReady,
-            onClick = {
+        ToolCard(
+            spec = ReverseToolCatalog.spec(ReverseToolCatalog.DEXSQL)!!,
+            description = "用 SQL 查询 APK/DEX 的类、方法、字符串和调用关系。glibc 版，Ubuntu/Debian 容器可用。",
+            installed = dexsqlReady,
+            installedVersion = installedVersions[ReverseToolCatalog.DEXSQL],
+            latest = state.updates[ReverseToolCatalog.DEXSQL],
+            containerReady = containerReady,
+            busy = busyTool != null,
+            sizeText = "约 19MB",
+            onInstall = { release, force ->
                 scope.launch {
-                    busy = true
-                    daeReady = installer.installDae { log = it }
-                    busy = false
+                    busyTool = ReverseToolCatalog.DEXSQL
+                    installer.installDexSql(release, force) { log = it }
+                    busyTool = null
+                    detectTick++
                 }
             }
-        ) { Text(if (daeReady) "重装 dae" else "安装 dae") }
+        )
 
-        if (busy) {
-            Text("安装中…（下载走 GitHub，慢的话挂代理）", style = MaterialTheme.typography.bodySmall)
+        HorizontalDivider()
+
+        ToolCard(
+            spec = ReverseToolCatalog.spec(ReverseToolCatalog.DAE)!!,
+            description = "Flutter 专用：分析 libapp.so（Dart AOT snapshot），导出符号给 IDA/r2/Frida，也能反编译成 Dart。",
+            installed = daeReady,
+            installedVersion = installedVersions[ReverseToolCatalog.DAE],
+            latest = state.updates[ReverseToolCatalog.DAE],
+            containerReady = containerReady,
+            busy = busyTool != null,
+            sizeText = "约 16MB",
+            onInstall = { release, force ->
+                scope.launch {
+                    busyTool = ReverseToolCatalog.DAE
+                    installer.installDae(release, force) { log = it }
+                    busyTool = null
+                    detectTick++
+                }
+            }
+        )
+
+        HorizontalDivider()
+
+        ToolCard(
+            spec = ReverseToolCatalog.spec(ReverseToolCatalog.DDC)!!,
+            description = "DEX → Java 反编译，输出可用 javac 校验；适合脱壳后的业务 dex。",
+            installed = ddcReady,
+            installedVersion = installedVersions[ReverseToolCatalog.DDC],
+            latest = state.updates[ReverseToolCatalog.DDC],
+            containerReady = containerReady,
+            busy = busyTool != null,
+            sizeText = "约 4MB",
+            onInstall = { release, force ->
+                scope.launch {
+                    busyTool = ReverseToolCatalog.DDC
+                    installer.installDdc(release, force) { log = it }
+                    busyTool = null
+                    detectTick++
+                }
+            }
+        )
+
+        if (busyTool != null) {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                CircularProgressIndicator(modifier = Modifier.width(18.dp).height(18.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(Spacing.sm))
+                Text("安装中，可在下方日志查看进度", style = MaterialTheme.typography.bodySmall)
+            }
         }
 
         if (log.isNotBlank()) {
@@ -183,4 +237,310 @@ fun ReverseToolsSection() {
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
+
+    if (showMirrors) {
+        MirrorManagerSheet(
+            config = state.config,
+            testing = state.testingMirrors,
+            onTestOne = { id -> viewModel.testMirror(id) { log = it } },
+            onTestAll = { viewModel.testAllMirrors { log = it } },
+            onSelect = viewModel::selectMirror,
+            onToggle = viewModel::setMirrorEnabled,
+            onDelete = viewModel::deleteMirror,
+            onAdd = { name, template, channel -> viewModel.addMirror(name, template, channel) },
+            onDismiss = { showMirrors = false }
+        )
+    }
 }
+
+@Composable
+private fun DownloadEnvironmentCard(
+    config: ReverseDownloadConfig,
+    checking: Boolean,
+    updateCount: Int,
+    updateErrors: List<String>,
+    onMode: (ReverseDownloadMode) -> Unit,
+    onFilter: (MirrorFilter) -> Unit,
+    onFallback: (Boolean) -> Unit,
+    onManageMirrors: () -> Unit,
+    onCheckUpdates: () -> Unit
+) {
+    Text("下载环境", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+    Text(
+        "镜像只负责加速传输，下载完成后会用 GitHub Release 的 SHA-256 校验；校验不通过不会替换现有文件。",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+
+    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        ReverseDownloadMode.entries.forEach { mode ->
+            FilterChip(
+                selected = config.mode == mode,
+                onClick = { onMode(mode) },
+                label = { Text(mode.label) }
+            )
+        }
+    }
+
+    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        MirrorFilter.entries.forEach { filter ->
+            FilterChip(
+                selected = config.filter == filter,
+                onClick = { onFilter(filter) },
+                label = { Text(filter.label) }
+            )
+        }
+    }
+
+    val sourceText = when (config.mode) {
+        ReverseDownloadMode.OFFICIAL -> "当前：GitHub 官方直连"
+        ReverseDownloadMode.MIRROR -> "当前镜像：${config.activeMirror()?.name ?: "未选择"}"
+        ReverseDownloadMode.AUTO -> {
+            val best = config.autoMirrors().firstOrNull()
+            if (best == null) "当前：没有可用镜像，走官方"
+            else "自动择优：${best.name}（${best.speedLabel}）"
+        }
+    }
+    Text(sourceText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+
+    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Text("失败自动回退官方", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Switch(checked = config.fallbackToOfficial, onCheckedChange = onFallback)
+    }
+
+    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        OutlinedButton(onClick = onManageMirrors) {
+            Text("镜像源管理（${config.mirrors.count { it.enabled }}/${config.mirrors.size}）")
+        }
+        OutlinedButton(onClick = onCheckUpdates, enabled = !checking) {
+            Text(if (checking) "检查中…" else if (updateCount > 0) "发现 $updateCount 个更新" else "检查上游更新")
+        }
+    }
+
+    if (updateCount > 0) {
+        Text(
+            "上游有 $updateCount 个工具可更新，点对应工具的「更新」即可直接走当前下载环境。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary
+        )
+    }
+    updateErrors.take(2).forEach {
+        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    }
+}
+
+@Composable
+private fun ToolCard(
+    spec: ReverseToolCatalog.ToolSpec,
+    description: String,
+    installed: Boolean,
+    installedVersion: String?,
+    latest: ReverseReleaseInfo?,
+    containerReady: Boolean,
+    busy: Boolean,
+    sizeText: String,
+    onInstall: (ReverseReleaseInfo?, Boolean) -> Unit,
+    onSelfTest: (() -> Unit)? = null
+) {
+    val updateAvailable = installed && installedVersion != null &&
+        latest != null && isNewerVersion(latest.version, installedVersion)
+    val displayVersion = installedVersion ?: spec.currentVersion
+    Text("${spec.label} ${displayVersion}", style = MaterialTheme.typography.titleMedium)
+    Text(
+        if (installed) "已安装" + (latest?.let { " · 上游 ${it.version}" } ?: "")
+        else "未安装（$sizeText）" + (latest?.let { " · 上游 ${it.version}" } ?: ""),
+        style = MaterialTheme.typography.bodySmall
+    )
+    if (updateAvailable) {
+        Text(
+            "发现上游新版本 ${latest!!.version}，可直接更新",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary
+        )
+    } else if (installed && latest != null) {
+        Text("已是最新版本", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        Button(
+            enabled = !busy && containerReady,
+            onClick = {
+                val target = if (updateAvailable) latest else null
+                onInstall(target, installed)
+            }
+        ) {
+            Text(
+                when {
+                    !installed -> "安装"
+                    updateAvailable -> "更新到 ${latest!!.version}"
+                    else -> "重装"
+                }
+            )
+        }
+        if (onSelfTest != null) {
+            OutlinedButton(enabled = installed && !busy, onClick = onSelfTest) { Text("自检") }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MirrorManagerSheet(
+    config: ReverseDownloadConfig,
+    testing: Boolean,
+    onTestOne: (String) -> Unit,
+    onTestAll: () -> Unit,
+    onSelect: (String) -> Unit,
+    onToggle: (String, Boolean) -> Unit,
+    onDelete: (String) -> Unit,
+    onAdd: (String, String, MirrorChannel) -> String?,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var newName by remember { mutableStateOf("") }
+    var newTemplate by remember { mutableStateOf("") }
+    var newChannel by remember { mutableStateOf(MirrorChannel.FAST) }
+    var addError by remember { mutableStateOf<String?>(null) }
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 560.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = Spacing.lg)
+                .padding(bottom = Spacing.xl),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md)
+        ) {
+            Text("镜像源管理", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Text(
+                "支持 {url}（完整链接）和 {url_no_scheme}（去掉 https://）两个占位符；不写占位符时按“前缀 + 原链接”拼接。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                OutlinedButton(onClick = onTestAll, enabled = !testing) {
+                    Text(if (testing) "测速中…" else "全部测速")
+                }
+                Text(
+                    if (testing) "正在测速，日志会显示在页面底部" else "按下载速度自动排序",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            config.mirrors.forEach { mirror ->
+                MirrorRow(
+                    mirror = mirror,
+                    selected = config.selectedMirrorId == mirror.id,
+                    testing = testing,
+                    onTest = { onTestOne(mirror.id) },
+                    onSelect = { onSelect(mirror.id) },
+                    onToggle = { onToggle(mirror.id, it) },
+                    onDelete = { onDelete(mirror.id) }
+                )
+            }
+
+            HorizontalDivider()
+            Text("添加镜像", style = MaterialTheme.typography.titleMedium)
+            OutlinedTextField(
+                value = newName,
+                onValueChange = { newName = it },
+                label = { Text("名称") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = newTemplate,
+                onValueChange = { newTemplate = it },
+                label = { Text("地址模板，例如 https://gh-proxy.com/{url}") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                MirrorChannel.entries.forEach { channel ->
+                    FilterChip(
+                        selected = newChannel == channel,
+                        onClick = { newChannel = channel },
+                        label = { Text(channel.label) }
+                    )
+                }
+            }
+            addError?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+            Button(onClick = {
+                addError = onAdd(newName, newTemplate, newChannel)
+                if (addError == null) {
+                    newName = ""
+                    newTemplate = ""
+                }
+            }) { Text("添加") }
+        }
+    }
+}
+
+@Composable
+private fun MirrorRow(
+    mirror: MirrorSource,
+    selected: Boolean,
+    testing: Boolean,
+    onTest: () -> Unit,
+    onSelect: () -> Unit,
+    onToggle: (Boolean) -> Unit,
+    onDelete: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text(
+                mirror.name,
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                mirror.channel.label,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(Modifier.width(Spacing.sm))
+            Switch(checked = mirror.enabled, onCheckedChange = onToggle)
+        }
+        Text(
+            mirror.urlTemplate,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            mirror.speedLabel + if (mirror.lastTestError.isNullOrBlank()) "" else "（${mirror.lastTestError}）",
+            style = MaterialTheme.typography.bodySmall,
+            color = if (mirror.lastTestError.isNullOrBlank()) MaterialTheme.colorScheme.onSurfaceVariant
+            else MaterialTheme.colorScheme.error
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            TextButton(enabled = !testing, onClick = onTest) { Text("测速") }
+            TextButton(enabled = mirror.enabled, onClick = onSelect) {
+                Text(if (selected) "当前" else "设为当前")
+            }
+            TextButton(onClick = onDelete) { Text("删除") }
+        }
+        HorizontalDivider()
+    }
+}
+
+private fun isNewerVersion(candidate: String, current: String): Boolean {
+    val a = versionParts(candidate)
+    val b = versionParts(current)
+    if (a.isEmpty() || b.isEmpty()) return false
+    val size = maxOf(a.size, b.size)
+    for (i in 0 until size) {
+        val left = a.getOrElse(i) { 0 }
+        val right = b.getOrElse(i) { 0 }
+        if (left != right) return left > right
+    }
+    return false
+}
+
+private fun versionParts(value: String): List<Int> =
+    Regex("\\d+").findAll(value.removePrefix("v")).mapNotNull { it.value.toIntOrNull() }.toList()
