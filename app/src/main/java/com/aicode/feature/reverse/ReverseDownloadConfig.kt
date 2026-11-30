@@ -91,7 +91,7 @@ data class ReverseDownloadConfig(
 
     companion object {
     /** 内置镜像版本：新增/剔除内置线路时 +1，老用户下次加载配置会自动同步。 */
-    const val BUILTIN_VERSION = 4
+    const val BUILTIN_VERSION = 5
 
     /**
      * 2026-11-30 实测（真实 GitHub Release 资产完整下载并核对 SHA-256）：
@@ -101,13 +101,14 @@ data class ReverseDownloadConfig(
      * - gitproxy.dev：25MB radare2 全包 6.54MB/s，纯下载
      * - ghproxy.vip：25MB radare2 全包 5.55MB/s
      * - cdn.crashmc.com：25MB radare2 全包 4.74MB/s
+     * - github.boki.moe：25MB radare2 全包 6.14MB/s，纯下载
+     * - gh.chjina.com：25MB radare2 全包 6.15MB/s，纯下载
+     * - ghm.078465.xyz：25MB radare2 全包 6.23MB/s，纯下载
      *
      * 低于 1MB/s 的 ghfast、gh.monlor、ghfile.geekertao、cors.isteed 已剔除；
      * 老配置中的这四条会在升级后自动清理，不再出现在列表里。
+     * fastgit.cc 大文件实测 0.74MB/s，同样不内置。
      * 纯下载镜像代理 api.github.com 会被限流/403，因此 apiCapable=false。
-     *
-     * 新搜到的 gh-proxy.org / ghm.078465.xyz / gh.chjina.com / fastgit.cc / github.boki.moe
-     * 在同一 25MB 文件上没有超过现有主力，因此不内置；用户仍可自行添加。
      */
     val DEFAULT_MIRRORS: List<MirrorSource> = listOf(
         MirrorSource(
@@ -142,6 +143,27 @@ data class ReverseDownloadConfig(
             name = "TVV",
             urlTemplate = "https://tvv.tw/{url}",
             channel = MirrorChannel.FAST
+        ),
+        MirrorSource(
+            id = "boki",
+            name = "Boki",
+            urlTemplate = "https://github.boki.moe/{url}",
+            channel = MirrorChannel.FAST,
+            apiCapable = false
+        ),
+        MirrorSource(
+            id = "chjina",
+            name = "Chjina",
+            urlTemplate = "https://gh.chjina.com/{url}",
+            channel = MirrorChannel.FAST,
+            apiCapable = false
+        ),
+        MirrorSource(
+            id = "ghm",
+            name = "GHM",
+            urlTemplate = "https://ghm.078465.xyz/{url}",
+            channel = MirrorChannel.FAST,
+            apiCapable = false
         ),
         MirrorSource(
             id = "crashmc",
