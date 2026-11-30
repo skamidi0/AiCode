@@ -114,11 +114,7 @@ class VirtualScreenController @Inject constructor(
                 metrics.densityDpi,
                 null,
                 flags,
-                object : VirtualDisplay.Callback() {
-                    override fun onDisplayRemoved(display: VirtualDisplay) {
-                        FileLogger.i(TAG, "virtual display removed: ${display.displayId}")
-                    }
-                },
+                null,
                 mainHandler
             )
             val display = virtualDisplay?.display
