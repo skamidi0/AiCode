@@ -16,6 +16,7 @@ import com.aicode.feature.root.domain.RootShell
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -33,7 +34,7 @@ sealed class VScreenResult {
  */
 @Singleton
 class VScreenRepository @Inject constructor(
-    private val context: Context,
+    @ApplicationContext private val context: Context,
     private val settingsRepository: VScreenSettingsRepository,
     private val shizukuManager: ShizukuManager
 ) {
