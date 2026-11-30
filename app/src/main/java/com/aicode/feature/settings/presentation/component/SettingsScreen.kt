@@ -97,6 +97,8 @@ import com.aicode.feature.settings.presentation.RootViewModel
 import com.aicode.feature.settings.presentation.SkillImportState
 import com.aicode.feature.settings.presentation.TeamsViewModel
 import com.aicode.feature.settings.presentation.TeamSaveResult
+import com.aicode.feature.vscreen.presentation.VScreenViewModel
+import com.aicode.feature.vscreen.presentation.component.VScreenSection
 import com.aicode.feature.settings.presentation.SkillUiEntry
 import com.aicode.feature.agent.domain.skill.SkillImportError
 import com.aicode.feature.agent.domain.skill.SkillScope
@@ -217,6 +219,7 @@ internal enum class SettingsSection(@param:StringRes val titleRes: Int) {
     Permissions(R.string.settings_permissions),
     AppPermissions(R.string.settings_app_permissions),
     RootPermission(R.string.settings_root_permission),
+    VScreen(R.string.settings_vscreen),
     BackgroundRun(R.string.settings_category_background),
     RemoteServers(R.string.settings_remote_servers),
     Unpack(R.string.settings_unpack),
@@ -1743,6 +1746,19 @@ fun SettingsScreen(
                         onSetSkipConfirm = rootViewModel::setSkipConfirm
                     )
                 }
+                SettingsSection.VScreen -> {
+                    val vscreenViewModel: VScreenViewModel =
+                        androidx.hilt.navigation.compose.hiltViewModel()
+                    val vscreenState by vscreenViewModel.uiState.collectAsStateWithLifecycle()
+                    VScreenSection(
+                        state = vscreenState,
+                        onEnabledChange = vscreenViewModel::setEnabled,
+                        onChannelSelect = vscreenViewModel::setChannel,
+                        onRefreshRoot = { vscreenViewModel.detectRoot(force = true) },
+                        onRequestShizukuPermission = vscreenViewModel::requestShizukuPermission,
+                        onOpenShizuku = vscreenViewModel::openShizukuApp
+                    )
+                }
                 SettingsSection.Unpack -> UnpackSection()
                 SettingsSection.Reverse -> ReverseToolsSection()
                 SettingsSection.BackgroundRun -> BackgroundRunSection(
@@ -2660,6 +2676,13 @@ internal fun SettingsMenu(
                 icon = FeatherIcons.Terminal,
                 title = stringResource(SettingsSection.RootPermission.titleRes),
                 onClick = { onOpen(SettingsSection.RootPermission) }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Cpu,
+                title = stringResource(SettingsSection.VScreen.titleRes),
+                subtitle = stringResource(R.string.vscreen_enable_desc),
+                onClick = { onOpen(SettingsSection.VScreen) }
             )
             SettingsDivider()
             SettingsRow(
