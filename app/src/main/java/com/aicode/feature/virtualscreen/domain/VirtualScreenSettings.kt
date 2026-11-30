@@ -1,6 +1,7 @@
 package com.aicode.feature.virtualscreen.domain
 
 import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -43,7 +44,7 @@ data class VirtualScreenSettings(
  */
 @Singleton
 class VirtualScreenSettingsRepository @Inject constructor(
-    private val context: Context
+    @ApplicationContext private val context: Context
 ) {
     private val prefs = context.getSharedPreferences("virtual_screen", Context.MODE_PRIVATE)
 
