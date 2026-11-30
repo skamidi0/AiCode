@@ -150,11 +150,14 @@ class ReverseDownloadSettingsRepository @Inject constructor(
 
         /** 已知不能稳定代理 api.github.com 的内置下载镜像；老配置没写 apiCapable 时据此兜底。 */
         val API_INCAPABLE_IDS = setOf(
-            "gitproxy", "ghproxy-vip", "crashmc", "idayer", "boki", "chjina", "ghm"
+            "gitproxy", "ghproxy-vip", "boki", "githubproxy-cc"
         )
 
-        /** 实测低于 1MB/s 的旧内置线路，升级时从用户配置里清理掉。 */
-        val RETIRED_BUILTIN_IDS = setOf("ghfast", "monlor", "geekertao", "isteed")
+        /** 低速、不稳定或被限流的旧内置线路，升级时从用户配置里清理掉。 */
+        val RETIRED_BUILTIN_IDS = setOf(
+            "ghfast", "monlor", "geekertao", "isteed",
+            "idayer", "tvv", "chjina", "ghm", "crashmc"
+        )
     }
 }
 

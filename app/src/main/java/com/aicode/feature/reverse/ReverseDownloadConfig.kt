@@ -91,37 +91,29 @@ data class ReverseDownloadConfig(
 
     companion object {
     /** 内置镜像版本：新增/剔除内置线路时 +1，老用户下次加载配置会自动同步。 */
-    const val BUILTIN_VERSION = 5
+    const val BUILTIN_VERSION = 6
 
     /**
-     * 2026-11-30 实测（真实 GitHub Release 资产完整下载并核对 SHA-256）：
-     * - gh-proxy.com：25MB radare2 全包 6.97MB/s，GitHub API 通过，为主力
-     * - gh.idayer.com：25MB radare2 全包 6.71MB/s，纯下载
-     * - tvv.tw：25MB radare2 全包 6.58MB/s，GitHub API 通过
-     * - gitproxy.dev：25MB radare2 全包 6.54MB/s，纯下载
-     * - ghproxy.vip：25MB radare2 全包 5.55MB/s
-     * - cdn.crashmc.com：25MB radare2 全包 4.74MB/s
-     * - github.boki.moe：25MB radare2 全包 6.14MB/s，纯下载
-     * - gh.chjina.com：25MB radare2 全包 6.15MB/s，纯下载
-     * - ghm.078465.xyz：25MB radare2 全包 6.23MB/s，纯下载
+     * 2026-11-30 两轮 radare2 Release 前 1 MiB 实测（KB/s）：
+     * GitProxy 574.7、Boki 516.6、GHProxy VIP 441.3、GitHubProxy CC 410.2、
+     * GH-Proxy 405.1、GH-Proxy Org 266.5。
      *
-     * 低于 1MB/s 的 ghfast、gh.monlor、ghfile.geekertao、cors.isteed 已剔除；
-     * 老配置中的这四条会在升级后自动清理，不再出现在列表里。
-     * fastgit.cc 大文件实测 0.74MB/s，同样不内置。
-     * 纯下载镜像代理 api.github.com 会被限流/403，因此 apiCapable=false。
+     * Idayer 两轮均 429 限流；TVV、GHM、Chjina、CrashMC 掉速或长期处于低速区间，
+     * 已从内置列表清理。纯下载镜像代理 api.github.com 会被限流/403，因此 apiCapable=false。
      */
     val DEFAULT_MIRRORS: List<MirrorSource> = listOf(
-        MirrorSource(
-            id = "gh-proxy",
-            name = "GH-Proxy",
-            urlTemplate = "https://gh-proxy.com/{url}",
-            channel = MirrorChannel.FAST
-        ),
         MirrorSource(
             id = "gitproxy",
             name = "GitProxy",
             urlTemplate = "https://api.gitproxy.dev/{url_no_scheme}",
             channel = MirrorChannel.STABLE,
+            apiCapable = false
+        ),
+        MirrorSource(
+            id = "boki",
+            name = "Boki",
+            urlTemplate = "https://github.boki.moe/{url}",
+            channel = MirrorChannel.FAST,
             apiCapable = false
         ),
         MirrorSource(
@@ -132,45 +124,23 @@ data class ReverseDownloadConfig(
             apiCapable = false
         ),
         MirrorSource(
-            id = "idayer",
-            name = "Idayer",
-            urlTemplate = "https://gh.idayer.com/{url}",
+            id = "githubproxy-cc",
+            name = "GitHubProxy CC",
+            urlTemplate = "https://githubproxy.cc/{url}",
             channel = MirrorChannel.FAST,
             apiCapable = false
         ),
         MirrorSource(
-            id = "tvv",
-            name = "TVV",
-            urlTemplate = "https://tvv.tw/{url}",
+            id = "gh-proxy",
+            name = "GH-Proxy",
+            urlTemplate = "https://gh-proxy.com/{url}",
             channel = MirrorChannel.FAST
         ),
         MirrorSource(
-            id = "boki",
-            name = "Boki",
-            urlTemplate = "https://github.boki.moe/{url}",
-            channel = MirrorChannel.FAST,
-            apiCapable = false
-        ),
-        MirrorSource(
-            id = "chjina",
-            name = "Chjina",
-            urlTemplate = "https://gh.chjina.com/{url}",
-            channel = MirrorChannel.FAST,
-            apiCapable = false
-        ),
-        MirrorSource(
-            id = "ghm",
-            name = "GHM",
-            urlTemplate = "https://ghm.078465.xyz/{url}",
-            channel = MirrorChannel.FAST,
-            apiCapable = false
-        ),
-        MirrorSource(
-            id = "crashmc",
-            name = "CrashMC",
-            urlTemplate = "https://cdn.crashmc.com/{url}",
-            channel = MirrorChannel.FAST,
-            apiCapable = false
+            id = "ghproxy-org",
+            name = "GH-Proxy Org",
+            urlTemplate = "https://gh-proxy.org/{url}",
+            channel = MirrorChannel.FAST
         )
     )
 

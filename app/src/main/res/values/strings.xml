@@ -641,8 +641,8 @@
     <string name="about_no_changelog">暂无更新说明</string>
     <string name="about_update_mirror">下载镜像源</string>
     <string name="about_update_mirror_desc">加速更新包下载；留空表示直连 GitHub</string>
-    <string name="about_update_mirror_preset_cdn">gh-proxy CDN（默认）</string>
-    <string name="about_update_mirror_preset_v6">gh-proxy 优选节点</string>
+    <string name="about_update_mirror_preset_cdn">gh-proxy CDN（备用）</string>
+    <string name="about_update_mirror_preset_v6">gh-proxy 优选节点（默认）</string>
     <string name="about_update_mirror_preset_direct">直连 GitHub</string>
     <string name="about_update_mirror_invalid">地址需以 http:// 或 https:// 开头</string>
     <string name="about_update_mirror_default">恢复默认</string>
@@ -2350,7 +2350,7 @@
     <string name="plugins_store_sources_label">第三方插件源</string>
     <string name="plugins_store_sources_hint">一行一个地址；官方索引始终保留并排在最前。</string>
     <string name="plugins_store_mirror_label">镜像加速地址</string>
-    <string name="plugins_store_mirror_hint">留空则自动使用「逆向分析」里的内置镜像（当前 9 条），全部失败后回退官方；填写则优先走该地址。</string>
+    <string name="plugins_store_mirror_hint">留空则自动使用「逆向分析」里的内置镜像（当前 6 条），全部失败后回退官方；填写则优先走该地址。</string>
     <string name="plugins_store_mirror_invalid">请填写 http:// 或 https:// 开头的地址</string>
     <string name="plugins_install_source_official">来源：%1$s（官方索引）</string>
     <string name="plugins_install_source_community">来源：%1$s（非官方索引）</string>

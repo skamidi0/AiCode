@@ -41,7 +41,7 @@ class UpdateCheckSettingsRepository @Inject constructor(
         }
 
     /**
-     * 更新包下载镜像源：留空表示直连 GitHub。默认走 gh-proxy 的 CDN 节点
+     * 更新包下载镜像源：留空表示直连 GitHub。默认走 gh-proxy 优选节点
      * （实测整包 sha256 与 GitHub API 的 digest 一致，首字节延迟也最低）。
      */
     var downloadMirror: String
@@ -105,11 +105,11 @@ class UpdateCheckSettingsRepository @Inject constructor(
     }
 }
 
-/** 默认下载镜像源：gh-proxy 的 CDN 节点。 */
-const val DEFAULT_DOWNLOAD_MIRROR = "https://cdn.gh-proxy.com/"
+/** 默认下载镜像源：gh-proxy 优选节点。 */
+const val DEFAULT_DOWNLOAD_MIRROR = "https://v6.gh-proxy.org/"
 
-/** 备选镜像源（设置页快捷项）：gh-proxy 的 IPv6 优选节点。 */
-const val ALT_DOWNLOAD_MIRROR = "https://v6.gh-proxy.org/"
+/** 备选镜像源（设置页快捷项）：gh-proxy CDN 节点。 */
+const val ALT_DOWNLOAD_MIRROR = "https://cdn.gh-proxy.com/"
 
 /** 镜像源是否合法：留空（直连）或以 http/https 开头。 */
 fun isValidDownloadMirror(value: String): Boolean {
@@ -121,7 +121,7 @@ fun isValidDownloadMirror(value: String): Boolean {
  * 把 GitHub 原始下载地址套上镜像前缀。
  *
  * 留空或非法（非 http/https）时原样返回直连地址；含 `{url}` 占位符时按占位符替换，
- * 否则按 gh-proxy 系约定做前缀拼接：`https://cdn.gh-proxy.com/https://github.com/...`。
+ * 否则按 gh-proxy 系约定做前缀拼接：`https://v6.gh-proxy.org/https://github.com/...`。
  */
 fun buildDownloadUrl(original: String, mirror: String): String {
     val m = mirror.trim()

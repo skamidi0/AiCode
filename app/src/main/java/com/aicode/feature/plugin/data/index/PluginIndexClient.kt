@@ -210,7 +210,7 @@ class PluginIndexClient @Inject constructor(
     }
 
     /**
-     * 生成下载候选：手动镜像优先；未填时直接复用「逆向分析」里的 9 条内置镜像
+     * 生成下载候选：手动镜像优先；未填时直接复用「逆向分析」里的 6 条内置镜像
      * （API 请求只保留能代理 api.github.com 的线路），最后一个永远是官方直连。
      */
     private suspend fun candidateUrls(url: String, requireApiCapable: Boolean = false): List<String> {

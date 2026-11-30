@@ -641,8 +641,8 @@
     <string name="about_no_changelog">No changelog available</string>
     <string name="about_update_mirror">Download mirror</string>
     <string name="about_update_mirror_desc">Speeds up update downloads; leave empty to use GitHub directly</string>
-    <string name="about_update_mirror_preset_cdn">gh-proxy CDN (default)</string>
-    <string name="about_update_mirror_preset_v6">gh-proxy preferred node</string>
+    <string name="about_update_mirror_preset_cdn">gh-proxy CDN (fallback)</string>
+    <string name="about_update_mirror_preset_v6">gh-proxy preferred node (default)</string>
     <string name="about_update_mirror_preset_direct">GitHub direct</string>
     <string name="about_update_mirror_invalid">Address must start with http:// or https://</string>
     <string name="about_update_mirror_default">Restore default</string>
@@ -2351,7 +2351,7 @@
     <string name="plugins_store_sources_label">Third-party sources</string>
     <string name="plugins_store_sources_hint">One URL per line; the official index is always kept first.</string>
     <string name="plugins_store_mirror_label">Download mirror</string>
-    <string name="plugins_store_mirror_hint">Leave empty to use the built-in mirrors from Reverse Analysis (currently 9), then fall back to GitHub; fill in to prefer a specific mirror.</string>
+    <string name="plugins_store_mirror_hint">Leave empty to use the built-in mirrors from Reverse Analysis (currently 6), then fall back to GitHub; fill in to prefer a specific mirror.</string>
     <string name="plugins_store_mirror_invalid">Enter a URL starting with http:// or https://</string>
     <string name="plugins_install_source_official">Source: %1$s (official index)</string>
     <string name="plugins_install_source_community">Source: %1$s (community index)</string>
