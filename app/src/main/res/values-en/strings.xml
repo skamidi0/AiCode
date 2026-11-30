@@ -2246,6 +2246,9 @@
     <string name="vscreen_group_permissions">Permissions</string>
     <string name="vscreen_permission_hint">The virtual screen needs overlay permission; the accessibility service for reading interface elements can be enabled when needed. Channel state reuses the existing Shizuku/Root detection instead of creating a second authorization flow.</string>
     <string name="vscreen_request_shizuku">Request Shizuku permission</string>
+    <string name="vscreen_overlay_title">AI virtual screen overlay</string>
+    <string name="vscreen_overlay_text">Secondary display mirror and AI action visualization</string>
+    <string name="vscreen_overlay_close">Close overlay</string>
 
     <!-- Character cards (settings) -->
     <string name="settings_characters">Character cards</string>

@@ -2245,6 +2245,9 @@
     <string name="vscreen_group_permissions">权限说明</string>
     <string name="vscreen_permission_hint">虚拟屏需要悬浮窗权限；用于读取界面元素的无障碍服务可按需开启。通道状态复用现有 Shizuku / Root 检测，不重复申请另一套授权。</string>
     <string name="vscreen_request_shizuku">申请 Shizuku 授权</string>
+    <string name="vscreen_overlay_title">AI 虚拟屏悬浮窗</string>
+    <string name="vscreen_overlay_text">后台副屏镜像与 AI 操作可视化</string>
+    <string name="vscreen_overlay_close">关闭悬浮窗</string>
 
     <!-- 角色卡（设置页） -->
     <string name="settings_characters">角色卡</string>
