@@ -221,6 +221,26 @@ class ReverseToolsInstaller @Inject constructor(
     }
 
     /**
+     * 供其它模块（如脱壳引擎）复用的 GitHub 资产下载：沿用当前下载环境配置，
+     * 自动回退/校验 SHA-256，成功才替换目标文件。
+     */
+    suspend fun downloadAsset(
+        url: String,
+        target: File,
+        label: String,
+        expectedSha256: String?,
+        onLog: (String) -> Unit
+    ): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            download(url, target, label, expectedSha256, onLog)
+            true
+        }.getOrElse {
+            onLog("$label 下载失败：${it.message}")
+            false
+        }
+    }
+
+    /**
      * 测速：对每个镜像请求 radare2 官方 Release 的前 1MB，按实际传输速度排序。
      * 只测下载通道，不把镜像作为可信源；下载后仍会用官方 SHA-256 校验。
      */

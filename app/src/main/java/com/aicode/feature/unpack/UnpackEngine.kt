@@ -284,8 +284,24 @@ object UnpackEngine {
     private fun ensureEbpfAsset(context: Context): File? = runCatching {
         val target = File(context.filesDir, "unpack-tools/eBPFDexDumper")
         target.parentFile?.mkdirs()
+        val prefs = context.getSharedPreferences("unpack_installed_versions", Context.MODE_PRIVATE)
+        val installed = prefs.getString(UnpackToolCatalog.EBPF_ID, null)
+        // 已经在线更新到比 APK 内置版本更新的版本时，不能被 assets 里的旧包覆盖。
+        if (target.exists() && installed != null &&
+            !UnpackToolCatalog.isNewer(UnpackToolCatalog.EBPF_VERSION, installed)
+        ) {
+            return@runCatching target
+        }
         val bytes = context.assets.open(EBPF_ASSET).use { it.readBytes() }
-        if (!target.exists() || target.length().toInt() != bytes.size) target.writeBytes(bytes)
+        val needsBundled = !target.exists() ||
+            target.length().toInt() != bytes.size ||
+            (installed != null && UnpackToolCatalog.isNewer(UnpackToolCatalog.EBPF_VERSION, installed))
+        if (needsBundled) {
+            target.writeBytes(bytes)
+            prefs.edit().putString(UnpackToolCatalog.EBPF_ID, UnpackToolCatalog.EBPF_VERSION).apply()
+        } else if (installed == null) {
+            prefs.edit().putString(UnpackToolCatalog.EBPF_ID, UnpackToolCatalog.EBPF_VERSION).apply()
+        }
         target
     }.getOrNull()
 

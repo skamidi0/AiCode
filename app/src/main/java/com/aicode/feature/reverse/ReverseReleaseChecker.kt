@@ -109,6 +109,10 @@ data class ReverseUpdateResult(
  */
 @Singleton
 class ReverseReleaseChecker @Inject constructor() {
+    /** 单工具检查，供脱壳等其它上游复用。 */
+    suspend fun check(spec: ReverseToolCatalog.ToolSpec): ReverseReleaseInfo =
+        withContext(Dispatchers.IO) { checkOne(spec) }
+
     suspend fun checkAll(): ReverseUpdateResult = withContext(Dispatchers.IO) {
         coroutineScope {
             val results = ReverseToolCatalog.SPECS.map { spec ->

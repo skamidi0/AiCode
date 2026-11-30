@@ -31,11 +31,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.compose.ui.unit.dp
 import com.aicode.core.theme.Spacing
 import com.aicode.feature.unpack.PackerHit
 import com.aicode.feature.unpack.UnpackAppInfo
 import com.aicode.feature.unpack.UnpackEngine
+import com.aicode.feature.unpack.UnpackToolCatalog
+import com.aicode.feature.settings.presentation.UnpackToolsViewModel
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -49,6 +52,12 @@ import java.io.File
 fun UnpackSection() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val unpackTools = hiltViewModel<UnpackToolsViewModel>()
+    val toolState = unpackTools.state
+    var showMirrors by remember { mutableStateOf(false) }
+    val engineUpdatable = toolState.latest?.let {
+        UnpackToolCatalog.isNewer(it.version, toolState.installedVersion)
+    } == true
 
     var apps by remember { mutableStateOf<List<UnpackAppInfo>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
@@ -83,6 +92,50 @@ fun UnpackSection() {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+
+        DownloadEnvironmentCard(
+            config = toolState.config,
+            checking = toolState.checking,
+            updateCount = if (engineUpdatable) 1 else 0,
+            updateErrors = listOfNotNull(toolState.error),
+            onMode = unpackTools::setMode,
+            onFilter = unpackTools::setFilter,
+            onFallback = unpackTools::setFallbackToOfficial,
+            onManageMirrors = { showMirrors = true },
+            onCheckUpdates = { unpackTools.checkUpdates(force = true) }
+        )
+
+        Text(
+            "脱壳引擎 eBPFDexDumper ${toolState.installedVersion}",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold
+        )
+        Text(
+            toolState.latest?.let {
+                if (engineUpdatable) "上游已有 ${it.version}，可直接更新" else "上游 ${it.version} · 已是最新"
+            } ?: "上游版本检查失败，可点上方「检查上游更新」重试",
+            style = MaterialTheme.typography.bodySmall,
+            color = if (engineUpdatable) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (engineUpdatable) {
+            Button(
+                enabled = busy.isBlank(),
+                onClick = {
+                    scope.launch {
+                        busy = "更新引擎"
+                        log = "正在更新 eBPFDexDumper ${toolState.latest?.version.orEmpty()}…"
+                        unpackTools.update(
+                            onLog = { log = it },
+                            onDone = { ok ->
+                                busy = ""
+                                if (ok) log = "eBPFDexDumper 更新完成，可直接用于下一次脱壳。"
+                            }
+                        )
+                    }
+                }
+            ) { Text("更新引擎到 ${toolState.latest?.version.orEmpty()}") }
+        }
 
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             ChannelBadge("Root", rootReady)
@@ -375,6 +428,20 @@ fun UnpackSection() {
                 }
             }
         }
+    }
+
+    if (showMirrors) {
+        MirrorManagerSheet(
+            config = toolState.config,
+            testing = toolState.testingMirrors,
+            onTestOne = { id -> unpackTools.testMirror(id) { log = it } },
+            onTestAll = { unpackTools.testAllMirrors { log = it } },
+            onSelect = unpackTools::selectMirror,
+            onToggle = unpackTools::setMirrorEnabled,
+            onDelete = unpackTools::deleteMirror,
+            onAdd = { name, template, channel -> unpackTools.addMirror(name, template, channel) },
+            onDismiss = { showMirrors = false }
+        )
     }
 }
 

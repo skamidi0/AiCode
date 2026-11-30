@@ -254,7 +254,7 @@ fun ReverseToolsSection() {
 }
 
 @Composable
-private fun DownloadEnvironmentCard(
+internal fun DownloadEnvironmentCard(
     config: ReverseDownloadConfig,
     checking: Boolean,
     updateCount: Int,
@@ -386,7 +386,7 @@ private fun ToolCard(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MirrorManagerSheet(
+internal fun MirrorManagerSheet(
     config: ReverseDownloadConfig,
     testing: Boolean,
     onTestOne: (String) -> Unit,
