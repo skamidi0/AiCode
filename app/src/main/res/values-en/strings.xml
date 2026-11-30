@@ -2235,21 +2235,6 @@
     <string name="root_risk_title">Risk notice</string>
     <string name="root_risk_desc">Root access lets the AI modify anything on the system, including deleting system files, breaking settings, or causing unrecoverable data loss. Prompt injection can also make the AI run root commands you did not intend. Only enable it when you understand the consequences.</string>
 
-    <!-- Virtual screen (settings) -->
-    <string name="settings_vscreen">Virtual Screen</string>
-    <string name="vscreen_group_basic">Basic</string>
-    <string name="vscreen_enable_title">Enable virtual screen</string>
-    <string name="vscreen_enable_desc">Background AI app actions run on a separate secondary display while the main screen stays available. Display and overlay capabilities will be added in this module.</string>
-    <string name="vscreen_group_channel">Privileged channel</string>
-    <string name="vscreen_channel_shizuku">Shizuku channel</string>
-    <string name="vscreen_channel_root">Root channel</string>
-    <string name="vscreen_group_permissions">Permissions</string>
-    <string name="vscreen_permission_hint">The virtual screen needs overlay permission; the accessibility service for reading interface elements can be enabled when needed. Channel state reuses the existing Shizuku/Root detection instead of creating a second authorization flow.</string>
-    <string name="vscreen_request_shizuku">Request Shizuku permission</string>
-    <string name="vscreen_overlay_title">AI virtual screen overlay</string>
-    <string name="vscreen_overlay_text">Secondary display mirror and AI action visualization</string>
-    <string name="vscreen_overlay_close">Close overlay</string>
-
     <!-- Character cards (settings) -->
     <string name="settings_characters">Character cards</string>
     <string name="characters_group_title">My cards</string>

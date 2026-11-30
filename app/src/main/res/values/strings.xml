@@ -2234,21 +2234,6 @@
     <string name="root_risk_title">风险提示</string>
     <string name="root_risk_desc">Root 权限可以让 AI 修改系统任何内容，包括删除系统文件、改坏系统设置、造成数据不可恢复的丢失。提示词注入也可能导致 AI 执行你并未预期的 root 命令。仅在明确知道后果时开启。</string>
 
-    <!-- 虚拟屏（设置页） -->
-    <string name="settings_vscreen">虚拟屏</string>
-    <string name="vscreen_group_basic">基本</string>
-    <string name="vscreen_enable_title">启用虚拟屏</string>
-    <string name="vscreen_enable_desc">AI 的后台应用操作走独立副屏，主屏可继续使用；具体后台屏与悬浮窗能力在模块接入后逐步启用。</string>
-    <string name="vscreen_group_channel">特权通道</string>
-    <string name="vscreen_channel_shizuku">Shizuku 通道</string>
-    <string name="vscreen_channel_root">Root 通道</string>
-    <string name="vscreen_group_permissions">权限说明</string>
-    <string name="vscreen_permission_hint">虚拟屏需要悬浮窗权限；用于读取界面元素的无障碍服务可按需开启。通道状态复用现有 Shizuku / Root 检测，不重复申请另一套授权。</string>
-    <string name="vscreen_request_shizuku">申请 Shizuku 授权</string>
-    <string name="vscreen_overlay_title">AI 虚拟屏悬浮窗</string>
-    <string name="vscreen_overlay_text">后台副屏镜像与 AI 操作可视化</string>
-    <string name="vscreen_overlay_close">关闭悬浮窗</string>
-
     <!-- 角色卡（设置页） -->
     <string name="settings_characters">角色卡</string>
     <string name="characters_group_title">我的角色卡</string>
