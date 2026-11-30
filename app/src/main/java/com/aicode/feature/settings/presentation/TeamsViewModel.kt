@@ -126,7 +126,7 @@ class TeamsViewModel @Inject constructor(
             }
             val provider = runCatching { resolveDefaultProvider() }.getOrNull()
             if (provider == null) {
-                onResult(null, "没有可用的 AI 提供商，请先在「AI 供应商」里添加并启用")
+                onResult(null, "没有可用的 AI 提供商，或提供商下没有可选模型；请先在「AI 供应商」里选择模型")
                 return@launch
             }
             val providerInstance = runCatching { providerInstanceFactory.create(provider, "team-autocompose") }.getOrNull()
@@ -199,8 +199,16 @@ class TeamsViewModel @Inject constructor(
         if (providers.isEmpty()) return null
         val defaultId = defaultModelSettingsRepository.getDefaultProviderId()
         val config = providers.firstOrNull { it.id == defaultId } ?: providers.first()
-        val model = defaultModelSettingsRepository.getDefaultModel().takeIf { it.isNotBlank() }
-        return if (model != null) config.copy(selectedModel = model) else config
+        val preferred = defaultModelSettingsRepository.getDefaultModel()
+        // 没设全局默认模型时不能直接把空 model 发出去（服务端会 400）：
+        // 依次回退到提供商当前选中模型、默认模型、模型列表第一个。
+        val model = listOfNotNull(
+            preferred.takeIf { it.isNotBlank() && (config.models.isEmpty() || it in config.models) },
+            config.selectedModel.takeIf { it.isNotBlank() },
+            config.defaultModel.takeIf { it.isNotBlank() },
+            config.models.firstOrNull { it.isNotBlank() }
+        ).firstOrNull() ?: return null
+        return config.copy(selectedModel = model)
     }
 
     private fun TeamSaveError.toMessage(): String = when (this) {

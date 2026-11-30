@@ -343,7 +343,16 @@ class TeamChatViewModel @Inject constructor(
         val config = providerId?.let { id -> providers.firstOrNull { it.id == id } }
             ?: providers.firstOrNull { it.id == defaultId }
             ?: providers.first()
-        val selected = model?.takeIf { it.isNotBlank() && it in config.models } ?: config.selectedModel
+        // 模型优先级：成员指定的 > 提供商当前选中 > 提供商默认 > 列表第一个；
+        // 全局默认模型没设置时也必须落到一个真实模型，否则请求会因缺 model 参数被 400。
+        val globalDefault = defaultModelSettingsRepository.getDefaultModel()
+        val selected = listOfNotNull(
+            model?.takeIf { it.isNotBlank() },
+            globalDefault.takeIf { it.isNotBlank() && (config.models.isEmpty() || it in config.models) },
+            config.selectedModel.takeIf { it.isNotBlank() },
+            config.defaultModel.takeIf { it.isNotBlank() },
+            config.models.firstOrNull { it.isNotBlank() }
+        ).firstOrNull() ?: return null
         return config.copy(selectedModel = selected)
     }
 
