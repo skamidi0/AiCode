@@ -36,9 +36,6 @@ import com.aicode.feature.settings.presentation.component.SettingsGroupHeader
 import com.aicode.feature.settings.presentation.component.SettingsRow
 import com.aicode.feature.vscreen.presentation.VScreenViewModel
 import compose.icons.FeatherIcons
-import compose.icons.feathericons.CheckCircle
-import compose.icons.feathericons.Cpu
-import compose.icons.feathericons.XCircle
 
 /**
  * 设置 → 虚拟屏。
@@ -144,7 +141,7 @@ internal fun VScreenSection(
 @Composable
 private fun ChannelCheck(selected: Boolean) {
     Icon(
-        imageVector = if (selected) CheckCircle else XCircle,
+        imageVector = if (selected) FeatherIcons.CheckCircle else FeatherIcons.XCircle,
         contentDescription = null,
         tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.size(18.dp)
