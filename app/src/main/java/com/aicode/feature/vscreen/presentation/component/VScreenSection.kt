@@ -36,6 +36,9 @@ import com.aicode.feature.settings.presentation.component.SettingsGroupHeader
 import com.aicode.feature.settings.presentation.component.SettingsRow
 import com.aicode.feature.vscreen.presentation.VScreenViewModel
 import compose.icons.FeatherIcons
+import compose.icons.feathericons.CheckCircle
+import compose.icons.feathericons.Cpu
+import compose.icons.feathericons.XCircle
 
 /**
  * 设置 → 虚拟屏。
