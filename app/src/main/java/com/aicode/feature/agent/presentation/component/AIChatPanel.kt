@@ -772,7 +772,12 @@ fun AIChatPanel(
     val sessionUsageFlow = remember(settingsViewModel, currentSessionId) {
         settingsViewModel?.sessionUsage(currentSessionId.orEmpty())
     }
-    val sessionUsageSummary = sessionUsageFlow?.collectAsStateWithLifecycle()?.value
+    var sessionUsageSummary by remember {
+        mutableStateOf<com.aicode.feature.agent.data.local.dao.CallSummary?>(null)
+    }
+    LaunchedEffect(sessionUsageFlow) {
+        sessionUsageFlow?.collect { summary -> sessionUsageSummary = summary }
+    }
     val contextUsages by viewModel.contextUsages.collectAsStateWithLifecycle()
     val messagesReady = messagesState.loaded && messagesState.sessionId == currentSessionId
     val runningTool by viewModel.runningTool.collectAsStateWithLifecycle()
