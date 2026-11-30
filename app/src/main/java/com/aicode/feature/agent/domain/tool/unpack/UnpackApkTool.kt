@@ -57,6 +57,24 @@ class UnpackApkTool @Inject constructor(
             description = "eBPF 采样秒数，默认 20；越长记录的已执行方法越多（指令抽取壳回填更完整），建议 15~60",
             required = false
         ),
+        "rounds" to ToolParameter(
+            name = "rounds",
+            type = ParameterType.INTEGER,
+            description = "eBPF 采样轮数 1~3，默认 1。强壳用 2~3 轮：每轮重新挂 uprobe，只增量补新执行的方法",
+            required = false
+        ),
+        "so" to ToolParameter(
+            name = "so",
+            type = ParameterType.BOOLEAN,
+            description = "是否同时 dump native .so（默认 false）。Flutter 应用传 true 可抓 libapp.so，再交给 Dae 分析",
+            required = false
+        ),
+        "soFilter" to ToolParameter(
+            name = "soFilter",
+            type = ParameterType.STRING,
+            description = "so 路径过滤子串，默认 libapp.so；留空表示全部（体积可能很大）",
+            required = false
+        ),
         "launch" to ToolParameter(
             name = "launch",
             type = ParameterType.BOOLEAN,
@@ -131,7 +149,15 @@ class UnpackApkTool @Inject constructor(
             val launch = args["launch"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase()
                 ?.let { it == "true" || it == "1" } ?: true
             val seconds = args["seconds"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 20
-            var outcome = UnpackEngine.rootEbpfDump(context, pkg, out, seconds, launch)
+            val rounds = (args["rounds"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 1).coerceIn(1, 3)
+            val dumpSo = args["so"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase()
+                ?.let { it == "true" || it == "1" } ?: false
+            val soFilter = args["soFilter"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                .ifBlank { "libapp.so" }
+            var outcome = UnpackEngine.rootEbpfDump(
+                context, pkg, out, seconds, launch,
+                rounds = rounds, dumpSo = dumpSo, soFilter = soFilter
+            )
             var engine = "eBPF"
             if (!outcome.ok) {
                 val fallback = java.io.File(context.filesDir, "unpack/$tag/scan-$stamp")

@@ -224,34 +224,60 @@ object UnpackEngine {
         outDir: File,
         durationSeconds: Int = 20,
         launchIfNeeded: Boolean = true,
-        timeoutMs: Long = (durationSeconds + 90).toLong() * 1000L
+        rounds: Int = 1,
+        dumpSo: Boolean = false,
+        soFilter: String = "libapp.so",
+        timeoutMs: Long = (durationSeconds + 90).toLong() * rounds.coerceIn(1, 3)
     ): UnpackOutcome = withContext(Dispatchers.IO) {
         val bin = ensureEbpfAsset(context)
             ?: return@withContext UnpackOutcome(false, "eBPF 引擎缺失", "assets/unpack/eBPFDexDumper 不存在")
         outDir.mkdirs()
+        val r = rounds.coerceIn(1, 3)
+        val out = outDir.absolutePath
         val cmd = buildString {
             append("D=/data/local/tmp/aicode_ebpf; mkdir -p \$D; ")
             append("cp '${bin.absolutePath}' \$D/ebpf; chmod 755 \$D/ebpf; ")
             if (launchIfNeeded) {
                 append("if [ -z \"\$(pidof $packageName)\" ]; then monkey -p $packageName -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 4; fi; ")
             }
-            append("mkdir -p '${outDir.absolutePath}'; ")
-            append("cd '${outDir.absolutePath}'; ")
-            append("\$D/ebpf dump -n $packageName -o '${outDir.absolutePath}' > '${outDir.absolutePath}/run.log' 2>&1 & EP=\$!; ")
-            append("echo EBPF_PID=\$EP; sleep $durationSeconds; ")
-            append("kill -INT \$EP 2>/dev/null; i=0; while kill -0 \$EP 2>/dev/null; do i=\$((i+1)); [ \$i -gt 40 ] && break; sleep 1; done; ")
-            append("kill -9 \$EP 2>/dev/null; wait \$EP 2>/dev/null; echo EXIT=\$?; ")
-            append("chmod -R 755 '${outDir.absolutePath}' 2>/dev/null; echo ---LOG---; tail -n 100 '${outDir.absolutePath}/run.log'")
+            append("mkdir -p '$out'; cd '$out'; ")
+            for (i in 1..r) {
+                append("mkdir -p round$i; ( cd round$i; ")
+                append("\$D/ebpf dump -n $packageName -o '$out/round$i' > '$out/round$i/run.log' 2>&1 & EP=\$!; ")
+                append("echo EBPF_PID=\$EP; sleep $durationSeconds; ")
+                append("kill -INT \$EP 2>/dev/null; n=0; while kill -0 \$EP 2>/dev/null; do n=\$((n+1)); [ \$n -gt 40 ] && break; sleep 1; done; ")
+                append("kill -9 \$EP 2>/dev/null; wait \$EP 2>/dev/null; echo ROUND${i}_EXIT=\$? ); ")
+            }
+            if (dumpSo) {
+                val filter = soFilter.trim()
+                append("mkdir -p '$out/so'; ( cd so; ")
+                append("\$D/ebpf dumpso -n $packageName -o '$out/so' ")
+                if (filter.isNotBlank()) append("--lib '$filter' ")
+                append("--auto-fix --watch --watch-interval 2 --watch-timeout $durationSeconds > '$out/so/run.log' 2>&1 || true ); ")
+            }
+            append("chmod -R 755 '$out' 2>/dev/null; echo ---LOG---; tail -n 120 '$out/round1/run.log'")
         }
         val result = RootShell.run(cmd, timeoutMs)
-        val dexFiles = outDir.walkTopDown().filter { it.isFile && it.name.endsWith(".dex") }
-            .sortedBy { it.path }.toList()
+        val post = DexPostProcessor.process(outDir)
+        val soFiles = if (dumpSo) {
+            outDir.walkTopDown().filter { it.isFile && it.name.endsWith(".so") }.toList()
+        } else emptyList()
         UnpackOutcome(
-            ok = dexFiles.isNotEmpty(),
-            title = if (dexFiles.isNotEmpty()) "eBPF 运行时脱壳完成" else "eBPF 脱壳未产出 dex",
-            detail = result.output.takeLast(1600).trim(),
-            outDir = outDir.absolutePath,
-            dexFiles = dexFiles.map { it.relativeTo(outDir).path }
+            ok = post.uniqueCount > 0,
+            title = when {
+                post.uniqueCount > 0 -> "eBPF 运行时脱壳完成（业务 ${post.businessCount} / 壳 ${post.shellCount}）"
+                else -> "eBPF 脱壳未产出 dex"
+            },
+            detail = buildString {
+                append(result.output.takeLast(1400).trim())
+                if (soFiles.isNotEmpty()) {
+                    append("\n\n.so 抓取 ${soFiles.size} 个：")
+                    soFiles.take(6).forEach { append("\n· ").append(it.name) }
+                }
+                append("\n\n").append(post.summary)
+            },
+            outDir = out,
+            dexFiles = post.uniqueDex.map { it.relativeTo(outDir).path }
         )
     }
 

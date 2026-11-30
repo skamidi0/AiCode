@@ -60,6 +60,9 @@ fun UnpackSection() {
     var packers by remember { mutableStateOf<List<PackerHit>>(emptyList()) }
     var autoLaunch by remember { mutableStateOf(true) }
     var duration by remember { mutableStateOf(20) }
+    var rounds by remember { mutableStateOf(1) }
+    var dumpSo by remember { mutableStateOf(false) }
+    var soFilter by remember { mutableStateOf("libapp.so") }
 
     LaunchedEffect(Unit) {
         rootReady = UnpackEngine.isRootReady()
@@ -84,12 +87,12 @@ fun UnpackSection() {
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             ChannelBadge("Root", rootReady)
             ChannelBadge("Shizuku", true, hint = "仅取包")
-            ChannelBadge("LSPosed", false, hint = "未接")
+            ChannelBadge("LSPosed", true, hint = "需启用模块")
         }
 
         Text(
             "通道能力：root = 读进程内存，能拿到解密后的业务 dex；Shizuku / 免 root = 只能取包 + 静态提取，" +
-                "加固包通常只有壳的 dex（SELinux 不允许读别的进程内存）。LSPosed 模块留到下一版。",
+                "加固包通常只有壳的 dex（SELinux 不允许读别的进程内存）；LSPosed = 内置模块，需在 LSPosed 里启用并勾选目标应用。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -184,6 +187,36 @@ fun UnpackSection() {
                     }
                 }
 
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                    Text("采样轮数", style = MaterialTheme.typography.bodySmall)
+                    listOf(1, 2, 3).forEach { n ->
+                        OutlinedButton(
+                            enabled = busy.isBlank(),
+                            onClick = { rounds = n }
+                        ) { Text(if (rounds == n) "● ${n}轮" else "${n}轮") }
+                    }
+                    Text("强壳用 2~3 轮增量", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(checked = dumpSo, onCheckedChange = { dumpSo = it })
+                    Text(
+                        "  同时 dump .so（Flutter 的 libapp.so 就靠这个，抓到后可用 dae 分析）",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                if (dumpSo) {
+                    OutlinedTextField(
+                        value = soFilter,
+                        onValueChange = { soFilter = it },
+                        label = { Text("so 过滤子串（留空 = 全部）") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Switch(checked = autoLaunch, onCheckedChange = { autoLaunch = it })
                     Text(
@@ -250,11 +283,14 @@ fun UnpackSection() {
                         onClick = {
                             scope.launch {
                                 busy = "root"
-                                log = "eBPF 引擎启动中：会挂 uprobe 边跑边记，静置 ${duration} 秒后回收并回填字节码…（首次可能弹 su 授权）"
+                                log = "eBPF 引擎启动中：${rounds} 轮 × ${duration} 秒，边跑边记并回填字节码" +
+                                    (if (dumpSo) "，同时抓 .so（过滤：${soFilter.ifBlank { "全部" }}）" else "") +
+                                    "…（首次可能弹 su 授权）"
                                 val stamp = System.currentTimeMillis()
                                 val out = File(context.filesDir, "unpack/${current.packageName}/ebpf-$stamp")
                                 val first = UnpackEngine.rootEbpfDump(
-                                    context, current.packageName, out, duration, autoLaunch
+                                    context, current.packageName, out, duration, autoLaunch,
+                                    rounds = rounds, dumpSo = dumpSo, soFilter = soFilter
                                 )
                                 var used = "eBPF"
                                 var outcome = first
@@ -279,6 +315,7 @@ fun UnpackSection() {
                                     append("\n目录：${outcome.outDir}")
                                     if (ext != null) append("\n外部副本：${ext.absolutePath}")
                                     append("\n引擎：eBPFDexDumper v0.2.8（GPL-3.0，github.com/chinleez/eBPFDexDumper-rs）")
+                                    append("\n后处理：已按 MD5 去重、区分壳/业务 dex、生成 report.txt 与 classes.tsv")
                                 }
                                 busy = ""
                             }
