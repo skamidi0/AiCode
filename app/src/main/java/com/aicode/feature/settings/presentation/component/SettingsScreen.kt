@@ -1997,12 +1997,15 @@ fun SettingsScreen(
             androidx.hilt.navigation.compose.hiltViewModel()
         val teamAgents by teamsViewModel.agentOptions.collectAsStateWithLifecycle()
         val teamModels by teamsViewModel.modelOptions.collectAsStateWithLifecycle()
-        val teamProviders by teamsViewModel.providerOptions.collectAsStateWithLifecycle()
+        val teamModelsLoading by teamsViewModel.modelsLoading.collectAsStateWithLifecycle()
+        val teamModelFetchMessage by teamsViewModel.modelFetchMessage.collectAsStateWithLifecycle()
         LaunchedEffect(Unit) { teamsViewModel.refresh() }
         TeamCreateSheet(
             agents = teamAgents,
             models = teamModels,
-            providers = teamProviders,
+            modelsLoading = teamModelsLoading,
+            modelFetchMessage = teamModelFetchMessage,
+            onFetchModels = teamsViewModel::fetchModels,
             existing = editingTeam,
             onDismiss = {
                 showTeamCreateSheet = false

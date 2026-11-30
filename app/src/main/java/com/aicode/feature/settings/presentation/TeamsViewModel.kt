@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.aicode.feature.agent.domain.model.AgentMessage
 import com.aicode.feature.agent.domain.provider.ProviderInstanceFactory
 import com.aicode.feature.agent.domain.subagent.AgentDefinitionRepository
+import com.aicode.feature.settings.data.remote.ModelApiService
 import com.aicode.feature.settings.data.repository.DefaultModelSettingsRepository
 import com.aicode.feature.settings.domain.model.AIProviderConfig
 import com.aicode.feature.settings.domain.repository.AIProviderRepository
@@ -34,12 +35,6 @@ data class TeamAgentOption(
     val description: String
 )
 
-/** 团队页可选提供商（自定义模型绑定用）。 */
-data class TeamProviderOption(
-    val id: String,
-    val name: String
-)
-
 /** 团队页可选模型：提供商 + 模型名。 */
 data class TeamModelOption(
     val providerId: String,
@@ -60,7 +55,8 @@ class TeamsViewModel @Inject constructor(
     private val agentDefinitionRepository: AgentDefinitionRepository,
     private val aiProviderRepository: AIProviderRepository,
     private val defaultModelSettingsRepository: DefaultModelSettingsRepository,
-    private val providerInstanceFactory: ProviderInstanceFactory
+    private val providerInstanceFactory: ProviderInstanceFactory,
+    private val modelApiService: ModelApiService
 ) : ViewModel() {
 
     private val _teams = MutableStateFlow<List<TeamDefinition>>(emptyList())
@@ -69,11 +65,14 @@ class TeamsViewModel @Inject constructor(
     private val _agentOptions = MutableStateFlow<List<TeamAgentOption>>(emptyList())
     val agentOptions: StateFlow<List<TeamAgentOption>> = _agentOptions.asStateFlow()
 
-    private val _providerOptions = MutableStateFlow<List<TeamProviderOption>>(emptyList())
-    val providerOptions: StateFlow<List<TeamProviderOption>> = _providerOptions.asStateFlow()
-
     private val _modelOptions = MutableStateFlow<List<TeamModelOption>>(emptyList())
     val modelOptions: StateFlow<List<TeamModelOption>> = _modelOptions.asStateFlow()
+
+    private val _modelsLoading = MutableStateFlow(false)
+    val modelsLoading: StateFlow<Boolean> = _modelsLoading.asStateFlow()
+
+    private val _modelFetchMessage = MutableStateFlow("")
+    val modelFetchMessage: StateFlow<String> = _modelFetchMessage.asStateFlow()
 
     init {
         refresh()
@@ -97,7 +96,6 @@ class TeamsViewModel @Inject constructor(
             val providers = runCatching { aiProviderRepository.getAllProviders().first() }
                 .getOrDefault(emptyList())
                 .filter { it.isEnabled }
-            _providerOptions.value = providers.map { TeamProviderOption(it.id, it.name) }
             _modelOptions.value = providers.flatMap { p ->
                 p.models.map { m -> TeamModelOption(p.id, p.name, m) }
             }.distinctBy { Triple(it.providerId, it.model, it.providerName) }
@@ -114,6 +112,46 @@ class TeamsViewModel @Inject constructor(
             onResult(
                 if (error == null) TeamSaveResult.Saved else TeamSaveResult.Failed(error.toMessage())
             )
+        }
+    }
+
+    /** 从各家提供商实时拉取模型列表并写回仓库；失败不覆盖已有列表。 */
+    fun fetchModels() {
+        if (_modelsLoading.value) return
+        viewModelScope.launch {
+            _modelsLoading.value = true
+            _modelFetchMessage.value = ""
+            var updated = 0
+            var failed = 0
+            val providers = runCatching { aiProviderRepository.getAllProviders().first() }
+                .getOrDefault(emptyList()).filter { it.isEnabled }
+            providers.forEach { provider ->
+                val key = provider.firstUsableApiKey
+                if (key.isBlank()) {
+                    failed++
+                    return@forEach
+                }
+                val result = modelApiService.fetchModels(
+                    provider.effectiveBaseUrl(key),
+                    key,
+                    provider.type,
+                    provider.useFullUrl,
+                    provider.customHeaders
+                )
+                result.onSuccess { fetched ->
+                    val models = fetched.models.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                    if (models.isNotEmpty()) {
+                        runCatching { aiProviderRepository.updateModels(provider.id, models) }
+                    }
+                    updated++
+                }.onFailure { failed++ }
+            }
+            refresh()
+            _modelsLoading.value = false
+            _modelFetchMessage.value = buildString {
+                append("已更新 $updated 个提供商的模型")
+                if (failed > 0) append("，$failed 个拉取失败")
+            }
         }
     }
 
