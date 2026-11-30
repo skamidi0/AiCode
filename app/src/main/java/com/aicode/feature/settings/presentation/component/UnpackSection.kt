@@ -20,6 +20,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -96,28 +97,47 @@ fun UnpackSection() {
         DownloadEnvironmentCard(
             config = toolState.config,
             checking = toolState.checking,
-            updateCount = if (engineUpdatable) 1 else 0,
-            updateErrors = listOfNotNull(toolState.error),
+            updateCount = 0,
+            updateErrors = emptyList(),
             onMode = unpackTools::setMode,
             onFilter = unpackTools::setFilter,
             onFallback = unpackTools::setFallbackToOfficial,
             onManageMirrors = { showMirrors = true },
-            onCheckUpdates = { unpackTools.checkUpdates(force = true) }
+            onCheckUpdates = {},
+            showCheckButton = false
         )
 
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+        ) {
+            Text(
+                "脱壳引擎 eBPFDexDumper ${toolState.installedVersion}",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
+            )
+            OutlinedButton(
+                enabled = !toolState.checking,
+                onClick = { unpackTools.checkUpdates(force = true) }
+            ) {
+                Text(if (toolState.checking) "检查中…" else "检查更新")
+            }
+        }
         Text(
-            "脱壳引擎 eBPFDexDumper ${toolState.installedVersion}",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold
-        )
-        Text(
-            toolState.latest?.let {
-                if (engineUpdatable) "上游已有 ${it.version}，可直接更新" else "上游 ${it.version} · 已是最新"
-            } ?: "上游版本检查失败，可点上方「检查上游更新」重试",
+            when {
+                toolState.checking && toolState.latest == null -> "正在检查上游版本…"
+                toolState.latest == null -> "上游版本检查失败，可点「检查更新」重试"
+                engineUpdatable -> "上游已有 ${toolState.latest!!.version}，可直接更新"
+                else -> "上游 ${toolState.latest!!.version} · 已是最新"
+            },
             style = MaterialTheme.typography.bodySmall,
             color = if (engineUpdatable) MaterialTheme.colorScheme.primary
             else MaterialTheme.colorScheme.onSurfaceVariant
         )
+        toolState.error?.let {
+            Text("检查失败：$it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
         if (engineUpdatable) {
             Button(
                 enabled = busy.isBlank(),
@@ -129,12 +149,45 @@ fun UnpackSection() {
                             onLog = { log = it },
                             onDone = { ok ->
                                 busy = ""
-                                if (ok) log = "eBPFDexDumper 更新完成，可直接用于下一次脱壳。"
+                                if (ok) {
+                                    log = "eBPFDexDumper 更新完成。"
+                                    if (rootReady) {
+                                        scope.launch {
+                                            busy = "引擎自检"
+                                            val self = UnpackEngine.testEbpfEngine(context)
+                                            log = buildString {
+                                                append("eBPFDexDumper 更新完成，root 自检退出码 ${self.exitCode}。")
+                                                if (self.output.isNotBlank()) append("\n").append(self.output.takeLast(800))
+                                                if (self.exitCode != 0) append("\n自检未通过，请检查 root 授权或引擎兼容性。")
+                                            }
+                                            busy = ""
+                                        }
+                                    } else {
+                                        log = "eBPFDexDumper 更新完成。当前没有 root，无法运行自检；root 后可直接用于脱壳。"
+                                    }
+                                }
                             }
                         )
                     }
                 }
             ) { Text("更新引擎到 ${toolState.latest?.version.orEmpty()}") }
+        }
+        if (rootReady) {
+            TextButton(
+                enabled = busy.isBlank(),
+                onClick = {
+                    scope.launch {
+                        busy = "引擎自检"
+                        log = "正在以 root 运行 eBPFDexDumper --version…"
+                        val self = UnpackEngine.testEbpfEngine(context)
+                        log = buildString {
+                            append("exit=${self.exitCode}\n")
+                            append(self.output.takeLast(800))
+                        }
+                        busy = ""
+                    }
+                }
+            ) { Text("自检引擎") }
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {

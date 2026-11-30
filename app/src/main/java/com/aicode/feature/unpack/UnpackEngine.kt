@@ -2,6 +2,7 @@ package com.aicode.feature.unpack
 
 import android.content.Context
 import android.content.pm.PackageManager
+import com.aicode.feature.root.domain.RootRunResult
 import com.aicode.feature.root.domain.RootShell
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -279,6 +280,18 @@ object UnpackEngine {
             outDir = out,
             dexFiles = post.uniqueDex.map { it.relativeTo(outDir).path }
         )
+    }
+
+    /** 在 root 环境里跑一次 `--version`，确认更新后的二进制真的能在这台机器上启动。 */
+    suspend fun testEbpfEngine(context: Context, timeoutMs: Long = 30_000L): RootRunResult {
+        val bin = ensureEbpfAsset(context)
+            ?: return RootRunResult("eBPF 引擎缺失", -1)
+        val cmd = buildString {
+            append("D=/data/local/tmp/aicode_ebpf_test; mkdir -p \$D; ")
+            append("cp '${bin.absolutePath}' \$D/ebpf; chmod 755 \$D/ebpf; ")
+            append("\$D/ebpf --version 2>&1")
+        }
+        return RootShell.run(cmd, timeoutMs)
     }
 
     private fun ensureEbpfAsset(context: Context): File? = runCatching {

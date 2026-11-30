@@ -263,7 +263,8 @@ internal fun DownloadEnvironmentCard(
     onFilter: (MirrorFilter) -> Unit,
     onFallback: (Boolean) -> Unit,
     onManageMirrors: () -> Unit,
-    onCheckUpdates: () -> Unit
+    onCheckUpdates: () -> Unit,
+    showCheckButton: Boolean = true
 ) {
     Text("下载环境", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
     Text(
@@ -312,20 +313,24 @@ internal fun DownloadEnvironmentCard(
         OutlinedButton(onClick = onManageMirrors) {
             Text("镜像源管理（${config.mirrors.count { it.enabled }}/${config.mirrors.size}）")
         }
-        OutlinedButton(onClick = onCheckUpdates, enabled = !checking) {
-            Text(if (checking) "检查中…" else if (updateCount > 0) "发现 $updateCount 个更新" else "检查上游更新")
+        if (showCheckButton) {
+            OutlinedButton(onClick = onCheckUpdates, enabled = !checking) {
+                Text(if (checking) "检查中…" else if (updateCount > 0) "发现 $updateCount 个更新" else "检查上游更新")
+            }
         }
     }
 
-    if (updateCount > 0) {
+    if (showCheckButton && updateCount > 0) {
         Text(
             "上游有 $updateCount 个工具可更新，点对应工具的「更新」即可直接走当前下载环境。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.primary
         )
     }
-    updateErrors.take(2).forEach {
-        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    if (showCheckButton) {
+        updateErrors.take(2).forEach {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
     }
 }
 

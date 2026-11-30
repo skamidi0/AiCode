@@ -108,7 +108,9 @@ data class ReverseUpdateResult(
  * 每次只发 4 个很小的请求，返回的资产 digest 用于镜像下载后的 SHA-256 校验。
  */
 @Singleton
-class ReverseReleaseChecker @Inject constructor() {
+class ReverseReleaseChecker @Inject constructor(
+    private val downloadSettings: ReverseDownloadSettingsRepository
+) {
     /** 单工具检查，供脱壳等其它上游复用。 */
     suspend fun check(spec: ReverseToolCatalog.ToolSpec): ReverseReleaseInfo =
         withContext(Dispatchers.IO) { checkOne(spec) }
@@ -158,10 +160,9 @@ class ReverseReleaseChecker @Inject constructor() {
 
     private fun fetchLatest(repo: String): JSONObject {
         val api = "https://api.github.com/repos/$repo/releases/latest"
-        val candidates = listOf(
-            api,
-            "https://gh-proxy.com/$api"
-        )
+        // 检查更新也按用户当前下载环境走；即使镜像下载不可用，仍保留官方直连和 gh-proxy 兜底。
+        val configured = downloadSettings.candidatesFor(api).map { it.url }
+        val candidates = (configured + listOf(api, "https://gh-proxy.com/$api")).distinct()
         var lastError: Throwable? = null
         for (url in candidates) {
             try {

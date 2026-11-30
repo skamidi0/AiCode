@@ -120,9 +120,12 @@ class ReverseToolsInstaller @Inject constructor(
             inner.copyRecursively(staging, overwrite = true)
 
             // 先在 staging 上补权限并试跑，成功后再替换旧目录，更新失败不会破坏旧版本。
-            val check = sh("chmod -R 755 '$CONTAINER_HOME/r2_staging' && '$CONTAINER_HOME/r2_staging/bin/r2' -v")
+            val check = sh("chmod -R 755 '$CONTAINER_HOME/r2_staging' && '$CONTAINER_HOME/r2_staging/bin/r2' -v; echo __AICODE_EXIT__:\$?")
             onLog(check.take(400))
-            if (!check.contains("radare2", ignoreCase = true) || check.contains("Permission denied", ignoreCase = true)) {
+            if (!check.contains("__AICODE_EXIT__:0") ||
+                !check.contains("radare2", ignoreCase = true) ||
+                check.contains("Permission denied", ignoreCase = true)
+            ) {
                 error("radare2 自检失败，已保留旧版本")
             }
             val backup = File(rootDir, "r2_backup").apply { deleteRecursively() }
@@ -156,8 +159,10 @@ class ReverseToolsInstaller @Inject constructor(
         target = dexsqlBin,
         sizeMb = 19L,
         force = force,
-        runtimeCheck = "if [ -f /etc/alpine-release ]; then apk add --no-cache gcompat >/dev/null 2>&1; fi; " +
-            "chmod 755 '$CONTAINER_HOME/bin/dexsql' && '$CONTAINER_HOME/bin/dexsql' --version",
+        runtimeCheck = { path ->
+            "if [ -f /etc/alpine-release ]; then apk add --no-cache gcompat >/dev/null 2>&1; fi; " +
+                "chmod 755 '$path' && '$path' --version"
+        },
         onLog = onLog
     )
 
@@ -172,7 +177,7 @@ class ReverseToolsInstaller @Inject constructor(
         target = daeBin,
         sizeMb = 16L,
         force = force,
-        runtimeCheck = "chmod 755 '$CONTAINER_HOME/bin/dae' && '$CONTAINER_HOME/bin/dae' --version",
+        runtimeCheck = { path -> "chmod 755 '$path' && '$path' --version" },
         onLog = onLog
     )
 
@@ -187,7 +192,7 @@ class ReverseToolsInstaller @Inject constructor(
         target = ddcBin,
         sizeMb = 4L,
         force = force,
-        runtimeCheck = "chmod 755 '$CONTAINER_HOME/bin/ddc' && '$CONTAINER_HOME/bin/ddc' --version",
+        runtimeCheck = { path -> "chmod 755 '$path' && '$path' --version" },
         onLog = onLog
     )
 
@@ -198,7 +203,7 @@ class ReverseToolsInstaller @Inject constructor(
         target: File,
         sizeMb: Long,
         force: Boolean,
-        runtimeCheck: String,
+        runtimeCheck: (String) -> String,
         onLog: (String) -> Unit
     ): Boolean = withContext(Dispatchers.IO) {
         if (target.exists() && !force) {
@@ -206,15 +211,30 @@ class ReverseToolsInstaller @Inject constructor(
             return@withContext true
         }
         val info = release ?: ReverseToolCatalog.defaultRelease(toolId)!!
+        val staging = File(target.parentFile, "${target.name}.new")
         runCatching {
             File(rootDir, "bin").mkdirs()
+            staging.delete()
             onLog("下载 $label ${info.version}（约 ${sizeMb}MB）…")
-            download(info.downloadUrl, target, label, info.sha256, onLog)
-            val check = sh(runtimeCheck)
+            download(info.downloadUrl, staging, label, info.sha256, onLog)
+
+            // 先在容器里对新文件做运行自检，通过后才替换旧版本；失败则旧版本原样保留。
+            val containerPath = "$CONTAINER_HOME/" + staging.relativeTo(rootDir).invariantSeparatorsPath
+            val check = sh(runtimeCheck(containerPath) + "; echo __AICODE_EXIT__:\$?")
             onLog(check.take(300))
+            if (!check.contains("__AICODE_EXIT__:0")) error("$label 运行自检失败，已保留旧版本")
+
+            val backup = File(target.parentFile, "${target.name}.old").apply { delete() }
+            if (target.exists() && !target.renameTo(backup)) error("无法备份旧版本 $label")
+            if (!staging.renameTo(target)) {
+                backup.renameTo(target)
+                error("替换 $label 失败，已恢复旧版本")
+            }
+            backup.delete()
             markInstalled(toolId, info.version)
             target.exists()
         }.getOrElse {
+            staging.delete()
             onLog("$label 安装失败：${it.message}")
             false
         }
