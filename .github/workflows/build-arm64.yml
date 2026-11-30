@@ -1,4 +1,4 @@
-name: build-arm64-debug
+name: build-arm64-skimd-r8
 
 # 手动触发 + 推送到 custom 分支时自动构建
 on:
@@ -53,21 +53,22 @@ jobs:
         continue-on-error: true
         run: ./gradlew :app:testArmsoloDebugUnitTest --tests "*CharacterCardCodecTest*" --console=plain
 
-      - name: Assemble arm64 debug
+      - name: Assemble arm64 skimd (R8)
         run: |
-          ./gradlew :app:assembleArmsoloDebug \
+          ./gradlew :app:assembleArmsoloR8 \
             --max-workers=4 --console=plain \
             -Dorg.gradle.jvmargs="-Xmx5120m -XX:MaxMetaspaceSize=1024m"
 
       - name: Verify APK
         run: |
-          APK=app/build/outputs/apk/armsolo/debug/app-armsolo-debug.apk
+          APK=$(find app/build/outputs/apk/armsolo/r8 -name "*.apk" | head -n 1)
+          test -n "$APK"
           ls -lh "$APK"
           $ANDROID_HOME/build-tools/35.0.0/aapt2 dump badging "$APK" | grep -E "^package:|native-code"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: aicode-arm64-debug
-          path: app/build/outputs/apk/armsolo/debug/app-armsolo-debug.apk
+          name: skimd-arm64-r8
+          path: app/build/outputs/apk/armsolo/r8/*.apk
           retention-days: 14

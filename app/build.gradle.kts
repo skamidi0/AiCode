@@ -111,7 +111,8 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.aicode"
+        // 独立 fork：与 com.aicode / com.aicode.debug 同机共存，覆盖安装互不影响。
+        applicationId = "com.skimd"
         minSdk = 26
         // 仍锁 targetSdk 28，但阻塞项已不是 PRoot：proot 全套改由 jniLibs 装到 nativeLibraryDir
         // （见 sourceSets 与 packaging.jniLibs 注释），W^X 不再挡容器启动。升级前待解决：
@@ -184,6 +185,18 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             signingConfig = signingConfigs.getByName("stableDebug")
+        }
+        // R8 压缩变体：保留 debug 的包名后缀与固定签名，但开启混淆/资源收缩。
+        // 单独建一个 buildType，避免日常 debug 编译也被 R8 拖慢；出包跑 assembleArmsoloR8。
+        create("r8") {
+            initWith(getByName("debug"))
+            isDebuggable = false
+            isJniDebuggable = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = signingConfigs.getByName("stableDebug")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            matchingFallbacks += listOf("debug", "release")
         }
         release {
             isMinifyEnabled = true

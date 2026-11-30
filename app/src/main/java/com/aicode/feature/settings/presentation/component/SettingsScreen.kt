@@ -1585,11 +1585,21 @@ fun SettingsScreen(
                 SettingsSection.SubAgentDetail -> selectedSubAgent?.let { entry ->
                     SubAgentDetailSection(
                         entry = entry,
+                        providers = providers,
+                        modelMetadata = modelMetadata,
                         cache = subAgentMarkdownCache,
                         onToggle = { enabled ->
                             viewModel.setSubAgentEnabled(entry.name, enabled, entry.scope)
                             // 同步更新详情页快照，开关立即响应
                             selectedSubAgent = selectedSubAgent?.copy(disabled = !enabled)
+                        },
+                        onBindModel = { providerId, model ->
+                            viewModel.bindSubAgentModel(entry.name, entry.scope, providerId, model)
+                            // 详情页立即反映选择；落盘失败时下次刷新会回到真实值
+                            selectedSubAgent = selectedSubAgent?.copy(
+                                providerId = providerId.takeIf { it.isNotBlank() },
+                                model = model.takeIf { it.isNotBlank() }
+                            )
                         }
                     )
                 }

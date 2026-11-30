@@ -20,7 +20,7 @@ import de.robv.android.xposed.XposedHelpers
 class LspUnpackModule : IXposedHookLoadPackage {
     override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
         val pkg = lpparam.packageName ?: return
-        if (pkg == "android" || pkg == "com.android.systemui" || pkg == "com.aicode.debug") return
+        if (pkg == "android" || pkg == "com.android.systemui" || pkg == "com.skimd.debug" || pkg == "com.skimd" || pkg == "com.aicode.debug") return
         runCatching {
             XposedHelpers.findAndHookMethod(
                 Application::class.java,

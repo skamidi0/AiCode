@@ -421,7 +421,7 @@ class SettingsViewModel @Inject constructor(
 ) : ViewModel() {
     private companion object {
         /** 正式包的 applicationId：只有它能应用内覆盖安装 GitHub Releases 里的包。 */
-        const val RELEASE_APPLICATION_ID = "com.aicode"
+        const val RELEASE_APPLICATION_ID = "com.skimd"
         const val CALLS_PAGE_SIZE = 10
         const val STATS_PAGE_SIZE = 5
         /** 背景透明度停止拖动后的落盘延迟。 */
@@ -1819,6 +1819,29 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 targets.forEach { (name, scope) -> agentDefinitionRepository.setDisabled(name, !enabled, scope) }
+            }
+            refreshSubAgents()
+        }
+    }
+
+    /**
+     * 详情页直接绑定/解绑某个子代理的模型，不经过整页编辑。
+     * 传空 provider/model 表示恢复「继承父会话」。
+     */
+    fun bindSubAgentModel(
+        name: String,
+        scope: AgentDefinitionScope,
+        providerId: String,
+        model: String
+    ) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                agentDefinitionRepository.updateModel(
+                    name = name,
+                    scope = scope,
+                    providerId = providerId.takeIf { it.isNotBlank() },
+                    model = model.takeIf { it.isNotBlank() }
+                )
             }
             refreshSubAgents()
         }

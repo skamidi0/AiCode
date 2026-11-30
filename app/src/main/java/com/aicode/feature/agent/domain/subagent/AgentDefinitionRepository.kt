@@ -156,6 +156,48 @@ class AgentDefinitionRepository @Inject constructor(
         }
     }
 
+    /**
+     * 只更新子代理的模型绑定，保留其余字段与文件路径不变。
+     *
+     * 详情页的「模型」行直接调它，避免走整页编辑表单——用户只想给某个子代理换模型时，
+     * 不应被要求重新提交提示词、工具集等全部配置。
+     */
+    fun updateModel(
+        name: String,
+        scope: AgentDefinitionScope,
+        providerId: String?,
+        model: String?
+    ): AgentSaveError? {
+        if (scope == AgentDefinitionScope.PLUGIN) return AgentSaveError.IO_FAILED
+        val entry = listAll().firstOrNull {
+            it.scope == scope && it.definition.name.equals(name, ignoreCase = true)
+        } ?: return AgentSaveError.IO_FAILED
+        val definition = entry.definition
+        val filePath = definition.filePath ?: return AgentSaveError.IO_FAILED
+        val provider = fileAccess
+        if (!provider.isFile(filePath)) return AgentSaveError.IO_FAILED
+        val text = AgentDefinitionParser.serialize(
+            name = definition.name,
+            description = definition.description,
+            providerId = providerId?.takeIf { it.isNotBlank() },
+            model = model?.takeIf { it.isNotBlank() },
+            reasoningEffort = definition.reasoningEffort,
+            mode = definition.mode,
+            allowedTools = definition.allowedTools,
+            disallowedTools = definition.disallowedTools,
+            inject = definition.inject,
+            prompt = definition.prompt
+        )
+        return try {
+            provider.writeFile(filePath, text, overwrite = true)
+            bumpVersion()
+            null
+        } catch (e: Exception) {
+            FileLogger.e(TAG, "更新子代理模型绑定失败: $name", e)
+            AgentSaveError.IO_FAILED
+        }
+    }
+
     /** 删除指定作用域的定义文件，不可恢复。返回是否成功。 */
     fun delete(name: String, scope: AgentDefinitionScope): Boolean {
         if (scope == AgentDefinitionScope.PLUGIN) return false

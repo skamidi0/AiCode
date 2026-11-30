@@ -14,6 +14,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -27,6 +31,8 @@ import com.aicode.feature.agent.domain.subagent.AgentDefinitionScope
 import com.aicode.feature.agent.domain.subagent.InjectPart
 import com.aicode.feature.agent.presentation.component.MarkdownContent
 import com.aicode.feature.agent.presentation.component.MarkdownRenderCache
+import com.aicode.feature.settings.domain.model.AIProviderConfig
+import com.aicode.feature.settings.domain.model.ModelMetadata
 import com.aicode.feature.settings.presentation.SubAgentUiEntry
 
 /**
@@ -36,9 +42,13 @@ import com.aicode.feature.settings.presentation.SubAgentUiEntry
 @Composable
 internal fun SubAgentDetailSection(
     entry: SubAgentUiEntry,
+    providers: List<AIProviderConfig> = emptyList(),
+    modelMetadata: Map<String, ModelMetadata> = emptyMap(),
     onToggle: (Boolean) -> Unit,
+    onBindModel: (providerId: String, model: String) -> Unit = { _, _ -> },
     cache: MarkdownRenderCache? = null
 ) {
+    var showModelSheet by remember(entry.name) { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -100,9 +110,18 @@ internal fun SubAgentDetailSection(
         }
 
         SettingsGroup {
-            InfoRow(
-                label = stringResource(R.string.subagent_model),
-                value = modelText(entry)
+            SettingsRow(
+                title = stringResource(R.string.subagent_model),
+                enabled = entry.scope != AgentDefinitionScope.PLUGIN,
+                onClick = { showModelSheet = true },
+                trailing = {
+                    Text(
+                        text = modelText(entry, providers),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.End
+                    )
+                }
             )
             SettingsDivider()
             InfoRow(
@@ -143,6 +162,26 @@ internal fun SubAgentDetailSection(
             )
         }
     }
+
+    if (showModelSheet) {
+        ModelSelectionSheet(
+            title = stringResource(R.string.subagent_model),
+            noModelsText = stringResource(R.string.subagent_no_models),
+            providers = providers,
+            currentProviderId = entry.providerId.orEmpty(),
+            currentModel = entry.model.orEmpty(),
+            modelMetadata = modelMetadata,
+            onSelect = { providerId, model ->
+                onBindModel(providerId, model)
+                showModelSheet = false
+            },
+            onClear = {
+                onBindModel("", "")
+                showModelSheet = false
+            },
+            onDismiss = { showModelSheet = false }
+        )
+    }
 }
 
 /** 键值行：左标签右值，值过长时换行。 */
@@ -170,9 +209,13 @@ private fun InfoRow(label: String, value: String) {
 }
 
 @Composable
-private fun modelText(entry: SubAgentUiEntry): String {
-    val parts = listOfNotNull(entry.providerId, entry.model, entry.reasoningEffort)
-    return if (parts.isEmpty()) stringResource(R.string.subagent_inherit_parent) else parts.joinToString(" / ")
+private fun modelText(entry: SubAgentUiEntry, providers: List<AIProviderConfig>): String {
+    if (entry.providerId.isNullOrBlank() && entry.model.isNullOrBlank()) {
+        return stringResource(R.string.subagent_inherit_parent)
+    }
+    val providerName = providers.firstOrNull { it.id == entry.providerId }?.name ?: entry.providerId
+    val parts = listOfNotNull(providerName, entry.model, entry.reasoningEffort)
+    return parts.joinToString(" / ")
 }
 
 @Composable
