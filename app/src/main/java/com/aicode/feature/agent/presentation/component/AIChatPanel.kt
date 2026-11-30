@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -35,11 +37,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -715,6 +720,7 @@ fun AIChatPanel(
     onNavigateToTerminal: () -> Unit = {},
     onNavigateToGit: () -> Unit = {},
     onEnterTouchLock: () -> Unit = {},
+    onOpenMcpSettings: () -> Unit = {},
     pluginEntries: List<PluginUiEntry> = emptyList(),
     pluginLanguageTag: String = "zh-CN",
     onPluginEntry: (PluginUiEntry) -> Unit = {},
@@ -762,6 +768,10 @@ fun AIChatPanel(
     val sessionInputTokens = currentSession?.totalInputTokens ?: 0
     val sessionOutputTokens = currentSession?.totalOutputTokens ?: 0
     val sessionLastInputTokens = currentSession?.lastInputTokens ?: 0
+    var showUsageDialog by remember { mutableStateOf(false) }
+    val tokenStatsSummary = settingsViewModel?.let { vm ->
+        vm.tokenStats.collectAsStateWithLifecycle().value.summary
+    }
     val contextUsages by viewModel.contextUsages.collectAsStateWithLifecycle()
     val messagesReady = messagesState.loaded && messagesState.sessionId == currentSessionId
     val runningTool by viewModel.runningTool.collectAsStateWithLifecycle()
@@ -1693,6 +1703,8 @@ fun AIChatPanel(
                 onNavigateToTerminal = onNavigateToTerminal,
                 onNavigateToGit = onNavigateToGit,
                 onEnterTouchLock = onEnterTouchLock,
+                onOpenMcpSettings = onOpenMcpSettings,
+                onOpenUsage = { showUsageDialog = true },
                 currentMode = currentMode,
                 onToggleMode = { viewModel.setSessionMode(it) },
                 connectionState = connectionState?.takeIf { isRemote && isBuiltinRemoteSsh },
@@ -2156,9 +2168,86 @@ fun AIChatPanel(
         }
     }
 
+        if (showUsageDialog) {
+            AlertDialog(
+                onDismissRequest = { showUsageDialog = false },
+                title = { Text(stringResource(R.string.usage_dialog_title)) },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(Spacing.md),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+                    ) {
+                        UsageRow(
+                            stringResource(R.string.usage_row_session_input),
+                            formatTokenCount(sessionInputTokens.toLong())
+                        )
+                        UsageRow(
+                            stringResource(R.string.usage_row_session_output),
+                            formatTokenCount(sessionOutputTokens.toLong())
+                        )
+                        val summary = tokenStatsSummary
+                        if (summary == null) {
+                            Text(
+                                stringResource(R.string.usage_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            UsageRow(
+                                stringResource(R.string.usage_row_requests),
+                                summary.calls.toString()
+                            )
+                            UsageRow(
+                                stringResource(R.string.usage_row_input),
+                                formatTokenCount(summary.inputTokens)
+                            )
+                            UsageRow(
+                                stringResource(R.string.usage_row_output),
+                                formatTokenCount(summary.outputTokens)
+                            )
+                            UsageRow(
+                                stringResource(R.string.usage_row_cached),
+                                formatTokenCount(summary.cachedInputTokens)
+                            )
+                            UsageRow(
+                                stringResource(R.string.usage_row_errors),
+                                summary.errors.toString()
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showUsageDialog = false }) {
+                        Text(stringResource(android.R.string.ok))
+                    }
+                }
+            )
+        }
+
         // Dialog 是独立 window、不占父布局尺寸，挂在 Scaffold 之后即可覆盖整屏 ——
         // 平板双栏下不会只盖住聊天列，也不会被 MainActivity 画在最上层的全局背景水印压住。
         ImageViewerHost(state = imageViewerState, load = chatImageLoad)
+    }
+}
+
+@Composable
+private fun UsageRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
     }
 }
 

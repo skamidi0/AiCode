@@ -63,7 +63,9 @@ import compose.icons.feathericons.GitBranch
 import compose.icons.feathericons.Lock
 import compose.icons.feathericons.Menu
 import compose.icons.feathericons.MoreVertical
+import compose.icons.feathericons.PieChart
 import compose.icons.feathericons.Plus
+import compose.icons.feathericons.Server
 import compose.icons.feathericons.Terminal
 import compose.icons.feathericons.User
 
@@ -79,6 +81,8 @@ internal fun ChatHeader(
     onNavigateToTerminal: () -> Unit,
     onNavigateToGit: () -> Unit,
     onEnterTouchLock: () -> Unit = {},
+    onOpenMcpSettings: () -> Unit = {},
+    onOpenUsage: () -> Unit = {},
     currentMode: AgentMode,
     onToggleMode: (AgentMode) -> Unit,
     connectionState: com.aicode.feature.agent.domain.container.ConnectionState? = null,
@@ -193,6 +197,8 @@ internal fun ChatHeader(
                     onNavigateToTerminal = onNavigateToTerminal,
                     onNavigateToGit = onNavigateToGit,
                     onEnterTouchLock = onEnterTouchLock,
+                    onOpenMcpSettings = onOpenMcpSettings,
+                    onOpenUsage = onOpenUsage,
                     pluginEntries = pluginEntries,
                     pluginLanguageTag = pluginLanguageTag,
                     onPluginEntry = onPluginEntry
@@ -226,6 +232,8 @@ private fun WorkbenchMenuButton(
     onNavigateToTerminal: () -> Unit,
     onNavigateToGit: () -> Unit,
     onEnterTouchLock: () -> Unit,
+    onOpenMcpSettings: () -> Unit,
+    onOpenUsage: () -> Unit,
     pluginEntries: List<PluginUiEntry>,
     pluginLanguageTag: String,
     onPluginEntry: (PluginUiEntry) -> Unit
@@ -269,6 +277,24 @@ private fun WorkbenchMenuButton(
                 onClick = {
                     expanded = false
                     onEnterTouchLock()
+                }
+            )
+            WorkbenchMenuItem(
+                icon = FeatherIcons.Server,
+                label = stringResource(R.string.chat_menu_mcp),
+                active = false,
+                onClick = {
+                    expanded = false
+                    onOpenMcpSettings()
+                }
+            )
+            WorkbenchMenuItem(
+                icon = FeatherIcons.PieChart,
+                label = stringResource(R.string.chat_menu_usage),
+                active = false,
+                onClick = {
+                    expanded = false
+                    onOpenUsage()
                 }
             )
             if (pluginEntries.isNotEmpty()) {

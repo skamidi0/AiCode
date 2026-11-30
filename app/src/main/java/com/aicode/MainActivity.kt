@@ -1077,6 +1077,10 @@ fun AppNavigation(
                                     onNavigateToTerminal = { openWorkbench(WorkbenchPaneKind.TERMINAL) },
                                     onNavigateToGit = { openWorkbench(WorkbenchPaneKind.GIT) },
                                     onEnterTouchLock = onEnterTouchLock,
+                                    onOpenMcpSettings = {
+                                        settingsEntryTarget = "mcp"
+                                        navController.navigate("settings")
+                                    },
                                     onOpenCharacterSettings = {
                                         settingsEntryTarget = "characters"
                                         navController.navigate("settings")
@@ -1158,6 +1162,7 @@ fun AppNavigation(
                     viewModel = settingsViewModel,
                     openProvidersInitially = settingsEntryTarget == "providers",
                     openCharactersInitially = settingsEntryTarget == "characters",
+                    openMcpInitially = settingsEntryTarget == "mcp",
                     onNavigateBack = {
                         settingsEntryTarget = null
                         navController.popBackStack()

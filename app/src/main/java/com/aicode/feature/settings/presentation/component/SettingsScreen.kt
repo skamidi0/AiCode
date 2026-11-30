@@ -272,7 +272,9 @@ fun SettingsScreen(
     onOnboardingDismissFetchDialog: (() -> Unit)? = null,
     /** 进入时直接落在「AI 供应商」（模型设置）分区：聊天页长按模型图标跳转用。 */
     openProvidersInitially: Boolean = false,
-    openCharactersInitially: Boolean = false
+    openCharactersInitially: Boolean = false,
+    /** 进入时直接落在「MCP 服务器」分区：聊天页菜单跳转用。 */
+    openMcpInitially: Boolean = false
 ) {
     val providers by viewModel.providers.collectAsStateWithLifecycle()
     val logLevel by viewModel.logLevel.collectAsStateWithLifecycle()
@@ -367,6 +369,7 @@ fun SettingsScreen(
     var section by remember {
         mutableStateOf(
             when {
+                openMcpInitially -> SettingsSection.Mcp
                 openProvidersInitially -> SettingsSection.Providers
                 openCharactersInitially -> SettingsSection.Characters
                 else -> SettingsSection.Menu

@@ -2509,6 +2509,17 @@
     <string name="card_form_add_param">Add Parameter</string>
 
     <string name="chat_touch_lock">Touch lock</string>
+    <string name="chat_menu_mcp">MCP Management</string>
+    <string name="chat_menu_usage">Usage</string>
+    <string name="usage_dialog_title">Current Usage</string>
+    <string name="usage_row_session_input">Current session input</string>
+    <string name="usage_row_session_output">Current session output</string>
+    <string name="usage_row_requests">Total requests</string>
+    <string name="usage_row_input">Total input</string>
+    <string name="usage_row_output">Total output</string>
+    <string name="usage_row_cached">Cached read</string>
+    <string name="usage_row_errors">Failed requests</string>
+    <string name="usage_empty">No usage history yet</string>
     <string name="touch_lock_active_title">Touch lock active</string>
     <string name="touch_lock_hold_hint">Hold %1$d s to exit</string>
     <string name="touch_lock_holding_countdown">Keep holding (%1$d s)</string>
