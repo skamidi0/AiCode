@@ -58,12 +58,12 @@ class VirtualScreenTool @Inject constructor(
         "action" to ToolParameter(
             name = "action",
             type = ParameterType.STRING,
-            description = "操作：status, start, close, show, hide, minimize, set_size, list_apps, launch_app, install_apk, uninstall_app, tap, swipe, press_key, screenshot, extract_data",
+            description = "操作：status, start, close, show, hide, minimize, set_size, list_apps, launch_app, install_apk, uninstall_app, tap, swipe, long_press, press_key, home, back, recents, text, screenshot, extract_data",
             required = true,
             enum = listOf(
                 "status", "start", "close", "show", "hide", "minimize", "set_size", "list_apps",
-                "launch_app", "install_apk", "uninstall_app", "tap", "swipe", "press_key",
-                "screenshot", "extract_data"
+                "launch_app", "install_apk", "uninstall_app", "tap", "swipe", "long_press",
+                "press_key", "home", "back", "recents", "text", "screenshot", "extract_data"
             )
         ),
         "package" to ToolParameter("package", ParameterType.STRING, "Android 包名", required = false),
@@ -75,6 +75,7 @@ class VirtualScreenTool @Inject constructor(
         "y2" to ToolParameter("y2", ParameterType.INTEGER, "滑动终点纵坐标", required = false),
         "durationMs" to ToolParameter("durationMs", ParameterType.INTEGER, "滑动时长毫秒", required = false),
         "keyCode" to ToolParameter("keyCode", ParameterType.INTEGER, "Android KeyEvent 数字键码", required = false),
+        "text" to ToolParameter("text", ParameterType.STRING, "输入到虚拟屏的文本", required = false),
         "width" to ToolParameter("width", ParameterType.INTEGER, "悬浮窗宽度 dp", required = false),
         "height" to ToolParameter("height", ParameterType.INTEGER, "悬浮窗高度 dp", required = false),
         "channel" to ToolParameter("channel", ParameterType.STRING, "可选：shizuku 或 root；缺省时按设置自动选择", required = false, enum = listOf("shizuku", "root"))
@@ -127,9 +128,9 @@ class VirtualScreenTool @Inject constructor(
                 val component = args.string("component")
                 val displayId = ensureDisplayId()
                 val command = if (!component.isNullOrBlank()) {
-                    "am start --displayId $displayId -n ${shellEscape(component)}"
+                    "am start --display $displayId -n ${shellEscape(component)}"
                 } else {
-                    "am start --displayId $displayId -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p ${shellEscape(pkg)}"
+                    "am start --display $displayId -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p ${shellEscape(pkg)}"
                 }
                 runShellAction(action, "启动 $pkg 到虚拟屏", command, requestedChannel)
             }
@@ -146,7 +147,7 @@ class VirtualScreenTool @Inject constructor(
                 val x = args.int("x") ?: return ToolResult.Error("缺少 x 参数")
                 val y = args.int("y") ?: return ToolResult.Error("缺少 y 参数")
                 val displayId = ensureDisplayId()
-                runShellAction(action, "点击 ($x, $y)", "input tap -d $displayId $x $y", requestedChannel)
+                runShellAction(action, "点击 ($x, $y)", "input -d $displayId tap $x $y", requestedChannel)
             }
             "swipe" -> {
                 val x1 = args.int("x") ?: return ToolResult.Error("缺少 x 参数")
@@ -155,17 +156,46 @@ class VirtualScreenTool @Inject constructor(
                 val y2 = args.int("y2") ?: return ToolResult.Error("缺少 y2 参数")
                 val duration = args.long("durationMs")?.coerceIn(1L, 10_000L) ?: 300L
                 val displayId = ensureDisplayId()
-                runShellAction(action, "滑动 ($x1,$y1) → ($x2,$y2)", "input swipe -d $displayId $x1 $y1 $x2 $y2 $duration", requestedChannel)
+                runShellAction(action, "滑动 ($x1,$y1) → ($x2,$y2)", "input -d $displayId swipe $x1 $y1 $x2 $y2 $duration", requestedChannel)
+            }
+            "long_press" -> {
+                val x = args.int("x") ?: return ToolResult.Error("缺少 x 参数")
+                val y = args.int("y") ?: return ToolResult.Error("缺少 y 参数")
+                val displayId = ensureDisplayId()
+                runShellAction(action, "长按 ($x, $y)", "input -d $displayId swipe $x $y $x $y 600", requestedChannel)
             }
             "press_key" -> {
                 val keyCode = args.int("keyCode") ?: return ToolResult.Error("缺少 keyCode 参数")
                 val displayId = ensureDisplayId()
-                runShellAction(action, "按键 $keyCode", "input keyevent -d $displayId $keyCode", requestedChannel)
+                runShellAction(action, "按键 $keyCode", "input -d $displayId keyevent $keyCode", requestedChannel)
+            }
+            "home" -> {
+                val displayId = ensureDisplayId()
+                runShellAction(action, "回到虚拟屏主页", "input -d $displayId keyevent KEYCODE_HOME", requestedChannel)
+            }
+            "back" -> {
+                val displayId = ensureDisplayId()
+                runShellAction(action, "返回上一页", "input -d $displayId keyevent KEYCODE_BACK", requestedChannel)
+            }
+            "recents" -> {
+                val displayId = ensureDisplayId()
+                runShellAction(action, "打开最近任务", "input -d $displayId keyevent KEYCODE_APP_SWITCH", requestedChannel)
+            }
+            "text" -> {
+                val text = args.string("text") ?: return ToolResult.Error("缺少 text 参数")
+                val displayId = ensureDisplayId()
+                runShellAction(action, "输入文本：$text", "input -d $displayId text ${shellEscape(text)}", requestedChannel)
             }
             "screenshot" -> {
-                val displayId = ensureDisplayId()
-                val path = "/data/local/tmp/aicode-vscreen-${System.currentTimeMillis()}.png"
-                runShellAction(action, "截取虚拟屏画面", "screencap -p -d $displayId ${shellEscape(path)}", requestedChannel)
+                val snapshot = controller.saveMirrorSnapshot("aicode-vscreen-${System.currentTimeMillis()}.png")
+                if (snapshot != null) {
+                    controller.reportAction("截图完成", snapshot)
+                    success("虚拟屏镜像截图：$snapshot")
+                } else {
+                    val displayId = ensureDisplayId()
+                    val path = "/data/local/tmp/aicode-vscreen-${System.currentTimeMillis()}.png"
+                    runShellAction(action, "截取虚拟屏画面", "screencap -p -d $displayId ${shellEscape(path)}", requestedChannel)
+                }
             }
             "extract_data" -> {
                 val pkg = args.string("package") ?: return ToolResult.Error("缺少 package 参数")

@@ -1,250 +1,340 @@
 package com.aicode.feature.virtualscreen.overlay
 
-import android.content.Context
+import android.annotation.SuppressLint
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.aicode.feature.virtualscreen.domain.VirtualScreenController
 import com.aicode.feature.virtualscreen.domain.VirtualScreenSettings
-import kotlin.math.roundToInt
+import kotlin.math.hypot
 
-/**
- * AI 虚拟屏悬浮窗。
- *
- * 支持拖动、右下角缩放、全屏展开、最小化为图标、贴边隐藏；终止按钮把停止请求交给控制器，
- * 由 AI 工具在命令间隙检查并退出。
- */
-internal class VirtualScreenOverlayWindow(
-    private val context: Context,
+/** 虚拟屏悬浮窗：AI 操作跟踪、镜像画面、拖动/缩放/全屏/最小化/贴边隐藏。 */
+@SuppressLint("ClickableViewAccessibility")
+class VirtualScreenOverlayWindow(
     private val controller: VirtualScreenController
 ) {
-    private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-    private val density = context.resources.displayMetrics.density
-    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private lateinit var panel: LinearLayout
+    private lateinit var icon: TextView
+    private lateinit var screenView: ImageView
+    private lateinit var placeholder: TextView
+    private lateinit var actionView: TextView
+    private lateinit var statusView: TextView
+    private lateinit var resizeHandle: TextView
+    private var mirrorBitmap: Bitmap? = null
 
-    private val panel = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-    private val header = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-    private val titleView = TextView(context)
-    private val actionView = TextView(context)
-    private val detailView = TextView(context)
-    private val placeholderView = TextView(context)
-    private val resizeHandle = TextView(context)
-    private val icon = TextView(context)
-
-    private val fullscreenButton = TextView(context)
-    private val minimizeButton = TextView(context)
-    private val stopButton = TextView(context)
-
-    private var layoutParams: WindowManager.LayoutParams? = null
-    private var attached = false
+    private val windowManager = controller.overlayContext().getSystemService(android.content.Context.WINDOW_SERVICE) as android.view.WindowManager
+    private val params = WindowManager.LayoutParams(
+        WindowManager.LayoutParams.WRAP_CONTENT,
+        WindowManager.LayoutParams.WRAP_CONTENT,
+        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+        android.graphics.PixelFormat.TRANSLUCENT
+    )
+    private var panelAttached = false
+    private var iconAttached = false
     private var fullscreen = false
-    private var edgeSide = EDGE_LEFT
+    private var edgeSide = EdgeSide.LEFT
 
-    private var dragStartX = 0
-    private var dragStartY = 0
-    private var touchStartRawX = 0f
-    private var touchStartRawY = 0f
-    private var resizing = false
-    private var resizeStartWidth = 0
-    private var resizeStartHeight = 0
-    private var resizeStartRawX = 0f
-    private var resizeStartRawY = 0f
-
-    fun attach(manager: WindowManager) {
-        if (attached) return
-        val metrics = context.resources.displayMetrics
-        val settings = controller.state
-        val width = dp(settings.widthDp)
-        val height = dp(settings.heightDp)
-
-        layoutParams = WindowManager.LayoutParams(
-            width,
-            height,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            android.graphics.PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = if (settings.overlayX >= 0) settings.overlayX else dp(24)
-            y = if (settings.overlayY >= 0) settings.overlayY else dp(96)
-        }
-
-        buildPanel()
-        buildIcon()
-        manager.addView(panel, layoutParams)
-        manager.addView(icon, layoutParams)
-        attached = true
+    fun attach() {
+        panel = buildPanel()
+        icon = buildIcon()
+        params.gravity = Gravity.TOP or Gravity.START
+        params.x = controller.state.overlayX
+        params.y = controller.state.overlayY
     }
 
     fun render(settings: VirtualScreenSettings) {
-        titleView.text = "AI 虚拟屏"
+        val pxWidth = dp(settings.widthDp)
+        val pxHeight = dp(settings.heightDp)
+        params.width = if (fullscreen) WindowManager.LayoutParams.MATCH_PARENT else pxWidth
+        params.height = if (fullscreen) WindowManager.LayoutParams.MATCH_PARENT else pxHeight
+        params.x = settings.overlayX
+        params.y = settings.overlayY
+
         actionView.text = settings.lastAction.ifBlank { "等待 AI 操作" }
-        detailView.text = settings.lastDetail.ifBlank { "操作记录会显示在这里" }
-
-        val showPanel = !settings.minimized && !settings.edgeHidden
-        panel.visibility = if (showPanel) View.VISIBLE else View.GONE
-        icon.visibility = if (showPanel) View.GONE else View.VISIBLE
-
-        val params = layoutParams ?: return
-        if (settings.edgeHidden) {
-            val screenWidth = context.resources.displayMetrics.widthPixels
-            params.width = dp(EDGE_BAR_DP)
-            params.height = dp(220)
-            params.x = if (edgeSide == EDGE_RIGHT) screenWidth - params.width else 0
-            params.y = dp(120)
-        } else if (settings.minimized) {
-            params.width = dp(MINIMIZED_DP)
-            params.height = dp(MINIMIZED_DP)
-        } else if (!fullscreen) {
-            params.width = dp(settings.widthDp)
-            params.height = dp(settings.heightDp)
-        } else {
-            params.width = WindowManager.LayoutParams.MATCH_PARENT
-            params.height = WindowManager.LayoutParams.MATCH_PARENT
+        statusView.text = settings.lastDetail.ifBlank {
+            if (settings.displayId >= 0) "虚拟屏 #${settings.displayId}" else "虚拟屏尚未创建"
         }
-        if (settings.overlayX >= 0 && !settings.edgeHidden) params.x = settings.overlayX
-        if (settings.overlayY >= 0 && !settings.edgeHidden) params.y = settings.overlayY
-        runCatching { windowManager.updateViewLayout(panel, params) }
-        runCatching { windowManager.updateViewLayout(icon, params) }
-    }
+        placeholder.visibility = if (mirrorBitmap == null) View.VISIBLE else View.GONE
+        screenView.setImageBitmap(mirrorBitmap)
 
-    fun release() {
-        if (!attached) return
-    runCatching { windowManager.removeView(panel) }
-        runCatching { windowManager.removeView(icon) }
-        attached = false
-    }
-
-    private fun buildPanel() {
-        panel.background = rounded(Color.parseColor("#E61B1F2A"), dp(18))
-        panel.setPadding(dp(12), dp(10), dp(12), dp(12))
-
-        titleView.text = "AI 虚拟屏"
-        titleView.setTextColor(Color.WHITE)
-        titleView.textSize = 14f
-        titleView.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        header.addView(titleView)
-
-        fullscreenButton.text = "⛶"
-        minimizeButton.text = "—"
-        stopButton.text = "■"
-        listOf(fullscreenButton, minimizeButton, stopButton).forEach { button ->
-            button.setTextColor(Color.WHITE)
-            button.textSize = 15f
-            button.setPadding(dp(10), dp(4), dp(10), dp(4))
-            button.background = rounded(Color.parseColor("#33FFFFFF"), dp(10))
-            header.addView(button)
-        }
-        fullscreenButton.setOnClickListener { fullscreen = !fullscreen; render(controller.state) }
-        minimizeButton.setOnClickListener { controller.setMinimized(true) }
-        stopButton.setOnClickListener { controller.requestStop() }
-        header.setOnTouchListener(::onHeaderTouch)
-        panel.addView(header)
-
-        actionView.setTextColor(Color.WHITE)
-        actionView.textSize = 14f
-        actionView.setPadding(0, dp(10), 0, dp(4))
-        panel.addView(actionView)
-
-        detailView.setTextColor(Color.parseColor("#B3FFFFFF"))
-        detailView.textSize = 12f
-        detailView.maxLines = 3
-        panel.addView(detailView)
-
-        placeholderView.text = "虚拟屏画面预览区\nAI 启动应用、点击、滑动、截图等操作会在这里可视化跟踪"
-        placeholderView.setTextColor(Color.parseColor("#CCFFFFFF"))
-        placeholderView.textSize = 12f
-        placeholderView.gravity = Gravity.CENTER
-        placeholderView.background = rounded(Color.parseColor("#22FFFFFF"), dp(14))
-        placeholderView.layoutParams = LinearLayout.LayoutParams(0, 0, 1f)
-        panel.addView(placeholderView)
-
-        resizeHandle.text = "◻"
-        resizeHandle.setTextColor(Color.parseColor("#B3FFFFFF"))
-        resizeHandle.gravity = Gravity.END or Gravity.BOTTOM
-        resizeHandle.setOnTouchListener(::onResizeTouch)
-        panel.addView(resizeHandle)
-    }
-
-    private fun buildIcon() {
-        icon.text = "AI"
-        icon.gravity = Gravity.CENTER
-        icon.setTextColor(Color.WHITE)
-        icon.background = rounded(Color.parseColor("#FF2563EB"), dp(24))
-        icon.setOnClickListener { controller.showOverlay() }
-    }
-
-    private fun onHeaderTouch(view: View, event: MotionEvent): Boolean {
-        val params = layoutParams ?: return false
-        when (event.action) {
-            MotionEvent.ACTION_DOWN -> {
-                dragStartX = params.x
-                dragStartY = params.y
-                touchStartRawX = event.rawX
-                touchStartRawY = event.rawY
+        when {
+            settings.edgeHidden -> {
+                showIcon(settings)
+                panel.visibility = View.GONE
+                icon.visibility = View.VISIBLE
             }
-            MotionEvent.ACTION_MOVE -> {
-                val newX = (dragStartX + (event.rawX - touchStartRawX)).roundToInt()
-                val newY = (dragStartY + (event.rawY - touchStartRawY)).roundToInt()
-                val screenWidth = context.resources.displayMetrics.widthPixels
-                val screenHeight = context.resources.displayMetrics.heightPixels
-                val clampedX = newX.coerceIn(0, (screenWidth - params.width).coerceAtLeast(0))
-                val clampedY = newY.coerceIn(0, (screenHeight - params.height).coerceAtLeast(0))
-                params.x = clampedX
-                params.y = clampedY
-                controller.setPosition(clampedX, clampedY)
+            settings.minimized -> {
+                showIcon(settings)
+                panel.visibility = View.GONE
+                icon.visibility = View.VISIBLE
+            }
+            else -> {
+                showPanel(settings)
+                panel.visibility = View.VISIBLE
+                icon.visibility = View.GONE
+            }
+        }
+        if (panelAttached) windowManager.updateViewLayout(panel, params)
+        if (iconAttached) windowManager.updateViewLayout(icon, params)
+    }
 
-                if (clampedX <= dp(EDGE_SNAP_DP) || clampedX >= screenWidth - params.width - dp(EDGE_SNAP_DP)) {
-                    edgeSide = if (clampedX < screenWidth / 2f) EDGE_LEFT else EDGE_RIGHT
-                    controller.setEdgeHidden(true)
-                } else {
-                    controller.setEdgeHidden(false)
+    fun renderMirror(bitmap: Bitmap?) {
+        mirrorBitmap = bitmap
+        if (::screenView.isInitialized) {
+            placeholder.visibility = if (bitmap == null) View.VISIBLE else View.GONE
+            screenView.setImageBitmap(bitmap)
+        }
+    }
+
+    fun detach() {
+        if (panelAttached) windowManager.removeView(panel)
+        if (iconAttached) windowManager.removeView(icon)
+        panelAttached = false
+        iconAttached = false
+    }
+
+    private fun buildPanel(): LinearLayout {
+        val root = LinearLayout(context()).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(Color.parseColor("#E6101418"), 18f)
+            setPadding(dp(12), dp(12), dp(12), dp(10))
+        }
+        val header = LinearLayout(context()).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val title = TextView(context()).apply {
+            text = "AI 虚拟屏"
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val fullButton = smallButton("⛶") {
+            fullscreen = !fullscreen
+            render(controller.state)
+        }
+        val minimizeButton = smallButton("—") { controller.setMinimized(true) }
+        val stopButton = TextView(context()).apply {
+            text = "■ 终止"
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            background = rounded(Color.parseColor("#D93025"), 10f)
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            setOnClickListener { controller.requestStop() }
+        }
+        header.addView(title)
+        header.addView(fullButton)
+        header.addView(minimizeButton)
+        header.addView(stopButton)
+
+        val screenContainer = FrameLayout(context()).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+            background = rounded(Color.parseColor("#22FFFFFF"), 14f)
+            setOnTouchListener(dragListener(isIcon = false))
+        }
+        screenView = ImageView(context()).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            setOnTouchListener(dragListener(isIcon = false))
+        }
+        placeholder = TextView(context()).apply {
+            text = "AI 启动应用、点击、滑动、截图等操作会在这里显示\n镜像画面就绪后将实时显示虚拟屏内容"
+            setTextColor(Color.parseColor("#B3FFFFFF"))
+            textSize = 12f
+            gravity = Gravity.CENTER
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+        actionView = TextView(context()).apply {
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(dp(10), dp(8), dp(10), dp(2))
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP
+            )
+        }
+        screenContainer.addView(screenView)
+        screenContainer.addView(placeholder)
+        screenContainer.addView(actionView)
+
+        statusView = TextView(context()).apply {
+            setTextColor(Color.parseColor("#B3FFFFFF"))
+            textSize = 11f
+            maxLines = 2
+            setPadding(0, dp(8), 0, 0)
+        }
+        resizeHandle = TextView(context()).apply {
+            text = "⋮⋮ 拖动缩放"
+            setTextColor(Color.parseColor("#B3FFFFFF"))
+            textSize = 11f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(6), 0, 0)
+            setOnTouchListener(resizeListener())
+        }
+
+        root.addView(header)
+        root.addView(screenContainer)
+        root.addView(statusView)
+        root.addView(resizeHandle)
+        attachPanel(root)
+        root.setOnTouchListener(dragListener(isIcon = false))
+        return root
+    }
+
+    private fun buildIcon(): TextView = TextView(context()).apply {
+        text = "AI"
+        setTextColor(Color.WHITE)
+        textSize = 14f
+        setTypeface(typeface, android.graphics.Typeface.BOLD)
+        gravity = Gravity.CENTER
+        background = rounded(Color.parseColor("#FF2563EB"), 22f)
+        val size = dp(44)
+        layoutParams = LinearLayout.LayoutParams(size, size)
+        setOnTouchListener(dragListener(isIcon = true))
+        attachIcon(this)
+    }
+
+    private fun attachPanel(view: View) {
+        if (!panelAttached) {
+            windowManager.addView(view, params)
+            panelAttached = true
+        }
+    }
+
+    private fun attachIcon(view: View) {
+        if (!iconAttached) {
+            windowManager.addView(view, params)
+            iconAttached = true
+        }
+    }
+
+    private fun showPanel(settings: VirtualScreenSettings) {
+        params.width = if (fullscreen) WindowManager.LayoutParams.MATCH_PARENT else dp(settings.widthDp)
+        params.height = if (fullscreen) WindowManager.LayoutParams.MATCH_PARENT else dp(settings.heightDp)
+    }
+
+    private fun showIcon(settings: VirtualScreenSettings) {
+        params.width = dp(44)
+        params.height = dp(44)
+        if (edgeSide == EdgeSide.LEFT) params.x = dp(4) else params.x = screenWidth() - dp(48)
+        params.y = settings.overlayY
+    }
+
+    private fun dragListener(isIcon: Boolean): View.OnTouchListener = object : View.OnTouchListener {
+        private var startRawX = 0f
+        private var startRawY = 0f
+        private var startX = 0
+        private var startY = 0
+        private var dragging = false
+
+        override fun onTouch(v: View, event: MotionEvent): Boolean {
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    startRawX = event.rawX
+                    startRawY = event.rawY
+                    startX = params.x
+                    startY = params.y
+                    dragging = false
                 }
-                runCatching { windowManager.updateViewLayout(panel, params) }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - startRawX
+                    val dy = event.rawY - startRawY
+                    if (!dragging && hypot(dx, dy) > dp(6).toFloat()) dragging = true
+                    if (dragging) {
+                        params.x = (startX + dx.toInt()).coerceAtLeast(0)
+                        params.y = (startY + dy.toInt()).coerceAtLeast(0)
+                        edgeSide = if (params.x < screenWidth() / 2) EdgeSide.LEFT else EdgeSide.RIGHT
+                        controller.setPosition(params.x, params.y)
+                        if (panelAttached) windowManager.updateViewLayout(panel, params)
+                        if (iconAttached) windowManager.updateViewLayout(icon, params)
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!dragging && isIcon) {
+                        controller.showOverlay()
+                        return true
+                    }
+                    if (isIcon && (params.x < dp(24) || params.x > screenWidth() - dp(24))) {
+                        controller.setEdgeHidden(true)
+                    }
+                    return true
+                }
             }
+            return true
         }
-        return true
     }
 
-    private fun onResizeTouch(view: View, event: MotionEvent): Boolean {
-        val params = layoutParams ?: return false
-        when (event.action) {
-            MotionEvent.ACTION_DOWN -> {
-                resizing = true
-                resizeStartWidth = params.width
-                resizeStartHeight = params.height
-                resizeStartRawX = event.rawX
-                resizeStartRawY = event.rawY
+    private fun resizeListener(): View.OnTouchListener = object : View.OnTouchListener {
+        private var startX = 0f
+        private var startY = 0f
+        private var startWidth = 0
+        private var startHeight = 0
+
+        override fun onTouch(v: View, event: MotionEvent): Boolean {
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = event.rawX
+                    startY = event.rawY
+                    startWidth = controller.state.widthDp
+                    startHeight = controller.state.heightDp
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dxDp = (event.rawX - startX) / density()
+                    val dyDp = (event.rawY - startY) / density()
+                    val nextWidth = (startWidth + dxDp.toInt()).coerceIn(220, 520)
+                    val nextHeight = (startHeight + dyDp.toInt()).coerceIn(300, 900)
+                    controller.setSize(nextWidth, nextHeight)
+                }
             }
-            MotionEvent.ACTION_MOVE -> if (resizing) {
-                val widthDp = ((resizeStartWidth + (event.rawX - resizeStartRawX)) / density).roundToInt()
-                val heightDp = ((resizeStartHeight + (event.rawY - resizeStartRawY)) / density).roundToInt()
-                controller.setSize(widthDp, heightDp)
-                render(controller.state)
-            }
-            MotionEvent.ACTION_UP -> resizing = false
+            return true
         }
-        return true
     }
 
-    private fun dp(value: Int): Int = (value * density).roundToInt()
+    private fun smallButton(text: String, onClick: () -> Unit): TextView = TextView(context()).apply {
+        this.text = text
+        setTextColor(Color.WHITE)
+        textSize = 12f
+        background = rounded(Color.parseColor("#33FFFFFF"), 10f)
+        setPadding(dp(10), dp(6), dp(10), dp(6))
+        setOnClickListener { onClick() }
+    }
 
-    private fun rounded(color: Int, radius: Int): GradientDrawable = GradientDrawable().apply {
+    private fun context(): android.content.Context = controller.overlayContext()
+
+    private fun screenWidth(): Int = context().resources.displayMetrics.widthPixels
+
+    private fun density(): Float = context().resources.displayMetrics.density
+
+    private fun dp(value: Int): Int = (value * density()).toInt()
+
+    private fun dp(value: Float): Int = (value * density()).toInt()
+
+    private fun rounded(color: Int, radius: Float): GradientDrawable = GradientDrawable().apply {
         setColor(color)
-        cornerRadius = radius.toFloat()
+        cornerRadius = radius
     }
 
-    private companion object {
-        const val EDGE_LEFT = 0
-        const val EDGE_RIGHT = 1
-        const val EDGE_BAR_DP = 18
-        const val MINIMIZED_DP = 56
-        const val EDGE_SNAP_DP = 24
-    }
+    private enum class EdgeSide { LEFT, RIGHT }
 }

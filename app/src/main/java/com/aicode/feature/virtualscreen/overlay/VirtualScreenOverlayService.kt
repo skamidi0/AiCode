@@ -39,19 +39,24 @@ class VirtualScreenOverlayService : Service() {
         super.onCreate()
         createChannel()
         if (!startForegroundSafely()) return
-        window = VirtualScreenOverlayWindow(this, controller).also { window ->
-            window.attach(windowManager())
+        window = VirtualScreenOverlayWindow(controller).also { window ->
+            window.attach()
         }
         scope.launch {
             settingsRepository.settings.collectLatest { settings ->
                 window?.render(settings)
             }
         }
+        scope.launch {
+            controller.mirrorBitmap.collectLatest { bitmap ->
+                window?.renderMirror(bitmap)
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == VirtualScreenController.ACTION_STOP_SERVICE) {
-            window?.release()
+            window?.detach()
             stopSelf()
             return START_NOT_STICKY
         }
@@ -59,14 +64,14 @@ class VirtualScreenOverlayService : Service() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        window?.release()
+        window?.detach()
         stopSelf()
         super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
-    scope.cancel()
-        window?.release()
+        scope.cancel()
+        window?.detach()
         window = null
         super.onDestroy()
     }
@@ -111,9 +116,12 @@ class VirtualScreenOverlayService : Service() {
         manager.createNotificationChannel(channel)
     }
 
-    private companion object {
+    companion object {
         const val TAG = "VirtualScreenOverlayService"
         const val CHANNEL_ID = "virtual_screen_overlay"
         const val NOTIFICATION_ID = 43
+
+        fun newIntent(context: android.content.Context): Intent =
+            Intent(context, VirtualScreenOverlayService::class.java)
     }
 }
