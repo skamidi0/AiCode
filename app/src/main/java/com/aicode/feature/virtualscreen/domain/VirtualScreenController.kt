@@ -121,8 +121,9 @@ class VirtualScreenController @Inject constructor(
             mainHandler
         )
         virtualDisplay?.let { display ->
-            settingsRepository.update { it.copy(displayId = display.displayId) }
-            FileLogger.i(TAG, "virtual display created: ${display.displayId} ${width}x${height}")
+            val logicalDisplay = display.display
+            settingsRepository.update { it.copy(displayId = logicalDisplay.displayId) }
+            FileLogger.i(TAG, "virtual display created: ${logicalDisplay.displayId} ${width}x${height}")
         } ?: FileLogger.e(TAG, "virtual display creation returned null")
     }
 
