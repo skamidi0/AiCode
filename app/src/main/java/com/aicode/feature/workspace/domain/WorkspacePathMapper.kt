@@ -143,6 +143,8 @@ class WorkspacePathMapper @Inject constructor(
             p.startsWith("$wsRoot/") -> File(root, p.removePrefix("$wsRoot/"))
             p == AICODE_ROOT || p == "$AICODE_ROOT/" -> aicodeRoot()
             p.startsWith("$AICODE_ROOT/") -> File(aicodeRoot(), p.removePrefix("$AICODE_ROOT/"))
+            // proot 把宿主 /system 直接 bind 进容器；容器内看到的就是宿主 /system，不能落到 rootfs 副本。
+            p == "/system" || p.startsWith("/system/") -> File(p)
             else -> mountedHostFile(p)
                 ?: if (p.startsWith("/")) File(rootfsRoot(), p.removePrefix("/")) else File(root, p)
         }

@@ -100,6 +100,12 @@ class WorkspacePathMapperTest {
     }
 
     @Test
+    fun toHostFile_systemPassthrough_mapsHostSystem() {
+        // proot 把宿主 /system 直接 bind 进容器，容器内看到的就是宿主 /system。
+        assertEquals(File("/system/build.prop"), newMapper().toHostFile("/system/build.prop"))
+    }
+
+    @Test
     fun toHostFile_relativePath_hangsUnderWorkspaceRoot() {
         assertEquals(File(wsRoot, "src/Main.kt"), newMapper().toHostFile("src/Main.kt"))
     }

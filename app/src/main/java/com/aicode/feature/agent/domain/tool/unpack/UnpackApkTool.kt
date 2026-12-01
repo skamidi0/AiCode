@@ -8,6 +8,7 @@ import com.aicode.feature.agent.domain.tool.ToolParameter
 import com.aicode.feature.agent.domain.tool.ToolPermissionPolicy
 import com.aicode.feature.agent.domain.tool.ToolResult
 import com.aicode.feature.unpack.UnpackEngine
+import com.aicode.feature.workspace.domain.WorkspacePathMapper
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
@@ -25,7 +26,8 @@ import javax.inject.Inject
  * - auto：有 root 走 memory，没有走 static
  */
 class UnpackApkTool @Inject constructor(
-    @param:ApplicationContext private val context: Context
+    @param:ApplicationContext private val context: Context,
+    private val pathMapper: WorkspacePathMapper
 ) : AgentTool() {
 
     override val name = "UnpackApk"
@@ -96,13 +98,18 @@ class UnpackApkTool @Inject constructor(
             .ifBlank { "auto" }
 
         val apks: List<File> = when {
-            apkPath.isNotBlank() -> listOf(File(apkPath)).filter { it.exists() }
+            apkPath.isNotBlank() -> {
+                val mapped = runCatching { pathMapper.resolveFile(apkPath) }.getOrNull()
+                val file = mapped?.takeIf { it.exists() } ?: File(apkPath)
+                listOf(file).filter { it.exists() && it.canRead() }
+            }
             pkg.isNotBlank() -> UnpackEngine.acquireApks(context, pkg)
             else -> return ToolResult.Error("缺少参数：package 或 apkPath", code = "BAD_ARGS")
         }
         if (apks.isEmpty()) {
             return ToolResult.Error(
-                "取不到 APK：包不存在，或系统限制了读取他人 APK（可改用 mode=memory + package）",
+                "取不到 APK：路径不存在或不可读（宿主 /storage 目录在容器内不可见；请先把样本复制到工作区 ~/workspace），" +
+                    "或系统限制了读取他人 APK（可改用 mode=memory + package）",
                 code = "APK_NOT_FOUND"
             )
         }
