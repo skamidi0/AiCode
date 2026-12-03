@@ -101,15 +101,26 @@ class UnpackApkTool @Inject constructor(
             apkPath.isNotBlank() -> {
                 val mapped = runCatching { pathMapper.resolveFile(apkPath) }.getOrNull()
                 val file = mapped?.takeIf { it.exists() } ?: File(apkPath)
-                listOf(file).filter { it.exists() && it.canRead() }
+                if (!file.exists()) {
+                    return ToolResult.Error(
+                        "文件不存在：$apkPath（容器内看不到宿主 /storage 路径；请先把样本复制到工作区 ~/workspace）",
+                        code = "FILE_NOT_FOUND"
+                    )
+                }
+                if (!file.canRead()) {
+                    return ToolResult.Error(
+                        "文件不可读：$apkPath（宿主存储目录未授权给应用，或被 SELinux 限制；请先把样本复制到工作区）",
+                        code = "PERMISSION_DENIED"
+                    )
+                }
+                listOf(file)
             }
             pkg.isNotBlank() -> UnpackEngine.acquireApks(context, pkg)
             else -> return ToolResult.Error("缺少参数：package 或 apkPath", code = "BAD_ARGS")
         }
         if (apks.isEmpty()) {
             return ToolResult.Error(
-                "取不到 APK：路径不存在或不可读（宿主 /storage 目录在容器内不可见；请先把样本复制到工作区 ~/workspace），" +
-                    "或系统限制了读取他人 APK（可改用 mode=memory + package）",
+                "取不到 APK：包不存在，或系统限制了读取他人 APK（可改用 mode=memory + package）",
                 code = "APK_NOT_FOUND"
             )
         }
