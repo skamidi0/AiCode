@@ -8,28 +8,45 @@ data class DexClassField(
     val type: String
 )
 
+data class DexClassMethod(
+    val name: String,
+    val returnType: String,
+    val paramTypes: List<String>,
+    val native: Boolean
+)
+
 data class DexClassEntry(
     val className: String,
     val superclass: String?,
     val interfaces: List<String>,
-    val fields: List<DexClassField>
+    val fields: List<DexClassField>,
+    val methods: List<DexClassMethod>
+)
+
+data class KotlinNameMapping(
+    val obfuscatedClassName: String,
+    val recoveredClassName: String,
+    val likelyKind: String,
+    val source: String
 )
 
 data class DexClassModel(
     val entries: List<DexClassEntry>,
     val dexFileCount: Int,
-    val parseErrors: List<String>
+    val parseErrors: List<String>,
+    val nameMappings: List<KotlinNameMapping> = emptyList()
 )
 
 /**
- * 轻量 DEX 类模型：解析 superclass、接口列表和字段声明类型。
+ * 轻量 DEX 类模型：解析 superclass、接口列表、字段声明类型和方法原型。
  *
- * 这是静态 DEX 表模型，不运行目标进程；方法原型、注解与 Kotlin metadata 名称恢复属于后续范围。
+ * 这是静态 DEX 表模型，不运行目标进程；注解字节码、Kotlin metadata 编码值和真正原始符号名恢复不在首版承诺内。
  */
 object DexClassModelExtractor {
 
     private const val NO_INDEX = 0xffffffff.toInt()
     private const val MAX_ENTRIES = 300
+    private const val ACC_NATIVE = 0x00000100
 
     fun extract(apks: List<ResolvedApk>): DexClassModel {
         val entries = mutableListOf<DexClassEntry>()
@@ -55,7 +72,8 @@ object DexClassModelExtractor {
         return DexClassModel(
             entries = entries.take(MAX_ENTRIES),
             dexFileCount = dexCount,
-            parseErrors = errors.take(20)
+            parseErrors = errors.take(20),
+            nameMappings = entries.flatMap { buildMappings(it.className) }.take(120)
         )
     }
 
@@ -70,14 +88,20 @@ object DexClassModelExtractor {
                 stringIdsOff = u32(bytes, 56),
                 typeIdsSize = u32(bytes, 60),
                 typeIdsOff = u32(bytes, 64),
+                protoIdsSize = u32(bytes, 68),
+                protoIdsOff = u32(bytes, 72),
                 fieldIdsSize = u32(bytes, 76),
                 fieldIdsOff = u32(bytes, 80),
+                methodIdsSize = u32(bytes, 84),
+                methodIdsOff = u32(bytes, 88),
                 classDefsSize = u32(bytes, 92),
                 classDefsOff = u32(bytes, 96)
             )
             val strings = readStrings(bytes, header)
             val types = readTypes(bytes, header, strings)
             val fields = readFieldIds(bytes, header, types, strings)
+            val protos = readProtos(bytes, header, types)
+            val methods = readMethodIds(bytes, header, types, strings, protos)
             val entries = mutableListOf<DexClassEntry>()
 
             for (i in 0 until header.classDefsSize) {
@@ -91,11 +115,11 @@ object DexClassModelExtractor {
                 val className = types.getOrNull(classIdx) ?: continue
                 val superclass = types.takeIf { superIdx != NO_INDEX }?.getOrNull(superIdx)
                 val interfaces = readInterfaceTypes(bytes, interfacesOff, types)
-                val declaredFields = readClassDataFields(bytes, classDataOff, fields)
-                entries += DexClassEntry(className, superclass, interfaces, declaredFields)
+                val (declaredFields, declaredMethods) = readClassData(bytes, classDataOff, fields, methods)
+                entries += DexClassEntry(className, superclass, interfaces, declaredFields, declaredMethods)
             }
 
-            DexClassModel(entries, 1, emptyList())
+            DexClassModel(entries, 1, emptyList(), entries.flatMap { buildMappings(it.className) })
         }.getOrElse { DexClassModel(emptyList(), 1, listOf(it.message ?: it.javaClass.simpleName)) }
     }
 
@@ -104,13 +128,19 @@ object DexClassModelExtractor {
         val stringIdsOff: Int,
         val typeIdsSize: Int,
         val typeIdsOff: Int,
+        val protoIdsSize: Int,
+        val protoIdsOff: Int,
         val fieldIdsSize: Int,
         val fieldIdsOff: Int,
+        val methodIdsSize: Int,
+        val methodIdsOff: Int,
         val classDefsSize: Int,
         val classDefsOff: Int
     )
 
     private data class FieldId(val type: String, val name: String)
+    private data class ProtoId(val returnType: String, val paramTypes: List<String>)
+    private data class MethodId(val name: String, val proto: ProtoId)
 
     private fun readStrings(bytes: ByteArray, header: Header): List<String> {
         val out = ArrayList<String>(header.stringIdsSize)
@@ -148,6 +178,36 @@ object DexClassModelExtractor {
         return out
     }
 
+    private fun readProtos(bytes: ByteArray, header: Header, types: List<String>): List<ProtoId> {
+        val out = ArrayList<ProtoId>(header.protoIdsSize)
+        for (i in 0 until header.protoIdsSize) {
+            val off = header.protoIdsOff + i * 12
+            val returnTypeIdx = u32(bytes, off + 4)
+            val paramsOff = u32(bytes, off + 8)
+            val params = readParameterTypes(bytes, paramsOff, types)
+            out += ProtoId(types.getOrElse(returnTypeIdx) { "" }, params)
+        }
+        return out
+    }
+
+    private fun readMethodIds(
+        bytes: ByteArray,
+        header: Header,
+        types: List<String>,
+        strings: List<String>,
+        protos: List<ProtoId>
+    ): List<MethodId> {
+        val out = ArrayList<MethodId>(header.methodIdsSize)
+        for (i in 0 until header.methodIdsSize) {
+            val off = header.methodIdsOff + i * 8
+            val protoIdx = u16(bytes, off + 2)
+            val nameIdx = u16(bytes, off + 4)
+            val proto = protos.getOrElse(protoIdx) { ProtoId("", emptyList()) }
+            out += MethodId(strings.getOrElse(nameIdx) { "" }, proto)
+        }
+        return out
+    }
+
     private fun readInterfaceTypes(bytes: ByteArray, off: Int, types: List<String>): List<String> {
         if (off <= 0) return emptyList()
         val size = u32(bytes, off)
@@ -157,28 +217,78 @@ object DexClassModelExtractor {
         }
     }
 
-    private fun readClassDataFields(
+    private fun readParameterTypes(bytes: ByteArray, off: Int, types: List<String>): List<String> {
+        if (off <= 0) return emptyList()
+        val size = u32(bytes, off)
+        return (0 until size).mapNotNull { i ->
+            val idx = u32(bytes, off + 4 + i * 4)
+            types.getOrNull(idx)
+        }
+    }
+
+    private fun readClassData(
         bytes: ByteArray,
         off: Int,
-        fieldIds: List<FieldId>
-    ): List<DexClassField> {
-        if (off <= 0) return emptyList()
+        fieldIds: List<FieldId>,
+        methodIds: List<MethodId>
+    ): Pair<List<DexClassField>, List<DexClassMethod>> {
+        if (off <= 0) return emptyList<DexClassField>() to emptyList()
         var cursor = off
-        val staticCount = readUleb128(bytes, cursor); cursor = nextUlebOffset(bytes, cursor)
-        val instanceCount = readUleb128(bytes, cursor); cursor = nextUlebOffset(bytes, cursor)
+        val staticFields = readUleb128(bytes, cursor); cursor = nextUlebOffset(bytes, cursor)
+        val instanceFields = readUleb128(bytes, cursor); cursor = nextUlebOffset(bytes, cursor)
+        val directMethods = readUleb128(bytes, cursor); cursor = nextUlebOffset(bytes, cursor)
+        val virtualMethods = readUleb128(bytes, cursor); cursor = nextUlebOffset(bytes, cursor)
+
         var fieldIndex = 0
         val fields = mutableListOf<DexClassField>()
-
-        var remaining = staticCount + instanceCount
-        while (remaining > 0) {
-            remaining--
-            if (fields.size >= 40) break
+        repeat(staticFields + instanceFields) {
+            if (fields.size >= 40) return@repeat
             val idxDiff = readUleb128(bytes, cursor); cursor = nextUlebOffset(bytes, cursor)
-            readUleb128(bytes, cursor); cursor = nextUlebOffset(bytes, cursor) // access flags
+            readUleb128(bytes, cursor); cursor = nextUlebOffset(bytes, cursor)
             fieldIndex += idxDiff
             fieldIds.getOrNull(fieldIndex)?.let { fields += DexClassField(it.name, it.type) }
         }
-        return fields
+
+        var methodIndex = 0
+        val methods = mutableListOf<DexClassMethod>()
+        repeat(directMethods + virtualMethods) {
+            if (methods.size >= 40) return@repeat
+            val idxDiff = readUleb128(bytes, cursor); cursor = nextUlebOffset(bytes, cursor)
+            val access = readUleb128(bytes, cursor); cursor = nextUlebOffset(bytes, cursor)
+            methodIndex += idxDiff
+            methodIds.getOrNull(methodIndex)?.let { method ->
+                methods += DexClassMethod(
+                    name = method.name,
+                    returnType = method.proto.returnType,
+                    paramTypes = method.proto.paramTypes,
+                    native = access and ACC_NATIVE != 0
+                )
+            }
+        }
+        return fields to methods
+    }
+
+    fun mappingFor(className: String): KotlinNameMapping? = buildMappings(className).firstOrNull()
+
+    private fun buildMappings(className: String): List<KotlinNameMapping> {
+        val descriptor = className.removePrefix("L").removeSuffix(";")
+        val simpleName = descriptor.substringAfterLast('/').replace('$', '.')
+        val kind = when {
+            simpleName.endsWith("Repository") -> "Repository"
+            simpleName.endsWith("ViewModel") -> "ViewModel"
+            simpleName.endsWith("UseCase") -> "UseCase"
+            simpleName.endsWith("ServiceImpl") -> "Service"
+            simpleName.endsWith("Impl") -> "Impl"
+            else -> return emptyList()
+        }
+        return listOf(
+            KotlinNameMapping(
+                obfuscatedClassName = className,
+                recoveredClassName = simpleName,
+                likelyKind = kind,
+                source = "class-name-suffix-heuristic"
+            )
+        )
     }
 
     private fun u32(bytes: ByteArray, off: Int): Int {

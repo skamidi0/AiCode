@@ -1,7 +1,9 @@
 package com.aicode.feature.reverse
 
+import com.aicode.feature.reverse.analysis.DexClassMethod
 import com.aicode.feature.reverse.analysis.DexClassModelExtractor
 import com.aicode.feature.reverse.analysis.EndpointExtractor
+import com.aicode.feature.reverse.analysis.NetworkStackClueExtractor
 import com.aicode.feature.reverse.analysis.ReferenceExtractor
 import com.aicode.feature.reverse.analysis.RelationExtractor
 import com.aicode.feature.reverse.analysis.SecurityRules
@@ -170,5 +172,52 @@ class ReverseAnalysisRulesTest {
         assertTrue(empty.entries.isEmpty())
         assertTrue(garbage.entries.isEmpty())
         assertEquals(0, DexClassModelExtractor.extract(emptyList()).dexFileCount)
+    }
+
+    @Test
+    fun networkStackCluesAreStaticEvidenceOnly() {
+        val clues = NetworkStackClueExtractor.extract(
+            listOf("retrofit2/Retrofit", "okhttp3/Interceptor", "io/ktor/client/HttpClient")
+        )
+
+        assertTrue(clues.any { it.framework == "Retrofit" })
+        assertTrue(clues.any { it.framework == "OkHttp" })
+        assertTrue(clues.any { it.framework == "Ktor" })
+    }
+
+    @Test
+    fun kotlinNameMappingIsConservativeSuffixClue() {
+        val mapping = DexClassModelExtractor.mappingFor("Lcom/example/OrderRepository;")
+
+        requireNotNull(mapping)
+        assertEquals("Repository", mapping.likelyKind)
+        assertEquals("class-name-suffix-heuristic", mapping.source)
+    }
+
+    @Test
+    fun nativeMethodPrototypeMarksNativeFlag() {
+        val method = DexClassMethod("nativeCall", "I", listOf("Ljava/lang/String;"), native = true)
+
+        assertTrue(method.native)
+        assertEquals("I", method.returnType)
+    }
+
+    @Test
+    fun nativeLibFlagsMissingArm64Target() {
+        val root = File.createTempFile("native-fingerprint", "")
+        root.delete()
+        root.mkdirs()
+        val apk = File(root, "legacy.apk")
+        ZipOutputStream(FileOutputStream(apk)).use { zip ->
+            zip.putNextEntry(ZipEntry("lib/armeabi-v7a/liblegacy.so"))
+            zip.write(ByteArray(64))
+            zip.closeEntry()
+        }
+
+        val result = ApkFingerprint.analyze(listOf(ResolvedApk(apk, "single-apk", apk.name)))
+
+        assertEquals(1, result.nativeLibs.size)
+        assertTrue(result.nativeLibs.first().flags.contains("missing-arm64-abi"))
+        assertTrue(result.nativeLibs.first().flags.contains("legacy-32-bit-only"))
     }
 }

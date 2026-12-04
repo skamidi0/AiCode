@@ -11,6 +11,7 @@ import com.aicode.feature.reverse.ReverseToolsInstaller
 import com.aicode.feature.reverse.analysis.DexClassModelExtractor
 import com.aicode.feature.reverse.analysis.EndpointExtractor
 import com.aicode.feature.reverse.analysis.ReferenceExtractor
+import com.aicode.feature.reverse.analysis.NetworkStackClueExtractor
 import com.aicode.feature.reverse.analysis.RelationExtractor
 import com.aicode.feature.reverse.analysis.SecurityRules
 import com.aicode.feature.reverse.report.ReverseReportBuilder
@@ -85,6 +86,7 @@ class ReverseTriageTool @Inject constructor(
         val secrets = EndpointExtractor.extractSecrets(fingerprint.rawStrings)
         val references = ReferenceExtractor.extract(fingerprint.rawStrings)
         val relationGraph = RelationExtractor.extract(fingerprint.rawStrings)
+        val networkClues = NetworkStackClueExtractor.extract(fingerprint.rawStrings)
         val dexModel = if (runtimeSettings.current().dexModelEnabled) {
             DexClassModelExtractor.extract(archive)
         } else {
@@ -106,6 +108,8 @@ class ReverseTriageTool @Inject constructor(
             references = references,
             relations = relationGraph.edges,
             classModel = dexModel.entries,
+            nameMappings = dexModel.nameMappings,
+            networkClues = networkClues,
             risks = risks,
             notes = notes
         )
@@ -121,7 +125,10 @@ class ReverseTriageTool @Inject constructor(
             append("端点候选：").append(endpoints.size).append("；密钥候选：").append(secrets.size)
             append("；引用候选：").append(references.size)
             append("；关系边：").append(relationGraph.edges.size)
+            append("；网络栈线索：").append(networkClues.size)
             append("；DEX 类模型：").append(dexModel.entries.size)
+            append("；名称归类线索：").append(dexModel.nameMappings.size)
+            append("；Native 方法：").append(dexModel.entries.sumOf { entry -> entry.methods.count { it.native } })
             append("；风险规则：").append(risks.size).append('\n')
             append("报告：").append(paths.markdown.absolutePath).append('\n')
             append("JSON：").append(paths.json.absolutePath).append('\n')
@@ -142,7 +149,10 @@ class ReverseTriageTool @Inject constructor(
                     "secretCount" to JsonPrimitive(secrets.size),
                     "referenceCount" to JsonPrimitive(references.size),
                     "relationCount" to JsonPrimitive(relationGraph.edges.size),
+                    "networkClueCount" to JsonPrimitive(networkClues.size),
                     "classModelCount" to JsonPrimitive(dexModel.entries.size),
+                    "nameMappingCount" to JsonPrimitive(dexModel.nameMappings.size),
+                    "nativeMethodCount" to JsonPrimitive(dexModel.entries.sumOf { entry -> entry.methods.count { it.native } }),
                     "dexModelParseErrorCount" to JsonPrimitive(dexModel.parseErrors.size),
                     "riskCount" to JsonPrimitive(risks.size)
                 )

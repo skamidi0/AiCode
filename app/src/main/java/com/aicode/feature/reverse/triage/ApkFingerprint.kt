@@ -138,10 +138,15 @@ object ApkFingerprint {
             .eachCount()
             .filterValues { count -> count > 1 }
             .keys
+        val abis = nativeLibs.map { it.abi }.toSet()
+        val hasArm64 = abis.any { it == "arm64-v8a" }
         val enrichedNativeLibs = nativeLibs.map { lib ->
             val flags = mutableListOf<String>()
             if ((lib.name to lib.size) in duplicateKeys) flags += "duplicate"
             if (lib.size >= 10L * 1024 * 1024) flags += "large"
+            if (lib.abi == "arm64-v8a") flags += "arm64"
+            if (!hasArm64 && lib.abi != "arm64-v8a") flags += "missing-arm64-abi"
+            if (lib.abi == "armeabi-v7a" && !hasArm64) flags += "legacy-32-bit-only"
             lib.copy(flags = flags)
         }
 

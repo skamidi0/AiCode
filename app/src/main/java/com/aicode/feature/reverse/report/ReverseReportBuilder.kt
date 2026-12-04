@@ -1,6 +1,8 @@
 package com.aicode.feature.reverse.report
 
 import com.aicode.feature.reverse.analysis.DexClassEntry
+import com.aicode.feature.reverse.analysis.KotlinNameMapping
+import com.aicode.feature.reverse.analysis.NetworkStackClue
 import com.aicode.feature.reverse.analysis.EndpointCandidate
 import com.aicode.feature.reverse.analysis.ReferenceCandidate
 import com.aicode.feature.reverse.analysis.RelationEdge
@@ -39,6 +41,8 @@ object ReverseReportBuilder {
         references: List<ReferenceCandidate> = emptyList(),
         relations: List<RelationEdge> = emptyList(),
         classModel: List<DexClassEntry> = emptyList(),
+        nameMappings: List<KotlinNameMapping> = emptyList(),
+        networkClues: List<NetworkStackClue> = emptyList(),
         risks: List<RiskRule> = emptyList(),
         notes: List<String> = emptyList()
     ): ReportPaths {
@@ -50,8 +54,8 @@ object ReverseReportBuilder {
         val markdown = File(reportDir, "report.md")
         val json = File(reportDir, "report.json")
 
-        markdown.writeText(markdown(sampleName, archive, fingerprint, manifest, endpoints, secrets, references, relations, classModel, risks, notes), Charsets.UTF_8)
-        json.writeText(json(archive, fingerprint, manifest, endpoints, secrets, references, relations, classModel, risks, notes).toString(2), Charsets.UTF_8)
+        markdown.writeText(markdown(sampleName, archive, fingerprint, manifest, endpoints, secrets, references, relations, classModel, nameMappings, networkClues, risks, notes), Charsets.UTF_8)
+        json.writeText(json(archive, fingerprint, manifest, endpoints, secrets, references, relations, classModel, nameMappings, networkClues, risks, notes).toString(2), Charsets.UTF_8)
         return ReportPaths(markdown, json)
     }
 
@@ -65,6 +69,8 @@ object ReverseReportBuilder {
         references: List<ReferenceCandidate>,
         relations: List<RelationEdge>,
         classModel: List<DexClassEntry>,
+        nameMappings: List<KotlinNameMapping>,
+        networkClues: List<NetworkStackClue>,
         risks: List<RiskRule>,
         notes: List<String>
     ): String = buildString {
@@ -167,9 +173,16 @@ object ReverseReportBuilder {
                 append("（证据：").append(edge.evidence).append("）\n")
             }
         }
+        if (networkClues.isNotEmpty()) {
+            append("\n### 网络栈线索\n\n")
+            networkClues.take(20).forEach { clue ->
+                append("- [").append(clue.framework).append("] ").append(clue.token)
+                append("（证据：").append(clue.evidence).append("）\n")
+            }
+        }
         if (classModel.isNotEmpty()) {
-            append("\n### DEX 类继承/接口/字段类型模型\n\n")
-            append("静态解析 class_def、type_list 和 field_id；方法原型、注解与 Kotlin metadata 名称恢复未包含在首版。\n")
+            append("\n### DEX 类继承/接口/字段类型/方法原型模型\n\n")
+            append("静态解析 class_def、type_list、field_id、proto_id 和 method_id；注解编码值与真正原始符号名恢复不在首版承诺内。\n")
             classModel.take(30).forEach { entry ->
                 append("- ").append(entry.className)
                 entry.superclass?.let { append(" extends ").append(it) }
@@ -178,7 +191,23 @@ object ReverseReportBuilder {
                     append("\n  - 字段：")
                     append(entry.fields.joinToString(", ") { "${it.name}: ${it.type}" })
                 }
+                if (entry.methods.isNotEmpty()) {
+                    append("\n  - 方法：")
+                    append(entry.methods.joinToString(", ") { method ->
+                        val native = if (method.native) " native" else ""
+                        "${method.returnType} ${method.name}(${method.paramTypes.joinToString(", ")})$native"
+                    })
+                }
                 append('\n')
+            }
+        }
+        if (nameMappings.isNotEmpty()) {
+            append("\n### 保守名称归类线索\n\n")
+            append("基于类名后缀推断 Repository/ViewModel/UseCase/Impl 等角色；低置信度线索，不替代 mapping.txt 或真实 metadata 解析。\n")
+            nameMappings.take(30).forEach { mapping ->
+                append("- ").append(mapping.obfuscatedClassName)
+                append(" -> ").append(mapping.recoveredClassName)
+                append("（").append(mapping.likelyKind).append("，").append(mapping.source).append("）\n")
             }
         }
 
@@ -221,6 +250,8 @@ object ReverseReportBuilder {
         references: List<ReferenceCandidate>,
         relations: List<RelationEdge>,
         classModel: List<DexClassEntry>,
+        nameMappings: List<KotlinNameMapping>,
+        networkClues: List<NetworkStackClue>,
         risks: List<RiskRule>,
         notes: List<String>
     ): JSONObject {
@@ -289,6 +320,26 @@ object ReverseReportBuilder {
                 .put("fields", JSONArray(entry.fields.map { field ->
                     JSONObject().put("name", field.name).put("type", field.type)
                 }))
+                .put("methods", JSONArray(entry.methods.map { method ->
+                    JSONObject()
+                        .put("name", method.name)
+                        .put("returnType", method.returnType)
+                        .put("paramTypes", JSONArray(method.paramTypes))
+                        .put("native", method.native)
+                }))
+        }))
+        root.put("nameMappings", JSONArray(nameMappings.map { mapping ->
+            JSONObject()
+                .put("obfuscatedClassName", mapping.obfuscatedClassName)
+                .put("recoveredClassName", mapping.recoveredClassName)
+                .put("likelyKind", mapping.likelyKind)
+                .put("source", mapping.source)
+        }))
+        root.put("networkClues", JSONArray(networkClues.map { clue ->
+            JSONObject()
+                .put("framework", clue.framework)
+                .put("token", clue.token)
+                .put("evidence", clue.evidence)
         }))
         root.put("risks", JSONArray(risks.map { risk ->
             JSONObject().put("id", risk.id).put("severity", risk.severity).put("title", risk.title)
