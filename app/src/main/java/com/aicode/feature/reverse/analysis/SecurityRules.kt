@@ -1,7 +1,6 @@
 package com.aicode.feature.reverse.analysis
 
-import com.aicode.feature.reverse.triage.ApkManifestReader
-import com.aicode.feature.reverse.triage.ApkManifestReader.ManifestSummary
+import com.aicode.feature.reverse.triage.ManifestSummary
 
 data class RiskRule(
     val id: String,

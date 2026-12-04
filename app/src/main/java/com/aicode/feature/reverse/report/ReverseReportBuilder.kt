@@ -3,9 +3,8 @@ package com.aicode.feature.reverse.report
 import com.aicode.feature.reverse.analysis.EndpointCandidate
 import com.aicode.feature.reverse.analysis.RiskRule
 import com.aicode.feature.reverse.analysis.SecretCandidate
-import com.aicode.feature.reverse.triage.ApkManifestReader
-import com.aicode.feature.reverse.triage.ApkManifestReader.ComponentSummary
-import com.aicode.feature.reverse.triage.ApkManifestReader.ManifestSummary
+import com.aicode.feature.reverse.triage.ComponentSummary
+import com.aicode.feature.reverse.triage.ManifestSummary
 import com.aicode.feature.reverse.triage.FingerprintResult
 import com.aicode.feature.reverse.triage.ResolvedApk
 import org.json.JSONArray
@@ -31,7 +30,7 @@ object ReverseReportBuilder {
         sampleName: String,
         archive: List<ResolvedApk>,
         fingerprint: FingerprintResult,
-        manifest: ApkManifestReader.ManifestSummary,
+        manifest: ManifestSummary,
         endpoints: List<EndpointCandidate> = emptyList(),
         secrets: List<SecretCandidate> = emptyList(),
         risks: List<RiskRule> = emptyList(),
@@ -54,7 +53,7 @@ object ReverseReportBuilder {
         sampleName: String,
         archive: List<ResolvedApk>,
         fingerprint: FingerprintResult,
-        manifest: ApkManifestReader.ManifestSummary,
+        manifest: ManifestSummary,
         endpoints: List<EndpointCandidate>,
         secrets: List<SecretCandidate>,
         risks: List<RiskRule>,
@@ -150,7 +149,7 @@ object ReverseReportBuilder {
         }
     }
 
-    private fun StringBuilder.appendComponent(component: ApkManifestReader.ComponentSummary) {
+    private fun StringBuilder.appendComponent(component: ComponentSummary) {
         append("- ").append(component.name)
         component.permission?.takeIf { it.isNotBlank() }?.let { append("；permission=").append(it) }
         component.authority?.takeIf { it.isNotBlank() }?.let { append("；authority=").append(it) }
@@ -161,7 +160,7 @@ object ReverseReportBuilder {
     private fun json(
         archive: List<ResolvedApk>,
         fingerprint: FingerprintResult,
-        manifest: ApkManifestReader.ManifestSummary,
+        manifest: ManifestSummary,
         endpoints: List<EndpointCandidate>,
         secrets: List<SecretCandidate>,
         risks: List<RiskRule>,
@@ -220,7 +219,7 @@ object ReverseReportBuilder {
         return root
     }
 
-    private fun componentJson(component: ApkManifestReader.ComponentSummary) = JSONObject().apply {
+    private fun componentJson(component: ComponentSummary) = JSONObject().apply {
         put("name", component.name)
         put("exported", component.exported)
         put("permission", component.permission)
