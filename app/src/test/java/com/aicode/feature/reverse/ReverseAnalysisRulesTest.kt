@@ -1,5 +1,6 @@
 package com.aicode.feature.reverse
 
+import com.aicode.feature.reverse.analysis.DexClassModelExtractor
 import com.aicode.feature.reverse.analysis.EndpointExtractor
 import com.aicode.feature.reverse.analysis.ReferenceExtractor
 import com.aicode.feature.reverse.analysis.RelationExtractor
@@ -159,5 +160,15 @@ class ReverseAnalysisRulesTest {
 
         assertEquals(0, result.dexCount)
         assertEquals("Unknown", result.framework)
+    }
+
+    @Test
+    fun dexClassModelHandlesInvalidBytesWithoutCrash() {
+        val empty = DexClassModelExtractor.parse(ByteArray(0))
+        val garbage = DexClassModelExtractor.parse(ByteArray(112) { it.toByte() })
+
+        assertTrue(empty.entries.isEmpty())
+        assertTrue(garbage.entries.isEmpty())
+        assertEquals(0, DexClassModelExtractor.extract(emptyList()).dexFileCount)
     }
 }

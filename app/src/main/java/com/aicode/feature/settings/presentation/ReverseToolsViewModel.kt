@@ -14,6 +14,7 @@ import com.aicode.feature.reverse.ReverseReleaseChecker
 import com.aicode.feature.reverse.ReverseReleaseInfo
 import com.aicode.feature.reverse.ReverseToolsInstaller
 import com.aicode.feature.reverse.ReverseUpdateResult
+import com.aicode.feature.unpack.RuntimeTraceSettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -24,17 +25,28 @@ data class ReverseSettingsState(
     val updateErrors: List<String> = emptyList(),
     val checkingUpdates: Boolean = false,
     val testingMirrors: Boolean = false,
-    val lastCheckMs: Long = 0L
+    val lastCheckMs: Long = 0L,
+    val binderTraceEnabled: Boolean = false,
+    val networkRecorderEnabled: Boolean = false,
+    val dexModelEnabled: Boolean = true
 )
 
 @HiltViewModel
 class ReverseToolsViewModel @Inject constructor(
     val installer: ReverseToolsInstaller,
     private val downloadSettings: ReverseDownloadSettingsRepository,
-    private val releaseChecker: ReverseReleaseChecker
+    private val releaseChecker: ReverseReleaseChecker,
+    private val runtimeSettings: RuntimeTraceSettingsRepository
 ) : ViewModel() {
     var state by mutableStateOf(
-        ReverseSettingsState(config = downloadSettings.load())
+        runtimeSettings.current().let { current ->
+            ReverseSettingsState(
+                config = downloadSettings.load(),
+                binderTraceEnabled = current.binderTraceEnabled,
+                networkRecorderEnabled = current.networkRecorderEnabled,
+                dexModelEnabled = current.dexModelEnabled
+            )
+        }
     )
         private set
 
@@ -129,6 +141,21 @@ class ReverseToolsViewModel @Inject constructor(
             state = state.copy(config = updated, testingMirrors = false)
             tested.forEach { onLog("${it.name}：${it.speedLabel}") }
         }
+    }
+
+    fun setBinderTraceEnabled(enabled: Boolean) {
+        runtimeSettings.update { it.copy(binderTraceEnabled = enabled) }
+        state = state.copy(binderTraceEnabled = enabled)
+    }
+
+    fun setNetworkRecorderEnabled(enabled: Boolean) {
+        runtimeSettings.update { it.copy(networkRecorderEnabled = enabled) }
+        state = state.copy(networkRecorderEnabled = enabled)
+    }
+
+    fun setDexModelEnabled(enabled: Boolean) {
+        runtimeSettings.update { it.copy(dexModelEnabled = enabled) }
+        state = state.copy(dexModelEnabled = enabled)
     }
 
     fun checkUpdates(force: Boolean = true) {

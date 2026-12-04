@@ -65,17 +65,22 @@ object TraceCapabilityProbe {
                 id = "NETWORK_TRACE",
                 label = "网络请求观察",
                 available = false,
-                blocker = "未捆绑代理或抓包工具；运行时观察需要外部代理、Root 或 LSPosed 环境配合。",
-                evidence = "当前报告只提取静态 URL、Base URL、API 路径和认证线索。"
+                blocker = "本地 loopback 记录器只能保存代理连接元数据；全局应用流量拦截需要后续 VpnService，HTTPS 明文受 CA 信任和证书绑定限制。",
+                evidence = "当前报告同时提取静态 URL、Base URL、API 路径和认证线索。"
             )
         )
         channels.add(
             TraceChannel(
                 id = "BINDER_TRACE",
                 label = "Binder IPC 观察",
-                available = false,
-                blocker = "未集成 Binder trace；需要系统 tracing 能力或外部 Binder trace 工具。",
-                evidence = "现有静态链路不记录运行时 IPC 调用。"
+                available = rootReady && installed && processRunning,
+                blocker = when {
+                    !rootReady -> "Binder trace 需要 Root uid 0；当前 Root 未就绪。"
+                    !installed -> "目标应用未安装或 PackageManager 不可见。"
+                    !processRunning -> "目标进程未运行；启动目标进程后再采集。"
+                    else -> ""
+                },
+                evidence = "Root shell 调用 Android 自带 am trace-ipc；当前只保留时序文本，Parcel 参数未解码。"
             )
         )
         channels.add(

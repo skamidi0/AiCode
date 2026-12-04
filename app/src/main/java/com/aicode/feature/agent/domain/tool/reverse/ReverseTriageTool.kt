@@ -8,6 +8,7 @@ import com.aicode.feature.agent.domain.tool.ToolParameter
 import com.aicode.feature.agent.domain.tool.ToolPermissionPolicy
 import com.aicode.feature.agent.domain.tool.ToolResult
 import com.aicode.feature.reverse.ReverseToolsInstaller
+import com.aicode.feature.reverse.analysis.DexClassModelExtractor
 import com.aicode.feature.reverse.analysis.EndpointExtractor
 import com.aicode.feature.reverse.analysis.ReferenceExtractor
 import com.aicode.feature.reverse.analysis.RelationExtractor
@@ -17,6 +18,7 @@ import com.aicode.feature.reverse.triage.ApkArchiveResolver
 import com.aicode.feature.reverse.triage.ApkFingerprint
 import com.aicode.feature.reverse.triage.ApkManifestReader
 import com.aicode.feature.reverse.triage.ResolvedApk
+import com.aicode.feature.unpack.RuntimeTraceSettingsRepository
 import com.aicode.feature.unpack.UnpackEngine
 import com.aicode.feature.workspace.domain.WorkspacePathMapper
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -35,7 +37,8 @@ import javax.inject.Inject
 class ReverseTriageTool @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val installer: ReverseToolsInstaller,
-    private val pathMapper: WorkspacePathMapper
+    private val pathMapper: WorkspacePathMapper,
+    private val runtimeSettings: RuntimeTraceSettingsRepository
 ) : AgentTool() {
 
     override val name = "ReverseTriage"
@@ -82,8 +85,14 @@ class ReverseTriageTool @Inject constructor(
         val secrets = EndpointExtractor.extractSecrets(fingerprint.rawStrings)
         val references = ReferenceExtractor.extract(fingerprint.rawStrings)
         val relationGraph = RelationExtractor.extract(fingerprint.rawStrings)
+        val dexModel = if (runtimeSettings.current().dexModelEnabled) {
+            DexClassModelExtractor.extract(archive)
+        } else {
+            com.aicode.feature.reverse.analysis.DexClassModel(emptyList(), 0, emptyList())
+        }
         val risks = SecurityRules.scanManifest(manifest) + SecurityRules.scanStrings(fingerprint.rawStrings)
-        val notes = packers.map { "壳特征命中：${it.name}" } + fingerprint.recommendations
+        val notes = packers.map { "壳特征命中：${it.name}" } + fingerprint.recommendations +
+            dexModel.parseErrors.map { "DEX 类模型解析提示：$it" }
 
         val sampleName = packageName.ifBlank { archive.first().file.nameWithoutExtension }
         val paths = ReverseReportBuilder.build(
@@ -96,6 +105,7 @@ class ReverseTriageTool @Inject constructor(
             secrets = secrets,
             references = references,
             relations = relationGraph.edges,
+            classModel = dexModel.entries,
             risks = risks,
             notes = notes
         )
@@ -111,6 +121,7 @@ class ReverseTriageTool @Inject constructor(
             append("端点候选：").append(endpoints.size).append("；密钥候选：").append(secrets.size)
             append("；引用候选：").append(references.size)
             append("；关系边：").append(relationGraph.edges.size)
+            append("；DEX 类模型：").append(dexModel.entries.size)
             append("；风险规则：").append(risks.size).append('\n')
             append("报告：").append(paths.markdown.absolutePath).append('\n')
             append("JSON：").append(paths.json.absolutePath).append('\n')
@@ -131,6 +142,8 @@ class ReverseTriageTool @Inject constructor(
                     "secretCount" to JsonPrimitive(secrets.size),
                     "referenceCount" to JsonPrimitive(references.size),
                     "relationCount" to JsonPrimitive(relationGraph.edges.size),
+                    "classModelCount" to JsonPrimitive(dexModel.entries.size),
+                    "dexModelParseErrorCount" to JsonPrimitive(dexModel.parseErrors.size),
                     "riskCount" to JsonPrimitive(risks.size)
                 )
             )

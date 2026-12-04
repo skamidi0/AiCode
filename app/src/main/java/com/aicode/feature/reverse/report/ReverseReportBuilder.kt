@@ -1,5 +1,6 @@
 package com.aicode.feature.reverse.report
 
+import com.aicode.feature.reverse.analysis.DexClassEntry
 import com.aicode.feature.reverse.analysis.EndpointCandidate
 import com.aicode.feature.reverse.analysis.ReferenceCandidate
 import com.aicode.feature.reverse.analysis.RelationEdge
@@ -37,6 +38,7 @@ object ReverseReportBuilder {
         secrets: List<SecretCandidate> = emptyList(),
         references: List<ReferenceCandidate> = emptyList(),
         relations: List<RelationEdge> = emptyList(),
+        classModel: List<DexClassEntry> = emptyList(),
         risks: List<RiskRule> = emptyList(),
         notes: List<String> = emptyList()
     ): ReportPaths {
@@ -48,8 +50,8 @@ object ReverseReportBuilder {
         val markdown = File(reportDir, "report.md")
         val json = File(reportDir, "report.json")
 
-        markdown.writeText(markdown(sampleName, archive, fingerprint, manifest, endpoints, secrets, references, relations, risks, notes), Charsets.UTF_8)
-        json.writeText(json(archive, fingerprint, manifest, endpoints, secrets, references, relations, risks, notes).toString(2), Charsets.UTF_8)
+        markdown.writeText(markdown(sampleName, archive, fingerprint, manifest, endpoints, secrets, references, relations, classModel, risks, notes), Charsets.UTF_8)
+        json.writeText(json(archive, fingerprint, manifest, endpoints, secrets, references, relations, classModel, risks, notes).toString(2), Charsets.UTF_8)
         return ReportPaths(markdown, json)
     }
 
@@ -62,6 +64,7 @@ object ReverseReportBuilder {
         secrets: List<SecretCandidate>,
         references: List<ReferenceCandidate>,
         relations: List<RelationEdge>,
+        classModel: List<DexClassEntry>,
         risks: List<RiskRule>,
         notes: List<String>
     ): String = buildString {
@@ -156,12 +159,26 @@ object ReverseReportBuilder {
         }
         if (relations.isNotEmpty()) {
             append("\n### 结构化引用关系候选\n\n")
-            append("基于 DEX 字符串中的类描述符和成员线索；未解析字节码，`extends`/`implements` 关系需完整 DEX 类模型确认。\n")
+            append("基于 DEX 字符串中的类描述符和成员线索；完整继承/接口关系以下方 DEX 类模型为准。\n")
             relations.take(30).forEach { edge ->
                 append("- [").append(edge.kind).append("] ").append(edge.owner)
                 append(" -> ").append(edge.target)
                 if (edge.member.isNotBlank()) append("；member=").append(edge.member)
                 append("（证据：").append(edge.evidence).append("）\n")
+            }
+        }
+        if (classModel.isNotEmpty()) {
+            append("\n### DEX 类继承/接口/字段类型模型\n\n")
+            append("静态解析 class_def、type_list 和 field_id；方法原型、注解与 Kotlin metadata 名称恢复未包含在首版。\n")
+            classModel.take(30).forEach { entry ->
+                append("- ").append(entry.className)
+                entry.superclass?.let { append(" extends ").append(it) }
+                if (entry.interfaces.isNotEmpty()) append(" implements ").append(entry.interfaces.joinToString(", "))
+                if (entry.fields.isNotEmpty()) {
+                    append("\n  - 字段：")
+                    append(entry.fields.joinToString(", ") { "${it.name}: ${it.type}" })
+                }
+                append('\n')
             }
         }
 
@@ -203,6 +220,7 @@ object ReverseReportBuilder {
         secrets: List<SecretCandidate>,
         references: List<ReferenceCandidate>,
         relations: List<RelationEdge>,
+        classModel: List<DexClassEntry>,
         risks: List<RiskRule>,
         notes: List<String>
     ): JSONObject {
@@ -262,6 +280,15 @@ object ReverseReportBuilder {
         root.put("relations", JSONArray(relations.map { edge ->
             JSONObject().put("kind", edge.kind).put("owner", edge.owner)
                 .put("target", edge.target).put("member", edge.member).put("evidence", edge.evidence)
+        }))
+        root.put("classModel", JSONArray(classModel.map { entry ->
+            JSONObject()
+                .put("className", entry.className)
+                .put("superclass", entry.superclass)
+                .put("interfaces", JSONArray(entry.interfaces))
+                .put("fields", JSONArray(entry.fields.map { field ->
+                    JSONObject().put("name", field.name).put("type", field.type)
+                }))
         }))
         root.put("risks", JSONArray(risks.map { risk ->
             JSONObject().put("id", risk.id).put("severity", risk.severity).put("title", risk.title)
