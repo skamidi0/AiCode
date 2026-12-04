@@ -14,10 +14,10 @@ data class ReferenceCandidate(
 object ReferenceExtractor {
 
     private val methodRefRegex = Regex(
-        """L(?<owner>[A-Za-z0-9_$/]+);->(?<member>[A-Za-z0-9_$<>]+)\((?<args>[^)]*)\)(?<returnType>[A-Za-z0-9_$/;<>\[\]*)"""
+        """L(?<owner>[A-Za-z0-9_$/]+);->(?<member>[A-Za-z0-9_$<>]+)\((?<args>[^)]*)\)(?<returnType>[A-Za-z0-9_$/;<>\[\]]*)"""
     )
     private val fieldRefRegex = Regex(
-        """L(?<owner>[A-Za-z0-9_$/]+);->(?<member>[A-Za-z0-9_$<>]+):(?<type>[A-Za-z0-9_$/;<>\[\]*)"""
+        """L(?<owner>[A-Za-z0-9_$/]+);->(?<member>[A-Za-z0-9_$<>]+):(?<type>[A-Za-z0-9_$/;<>\[\]]*)"""
     )
     private val classDescriptorRegex = Regex("""L[A-Za-z0-9_$/]+;""")
 
