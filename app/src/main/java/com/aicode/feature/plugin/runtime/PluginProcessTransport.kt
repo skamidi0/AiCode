@@ -79,7 +79,7 @@ class PluginProcessTransport(
     @Volatile private var closed = false
     @Volatile private var exited = false
     @Volatile private var exitCode: Int? = null
-    @Volatile private var lastStderrLine: String? = null
+    private val stderrLines = ArrayDeque<String>()
 
     val isBinaryConnected: Boolean
         get() = binaryChannel?.isConnected == true
@@ -425,6 +425,10 @@ class PluginProcessTransport(
                 }
                 val line = (read as BoundedLineReader.Line.Text).text
                 if (line.isBlank()) continue
+                synchronized(stderrLines) {
+                    stderrLines.addLast(line.take(LOG_PREVIEW_CHARS))
+                    while (stderrLines.size > STDERR_RETAINED_LINES) stderrLines.removeFirst()
+                }
                 val now = System.nanoTime() / 1_000_000
                 if (lastLogMs != Long.MIN_VALUE && now - lastLogMs < STDERR_LOG_INTERVAL_MS) {
                     suppressed++
@@ -432,7 +436,6 @@ class PluginProcessTransport(
                 }
                 lastLogMs = now
                 val omitted = if (suppressed > 0) "（省略 $suppressed 行）" else ""
-                lastStderrLine = line.take(LOG_PREVIEW_CHARS)
                 FileLogger.i(TAG, "[$pluginId] stderr: ${line.take(LOG_PREVIEW_CHARS)}$omitted")
                 suppressed = 0
             }
@@ -455,7 +458,8 @@ class PluginProcessTransport(
     private fun buildExitReason(base: String): String {
         val parts = mutableListOf(base)
         exitCode?.let { parts.add("exitCode=$it") }
-        lastStderrLine?.takeIf { it.isNotBlank() }?.let { parts.add("stderr=$it") }
+        val stderr = synchronized(stderrLines) { stderrLines.toList().joinToString(" | ") }
+        if (stderr.isNotBlank()) parts.add("stderr=$stderr")
         return parts.joinToString("；")
     }
 
@@ -572,6 +576,9 @@ class PluginProcessTransport(
 
         /** stderr 日志最短间隔：插件密集输出时最多每 200ms 记一条。 */
         const val STDERR_LOG_INTERVAL_MS = 200L
+
+        /** 退出诊断保留的最近 stderr 行数，覆盖 Node 异常的错误行与调用栈。 */
+        const val STDERR_RETAINED_LINES = 12
 
         /** 单条输出日志保留的字符数，避免非 JSON 行与 stderr 刷屏。 */
         const val LOG_PREVIEW_CHARS = 300
