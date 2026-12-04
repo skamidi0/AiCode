@@ -116,6 +116,17 @@ object SecurityRules {
                 )
             )
         }
+        manifest.allowBackup?.let { backup ->
+            if (backup) rules.add(
+                RiskRule(
+                    id = "ALLOW_BACKUP",
+                    severity = "Info",
+                    title = "允许应用数据备份",
+                    evidence = "allowBackup=true",
+                    advice = "确认备份能力是否必要；敏感数据应限制备份、加密或关闭允许备份。"
+                )
+            )
+        }
         return rules
     }
 

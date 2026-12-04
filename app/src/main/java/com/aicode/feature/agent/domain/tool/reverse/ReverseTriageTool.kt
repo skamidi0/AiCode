@@ -76,7 +76,8 @@ class ReverseTriageTool @Inject constructor(
         val localApk = archive.firstOrNull { it.source == "single-apk" || it.source == "nested-apk" }?.file
         val manifest = ApkManifestReader.read(context, localApk, packageName.ifBlank { null })
         val packers = UnpackEngine.detectPackers(archive.map { it.file })
-        val endpoints = EndpointExtractor.extractUrls(fingerprint.rawStrings)
+        val endpoints = EndpointExtractor.extractBaseUrls(fingerprint.rawStrings) +
+            EndpointExtractor.extractUrls(fingerprint.rawStrings)
         val secrets = EndpointExtractor.extractSecrets(fingerprint.rawStrings)
         val references = ReferenceExtractor.extract(fingerprint.rawStrings)
         val risks = SecurityRules.scanManifest(manifest) + SecurityRules.scanStrings(fingerprint.rawStrings)

@@ -1,5 +1,7 @@
 package com.aicode.feature.reverse.analysis
 
+import java.net.URI
+
 data class EndpointCandidate(
     val kind: String,
     val value: String,
@@ -37,6 +39,20 @@ object EndpointExtractor {
             }
         }
         return out.take(60).toList()
+    }
+
+    fun extractBaseUrls(strings: List<String>): List<EndpointCandidate> {
+        val out = LinkedHashSet<EndpointCandidate>()
+        strings.forEach { token ->
+            urlRegex.findAll(token).forEach { match ->
+                val value = match.value.trimEnd('\\', '"', '\'')
+                val uri = runCatching { URI.create(value) }.getOrNull() ?: return@forEach
+                val host = uri.host ?: return@forEach
+                val portSuffix = if (uri.port >= 0) ":${uri.port}" else ""
+                out.add(EndpointCandidate("BASE_URL", "${uri.scheme}://$host$portSuffix", token.take(160)))
+            }
+        }
+        return out.take(20).toList()
     }
 
     fun extractSecrets(strings: List<String>): List<SecretCandidate> {

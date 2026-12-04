@@ -50,6 +50,16 @@ class ReverseAnalysisRulesTest {
         val rules = SecurityRules.scanManifest(manifest)
 
         assertEquals("EXPORTED_ACTIVITY", rules.first().id)
+        assertTrue(rules.any { it.id == "ALLOW_BACKUP" })
+    }
+
+    @Test
+    fun extractsRootBaseUrlFromEndpointUrl() {
+        val strings = listOf("https://api.example.com:8443/v1/users")
+
+        val bases = EndpointExtractor.extractBaseUrls(strings)
+
+        assertTrue(bases.any { it.kind == "BASE_URL" && it.value == "https://api.example.com:8443" })
     }
 
     @Test
