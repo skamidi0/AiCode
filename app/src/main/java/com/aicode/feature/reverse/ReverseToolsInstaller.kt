@@ -39,9 +39,11 @@ class ReverseToolsInstaller @Inject constructor(
         const val DEXSQL_VERSION = ReverseToolCatalog.DEXSQL_VERSION
         const val DAE_VERSION = ReverseToolCatalog.DAE_VERSION
         const val DDC_VERSION = ReverseToolCatalog.DDC_VERSION
+        const val DEXFINDER_VERSION = ReverseToolCatalog.DEXFINDER_VERSION
 
         private const val CONTAINER_HOME = "/root/.aicode/reverse"
         private const val VERSION_PREFS = "reverse_installed_versions"
+        private const val DEXFINDER_BINARY_NAME = "dexfinder-linux-arm64"
     }
 
     val rootDir: File get() = File(containerInstaller.aicodeDir, "reverse")
@@ -50,6 +52,7 @@ class ReverseToolsInstaller @Inject constructor(
     val dexsqlBin: File get() = File(rootDir, "bin/dexsql")
     val daeBin: File get() = File(rootDir, "bin/dae")
     val ddcBin: File get() = File(rootDir, "bin/ddc")
+    val dexfinderBin: File get() = File(rootDir, "bin/dexfinder")
     val workDir: File get() = File(rootDir, "work")
 
     fun isContainerReady(): Boolean = containerEngine.isContainerInstalled()
@@ -57,12 +60,14 @@ class ReverseToolsInstaller @Inject constructor(
     fun isDexSqlReady(): Boolean = dexsqlBin.exists()
     fun isDaeReady(): Boolean = daeBin.exists()
     fun isDdcReady(): Boolean = ddcBin.exists()
+    fun isDexFinderReady(): Boolean = dexfinderBin.exists()
 
     fun isReady(toolId: String): Boolean = when (toolId) {
         ReverseToolCatalog.R2 -> isR2Ready()
         ReverseToolCatalog.DEXSQL -> isDexSqlReady()
         ReverseToolCatalog.DAE -> isDaeReady()
         ReverseToolCatalog.DDC -> isDdcReady()
+        ReverseToolCatalog.DEXFINDER -> isDexFinderReady()
         else -> false
     }
 
@@ -202,6 +207,58 @@ class ReverseToolsInstaller @Inject constructor(
         runtimeCheck = { path -> "chmod 755 '$path' && '$path' --version" },
         onLog = onLog
     )
+
+    suspend fun installDexFinder(
+        release: ReverseReleaseInfo? = null,
+        force: Boolean = false,
+        onLog: (String) -> Unit
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (dexfinderBin.exists() && !force) {
+            onLog("dexfinder 已安装：${dexfinderBin.absolutePath}")
+            return@withContext true
+        }
+        val info = release ?: ReverseToolCatalog.defaultRelease(ReverseToolCatalog.DEXFINDER)!!
+        val archive = File(dexfinderBin.parentFile, "dexfinder.tar.new")
+        val stagingDir = File(dexfinderBin.parentFile, "dexfinder_staging")
+        val stagedBin = File(stagingDir, DEXFINDER_BINARY_NAME)
+        runCatching {
+            File(rootDir, "bin").mkdirs()
+            archive.delete()
+            stagingDir.deleteRecursively()
+            stagingDir.mkdirs()
+            onLog("下载 dexfinder ${info.version}（约 1MB）…")
+            download(info.downloadUrl, archive, "dexfinder ${info.version}", info.sha256, onLog)
+
+            val archiveContainer = "$CONTAINER_HOME/" + archive.relativeTo(rootDir).invariantSeparatorsPath
+            val stagingContainer = "$CONTAINER_HOME/" + stagingDir.relativeTo(rootDir).invariantSeparatorsPath
+            val check = sh(
+                "mkdir -p '$stagingContainer' && tar -xzf '$archiveContainer' -C '$stagingContainer' && " +
+                    "chmod 755 '$stagingContainer/$DEXFINDER_BINARY_NAME' && " +
+                    "'$stagingContainer/$DEXFINDER_BINARY_NAME' --version; echo __AICODE_EXIT__:\$?"
+            )
+            onLog(check.take(300))
+            if (!check.contains("__AICODE_EXIT__:0") || !stagedBin.exists()) {
+                error("dexfinder 运行自检失败，已保留旧版本")
+            }
+
+            val backup = File(dexfinderBin.parentFile, "${dexfinderBin.name}.old").apply { delete() }
+            if (dexfinderBin.exists() && !dexfinderBin.renameTo(backup)) error("无法备份旧版本 dexfinder")
+            if (!stagedBin.renameTo(dexfinderBin)) {
+                backup.renameTo(dexfinderBin)
+                error("替换 dexfinder 失败，已恢复旧版本")
+            }
+            backup.delete()
+            stagingDir.deleteRecursively()
+            archive.delete()
+            markInstalled(ReverseToolCatalog.DEXFINDER, info.version)
+            dexfinderBin.exists()
+        }.getOrElse {
+            archive.delete()
+            stagingDir.deleteRecursively()
+            onLog("dexfinder 安装失败：${it.message}")
+            false
+        }
+    }
 
     private suspend fun installBinary(
         toolId: String,
@@ -371,6 +428,34 @@ class ReverseToolsInstaller @Inject constructor(
     suspend fun runDdc(target: File, template: String, timeoutMs: Long = 180_000L): String {
         if (!isDdcReady()) return "ddc 未安装：先去「逆向分析」安装"
         return runStaged(ddcBin, target, template, timeoutMs)
+    }
+
+    suspend fun runDexFinder(
+        target: File,
+        query: String,
+        extraArgs: String,
+        mapping: File?,
+        timeoutMs: Long = 180_000L
+    ): String {
+        if (!isDexFinderReady()) return "dexfinder 未安装：先去「逆向分析」安装"
+        workDir.mkdirs()
+        val stagedTarget = File(workDir, target.name)
+        if (target.absolutePath != stagedTarget.absolutePath) target.copyTo(stagedTarget, overwrite = true)
+        val stagedMapping = mapping?.let { source ->
+            val staged = File(workDir, "mapping-${System.currentTimeMillis()}.txt")
+            source.copyTo(staged, overwrite = true)
+            staged
+        }
+        val cmd = buildString {
+            append("'$CONTAINER_HOME/bin/dexfinder' --color never")
+            append(" --dex-file '$CONTAINER_HOME/work/${stagedTarget.name.replace("'", "")}'")
+            append(" --query '${query.replace("'", "'\\''")}'")
+            if (stagedMapping != null) {
+                append(" --mapping '$CONTAINER_HOME/work/${stagedMapping.name.replace("'", "")}'")
+            }
+            if (extraArgs.isNotBlank()) append(" $extraArgs")
+        }
+        return sh(cmd, timeoutMs)
     }
 
     private suspend fun runStaged(bin: File, target: File, template: String, timeoutMs: Long): String {

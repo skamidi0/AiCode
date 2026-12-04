@@ -201,3 +201,62 @@ class DaeTool @Inject constructor(
         return ToolResult.Success(JsonPrimitive(out.ifBlank { "(无输出)" }))
     }
 }
+
+/** dexfinder：方法/字段/字符串检索、调用链追踪、ProGuard/R8 mapping 反混淆。 */
+class DexFinderTool @Inject constructor(
+    private val installer: ReverseToolsInstaller,
+    private val pathMapper: WorkspacePathMapper
+) : AgentTool() {
+    override val name = "DexFinder"
+    override val description =
+        "用 dexfinder 检索 APK/DEX 中的方法、字段和字符串，追踪调用链；传入 ProGuard/R8 mapping.txt 后可反混淆名称。" +
+            "常用 extraArgs：'--trace --depth 8 --format json --show-obf'。需先在「设置 → 逆向分析」安装 dexfinder。"
+    override val capabilities = setOf(ToolCapability.EXECUTE_COMMANDS)
+    override val permissionPolicy = ToolPermissionPolicy.ASK
+    override val parameters: Map<String, ToolParameter> = mapOf(
+        "filePath" to ToolParameter("filePath", ParameterType.STRING, "APK 或 DEX 绝对路径"),
+        "query" to ToolParameter("query", ParameterType.STRING, "类名、方法名、字段名、签名或字符串关键字"),
+        "mappingPath" to ToolParameter(
+            "mappingPath", ParameterType.STRING, "ProGuard/R8 mapping.txt 路径，可选", required = false
+        ),
+        "extraArgs" to ToolParameter(
+            "extraArgs", ParameterType.STRING, "附加 CLI 参数，如 --trace --depth 8 --show-obf", required = false
+        ),
+        "timeoutSeconds" to ToolParameter(
+            "timeoutSeconds", ParameterType.INTEGER, "超时秒数，默认 180", required = false
+        )
+    )
+
+    override suspend fun execute(args: Map<String, JsonElement>): ToolResult {
+        val path = args["filePath"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val query = args["query"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        if (path.isBlank() || query.isBlank()) return ToolResult.Error("缺少参数：filePath / query", code = "BAD_ARGS")
+        val file = resolveReverseTarget(pathMapper, path)
+        if (!file.exists()) return ToolResult.Error("文件不存在：$path（容器内看不到宿主 /storage 路径；请先把样本复制到工作区 ~/workspace）", code = "FILE_NOT_FOUND")
+        if (!file.canRead()) return ToolResult.Error("文件不可读：$path（宿主存储目录未授权给应用，或被 SELinux 限制；请先把样本复制到工作区）", code = "PERMISSION_DENIED")
+
+        val mappingPath = args["mappingPath"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val mappingFile = mappingPath.takeIf { it.isNotBlank() }?.let { mapping ->
+            val mapped = resolveReverseTarget(pathMapper, mapping)
+            if (!mapped.exists()) return ToolResult.Error("mapping 文件不存在：$mapping", code = "FILE_NOT_FOUND")
+            if (!mapped.canRead()) return ToolResult.Error("mapping 文件不可读：$mapping", code = "PERMISSION_DENIED")
+            mapped
+        }
+
+        if (!installer.isDexFinderReady()) return ToolResult.Error(
+            "dexfinder 未安装：先到「设置 → 逆向分析」点安装", code = "TOOL_NOT_INSTALLED"
+        )
+        if (!installer.isContainerReady()) return ToolResult.Error(
+            "容器未就绪：先在终端完成容器初始化", code = "CONTAINER_NOT_READY"
+        )
+        val extraArgs = args["extraArgs"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val timeout = (args["timeoutSeconds"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 180L)
+            .coerceIn(10L, 900L) * 1000L
+        val out = try {
+            installer.runDexFinder(file, query, extraArgs, mappingFile, timeout)
+        } catch (e: Exception) {
+            return ToolResult.Error("读取目标文件失败：${e.message ?: e.javaClass.simpleName}", code = "TARGET_READ_FAILED")
+        }
+        return ToolResult.Success(JsonPrimitive(out.ifBlank { "(无输出)" }))
+    }
+}

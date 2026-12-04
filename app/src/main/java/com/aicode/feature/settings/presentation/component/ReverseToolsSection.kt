@@ -68,17 +68,20 @@ fun ReverseToolsSection() {
     val dexsqlReady = remember(busyTool, detectTick) { installer.isDexSqlReady() }
     val daeReady = remember(busyTool, detectTick) { installer.isDaeReady() }
     val ddcReady = remember(busyTool, detectTick) { installer.isDdcReady() }
+    val dexfinderReady = remember(busyTool, detectTick) { installer.isDexFinderReady() }
     val installedVersions = mapOf(
         ReverseToolCatalog.R2 to installer.installedVersion(ReverseToolCatalog.R2),
         ReverseToolCatalog.DEXSQL to installer.installedVersion(ReverseToolCatalog.DEXSQL),
         ReverseToolCatalog.DAE to installer.installedVersion(ReverseToolCatalog.DAE),
-        ReverseToolCatalog.DDC to installer.installedVersion(ReverseToolCatalog.DDC)
+        ReverseToolCatalog.DDC to installer.installedVersion(ReverseToolCatalog.DDC),
+        ReverseToolCatalog.DEXFINDER to installer.installedVersion(ReverseToolCatalog.DEXFINDER)
     )
     val readyMap = mapOf(
         ReverseToolCatalog.R2 to r2Ready,
         ReverseToolCatalog.DEXSQL to dexsqlReady,
         ReverseToolCatalog.DAE to daeReady,
-        ReverseToolCatalog.DDC to ddcReady
+        ReverseToolCatalog.DDC to ddcReady,
+        ReverseToolCatalog.DEXFINDER to dexfinderReady
     )
     val updateCount = ReverseToolCatalog.SPECS.count { spec ->
         val installed = installedVersions[spec.id]
@@ -96,7 +99,7 @@ fun ReverseToolsSection() {
         Text("逆向分析", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
         Text(
             "radare2：反汇编 / 函数分析；DexSQL：用 SQL 查类、方法、字符串与调用关系；" +
-                "ddc 反编译 DEX；dae 分析 Flutter libapp.so。装进容器后 AI 可直接调用。",
+                "ddc 反编译 DEX；dae 分析 Flutter libapp.so；dexfinder 检索方法/字段/字符串、追踪调用链并按 mapping 反混淆。装进容器后 AI 可直接调用。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -211,6 +214,27 @@ fun ReverseToolsSection() {
                 scope.launch {
                     busyTool = ReverseToolCatalog.DDC
                     installer.installDdc(release, force) { log = it }
+                    busyTool = null
+                    detectTick++
+                }
+            }
+        )
+
+        HorizontalDivider()
+
+        ToolCard(
+            spec = ReverseToolCatalog.spec(ReverseToolCatalog.DEXFINDER)!!,
+            description = "方法、字段和字符串检索，调用链追踪；加载 ProGuard/R8 mapping.txt 后反混淆类名与方法名。静态 Linux arm64 Go 二进制。",
+            installed = dexfinderReady,
+            installedVersion = installedVersions[ReverseToolCatalog.DEXFINDER],
+            latest = state.updates[ReverseToolCatalog.DEXFINDER],
+            containerReady = containerReady,
+            busy = busyTool != null,
+            sizeText = "约 1MB 压缩包",
+            onInstall = { release, force ->
+                scope.launch {
+                    busyTool = ReverseToolCatalog.DEXFINDER
+                    installer.installDexFinder(release, force) { log = it }
                     busyTool = null
                     detectTick++
                 }

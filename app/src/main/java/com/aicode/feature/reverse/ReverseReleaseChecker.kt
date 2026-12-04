@@ -20,11 +20,13 @@ object ReverseToolCatalog {
     const val DEXSQL = "dexsql"
     const val DAE = "dae"
     const val DDC = "ddc"
+    const val DEXFINDER = "dexfinder"
 
     const val R2_VERSION = "6.2.6"
     const val DEXSQL_VERSION = "0.1.1"
     const val DAE_VERSION = "0.1.17"
     const val DDC_VERSION = "0.1.35"
+    const val DEXFINDER_VERSION = "0.4.0"
 
     data class ToolSpec(
         val id: String,
@@ -90,6 +92,16 @@ object ReverseToolCatalog {
             currentAssetName = "ddc-v$DDC_VERSION-aarch64-unknown-linux-musl",
             currentSha256 = "15cea25b77b4aba1ed128db41892e52de4cc7bea310216b6460c77f0aab32904",
             assetMatcher = { it.contains("aarch64-unknown-linux-musl") }
+        ),
+        ToolSpec(
+            id = DEXFINDER,
+            label = "dexfinder",
+            repo = "JuneLeGency/dexfinder",
+            currentVersion = DEXFINDER_VERSION,
+            currentTag = "v$DEXFINDER_VERSION",
+            currentAssetName = "dexfinder-linux-arm64.tar.gz",
+            currentSha256 = "a94eff0772aa00159106a8bf6e2476929bd408afde8dfb5881642bc7d34fe877",
+            assetMatcher = { it.contains("linux-arm64.tar.gz") }
         )
     )
 
