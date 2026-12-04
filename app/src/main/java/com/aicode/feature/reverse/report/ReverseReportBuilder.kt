@@ -81,7 +81,11 @@ object ReverseReportBuilder {
             append("\n### 原生库\n\n")
             fingerprint.nativeLibs.take(40).forEach { lib ->
                 append("- ").append(lib.abi).append(" / ").append(lib.name)
-                append("（").append(lib.size / 1024).append(" KB）\n")
+                append("（").append(lib.size / 1024).append(" KB）")
+                if (lib.jniSymbols.isNotEmpty()) {
+                    append("；JNI：").append(lib.jniSymbols.joinToString(", "))
+                }
+                append('\n')
             }
         }
 
@@ -181,7 +185,8 @@ object ReverseReportBuilder {
             put("recommendations", JSONArray(fingerprint.recommendations))
             put("nativeLibs", JSONArray().apply {
                 fingerprint.nativeLibs.forEach {
-                    put(JSONObject().put("abi", it.abi).put("name", it.name).put("size", it.size))
+                    put(JSONObject().put("abi", it.abi).put("name", it.name).put("size", it.size)
+                        .put("jniSymbols", JSONArray(it.jniSymbols)))
                 }
             })
         })

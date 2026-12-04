@@ -6,7 +6,8 @@ import java.util.zip.ZipFile
 data class NativeLib(
     val abi: String,
     val name: String,
-    val size: Long
+    val size: Long,
+    val jniSymbols: List<String> = emptyList()
 )
 
 data class FingerprintResult(
@@ -100,7 +101,15 @@ object ApkFingerprint {
                         }
                         if (entry.name.startsWith("lib/") && entry.name.endsWith(".so")) {
                             val parts = entry.name.split('/')
-                            if (parts.size >= 3) nativeLibs.add(NativeLib(parts[1], parts.last(), entry.size))
+                            if (parts.size >= 3) {
+                                var jniSymbols = emptyList<String>()
+                                if (entry.size in 0L..32L * 1024 * 1024) {
+                                    zip.getInputStream(entry).use { input ->
+                                        jniSymbols = jniSymbols(input.readBytes())
+                                    }
+                                }
+                                nativeLibs.add(NativeLib(parts[1], parts.last(), entry.size, jniSymbols))
+                            }
                         }
                     }
                 }
@@ -183,6 +192,13 @@ object ApkFingerprint {
         }
         if (current.length >= 4) out.add(current.toString())
         return out.take(20_000).toSet()
+    }
+
+    private fun jniSymbols(bytes: ByteArray): List<String> {
+        return printableTokens(bytes)
+            .filter { it.startsWith("Java_") }
+            .sorted()
+            .take(20)
     }
 
     private fun recommend(framework: String, sdks: List<String>, obfuscation: String): List<String> {

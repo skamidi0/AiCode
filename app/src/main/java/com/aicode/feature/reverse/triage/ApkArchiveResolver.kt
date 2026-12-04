@@ -26,17 +26,20 @@ object ApkArchiveResolver {
         if (ext in bundleExtensions && input.exists()) {
             val staging = File(workDir, "archive-$stamp")
             staging.mkdirs()
-            ZipFile(input).use { zip ->
-                zip.entries().asSequence().forEach { entry ->
-                    if (entry.isDirectory) return@forEach
-                    if (!entry.name.lowercase().endsWith(".apk")) return@forEach
-                    val target = File(staging, entry.name.substringAfterLast('/'))
-                    target.parentFile?.mkdirs()
-                    zip.getInputStream(entry).use { inputStream ->
-                        target.outputStream().use { output -> inputStream.copyTo(output) }
+            val opened = runCatching {
+                ZipFile(input).use { zip ->
+                    zip.entries().asSequence().forEach { entry ->
+                        if (entry.isDirectory) return@forEach
+                        if (!entry.name.lowercase().endsWith(".apk")) return@forEach
+                        val target = File(staging, entry.name.substringAfterLast('/'))
+                        target.parentFile?.mkdirs()
+                        zip.getInputStream(entry).use { inputStream ->
+                            target.outputStream().use { output -> inputStream.copyTo(output) }
+                        }
                     }
                 }
             }
+            if (opened.isFailure) return listOf(ResolvedApk(input, "single-apk", input.name))
             val apks = staging.walkTopDown()
                 .filter { it.isFile && it.name.lowercase().endsWith(".apk") && it.length() > 0 }
                 .sortedBy { it.name }
@@ -47,20 +50,22 @@ object ApkArchiveResolver {
 
         if (ext == "apk" && input.exists()) {
             val nested = mutableListOf<File>()
-            ZipFile(input).use { zip ->
-                zip.entries().asSequence().forEach { entry ->
-                    if (entry.isDirectory) return@forEach
-                    if (!entry.name.lowercase().endsWith(".apk")) return@forEach
-                    val staging = File(workDir, "nested-$stamp")
-                    staging.mkdirs()
-                    val target = File(staging, entry.name.substringAfterLast('/'))
-                    zip.getInputStream(entry).use { inputStream ->
-                        target.outputStream().use { output -> inputStream.copyTo(output) }
+            val opened = runCatching {
+                ZipFile(input).use { zip ->
+                    zip.entries().asSequence().forEach { entry ->
+                        if (entry.isDirectory) return@forEach
+                        if (!entry.name.lowercase().endsWith(".apk")) return@forEach
+                        val staging = File(workDir, "nested-$stamp")
+                        staging.mkdirs()
+                        val target = File(staging, entry.name.substringAfterLast('/'))
+                        zip.getInputStream(entry).use { inputStream ->
+                            target.outputStream().use { output -> inputStream.copyTo(output) }
+                        }
+                        nested.add(target)
                     }
-                    nested.add(target)
                 }
             }
-            if (nested.isNotEmpty()) {
+            if (opened.isSuccess && nested.isNotEmpty()) {
                 return nested.sortedBy { it.name }.map { ResolvedApk(it, "nested-apk", it.name) }
             }
         }
