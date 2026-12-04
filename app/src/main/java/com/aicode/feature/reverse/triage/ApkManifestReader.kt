@@ -83,7 +83,7 @@ object ApkManifestReader {
             providers = info.providers.orEmpty().map { it.toProviderSummary() },
             debuggable = app?.let { it.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 },
             allowBackup = app?.let { it.flags and ApplicationInfo.FLAG_ALLOW_BACKUP != 0 },
-            cleartextTraffic = app?.usesCleartextTraffic,
+            cleartextTraffic = app?.let { it.flags and ApplicationInfo.FLAG_USES_CLEARTEXT_TRAFFIC != 0 },
             launcherActivity = launcher,
             source = source,
             error = null
@@ -91,15 +91,15 @@ object ApkManifestReader {
     }
 
     private fun ComponentInfo.toSummary() = ComponentSummary(
-        name = name,
-        exported = exported,
-        permission = permission
+        name = this.name,
+        exported = this.exported,
+        permission = this.permission
     )
 
     private fun android.content.pm.ProviderInfo.toProviderSummary() = ComponentSummary(
-        name = name,
-        exported = exported,
-        permission = permission,
-        authority = authority
+        name = this.name,
+        exported = this.exported,
+        permission = this.permission,
+        authority = this.authority
     )
 }

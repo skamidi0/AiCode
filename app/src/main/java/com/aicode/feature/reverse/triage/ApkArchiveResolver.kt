@@ -44,6 +44,7 @@ object ApkArchiveResolver {
                 .filter { it.isFile && it.name.lowercase().endsWith(".apk") && it.length() > 0 }
                 .sortedBy { it.name }
                 .map { ResolvedApk(it, "bundle", it.name) }
+                .toList()
             if (apks.isNotEmpty()) return apks
             return listOf(ResolvedApk(input, "single-apk", input.name))
         }
@@ -66,7 +67,7 @@ object ApkArchiveResolver {
                 }
             }
             if (opened.isSuccess && nested.isNotEmpty()) {
-                return nested.sortedBy { it.name }.map { ResolvedApk(it, "nested-apk", it.name) }
+                return nested.sortedBy { it.name }.map { ResolvedApk(it, "nested-apk", it.name) }.toList()
             }
         }
 

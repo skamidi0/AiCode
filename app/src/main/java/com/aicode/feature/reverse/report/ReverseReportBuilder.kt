@@ -3,7 +3,8 @@ package com.aicode.feature.reverse.report
 import com.aicode.feature.reverse.analysis.EndpointCandidate
 import com.aicode.feature.reverse.analysis.RiskRule
 import com.aicode.feature.reverse.analysis.SecretCandidate
-import com.aicode.feature.reverse.triage.ApkManifestReader
+import com.aicode.feature.reverse.triage.ApkManifestReader.ComponentSummary
+import com.aicode.feature.reverse.triage.ApkManifestReader.ManifestSummary
 import com.aicode.feature.reverse.triage.FingerprintResult
 import com.aicode.feature.reverse.triage.ResolvedApk
 import org.json.JSONArray

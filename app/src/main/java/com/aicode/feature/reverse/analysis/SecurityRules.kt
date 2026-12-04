@@ -1,6 +1,6 @@
 package com.aicode.feature.reverse.analysis
 
-import com.aicode.feature.reverse.triage.ApkManifestReader
+import com.aicode.feature.reverse.triage.ApkManifestReader.ManifestSummary
 
 data class RiskRule(
     val id: String,
@@ -36,7 +36,7 @@ object SecurityRules {
         "android.permission.BLUETOOTH_CONNECT"
     )
 
-    fun scanManifest(manifest: ApkManifestReader.ManifestSummary): List<RiskRule> {
+    fun scanManifest(manifest: ManifestSummary): List<RiskRule> {
         val rules = mutableListOf<RiskRule>()
 
         manifest.activities.filter { it.exported == true }.forEach { component ->
