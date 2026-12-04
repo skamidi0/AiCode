@@ -33,6 +33,11 @@ data class FingerprintResult(
  */
 object ApkFingerprint {
 
+    private const val MAX_DEX_SCAN_BYTES = 3L * 1024 * 1024
+    private const val MAX_NATIVE_SCAN_BYTES = 1L * 1024 * 1024
+    private const val MAX_STRING_TOKENS = 3000
+    private const val MAX_TOKEN_LENGTH = 100
+
     private data class Marker(val label: String, val patterns: List<String>)
 
     private val frameworkMarkers = listOf(
@@ -94,7 +99,7 @@ object ApkFingerprint {
                         entries.add(entry.name)
                         if (entry.name.lowercase().matches(Regex("classes.*\\.dex"))) {
                             dexCount++
-                            if (entry.size <= 8L * 1024 * 1024) {
+                            if (entry.size <= MAX_DEX_SCAN_BYTES) {
                                 zip.getInputStream(entry).use { input ->
                                     strings.addAll(printableTokens(input.readBytes()))
                                 }
@@ -104,7 +109,7 @@ object ApkFingerprint {
                             val parts = entry.name.split('/')
                             if (parts.size >= 3) {
                                 var jniSymbols = emptyList<String>()
-                                if (entry.size in 0L..32L * 1024 * 1024) {
+                                if (entry.size in 0L..MAX_NATIVE_SCAN_BYTES) {
                                     zip.getInputStream(entry).use { input ->
                                         jniSymbols = jniSymbols(input.readBytes())
                                     }
@@ -199,16 +204,17 @@ object ApkFingerprint {
         val out = LinkedHashSet<String>()
         val current = StringBuilder()
         bytes.forEach { raw ->
+            if (out.size >= MAX_STRING_TOKENS) return@forEach
             val value = raw.toInt() and 0xff
             if (value in 32..126) {
-                current.append(value.toChar())
+                if (current.length < MAX_TOKEN_LENGTH) current.append(value.toChar())
             } else {
                 if (current.length >= 4) out.add(current.toString())
                 current.clear()
             }
         }
         if (current.length >= 4) out.add(current.toString())
-        return out.take(20_000).toSet()
+        return out.take(MAX_STRING_TOKENS).toSet()
     }
 
     private fun jniSymbols(bytes: ByteArray): List<String> {

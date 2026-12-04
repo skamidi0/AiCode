@@ -46,6 +46,7 @@ object DexClassModelExtractor {
 
     private const val NO_INDEX = 0xffffffff.toInt()
     private const val MAX_ENTRIES = 300
+    private const val MAX_DEX_BYTES = 3L * 1024 * 1024
     private const val ACC_NATIVE = 0x00000100
 
     fun extract(apks: List<ResolvedApk>): DexClassModel {
@@ -60,6 +61,7 @@ object DexClassModelExtractor {
                         .filter { !it.isDirectory && it.name.matches(Regex("classes.*\\.dex")) }
                         .forEach { entry ->
                             dexCount++
+                            if (entry.size > MAX_DEX_BYTES) return@forEach
                             val bytes = zip.getInputStream(entry).use { it.readBytes() }
                             val model = parse(bytes)
                             entries += model.entries
