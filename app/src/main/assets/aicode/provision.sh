@@ -11,7 +11,7 @@
 # 内置 rootfs 为 Ubuntu 22.04（apt 系）；Alpine 分支逻辑仅用于用户自定义镜像。
 # ContainerInstaller.INSTALL_VERSION 是「是否需要重装」的标记，刻意与 assets 的发行版版本解耦。
 
-PROVISION_VERSION="provision-script-v9"
+PROVISION_VERSION="provision-script-v10"
 PROVISION_SKIPPED="provision-script-skipped"
 MARKER="/.provisioned"
 

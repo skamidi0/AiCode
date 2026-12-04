@@ -12,6 +12,9 @@
 # 多镜像候选（按优先级排序，换源时自动探测跳过不可用；阿里云对服务器访问全量 403 放最后，探测会跳过）
 MIRRORS="mirrors.huaweicloud.com mirrors.tuna.tsinghua.edu.cn mirrors.ustc.edu.cn mirrors.cloud.tencent.com mirrors.aliyun.com"
 MIRROR=""
+# Ubuntu 22.04 apt 源自带 nodejs 是 Node 12，无法运行使用 ??、?.、node: 前缀的现代插件；
+# 这里在 apt 安装后补装官方静态 Node 18 LTS，/usr/local/bin 优先于 /usr/bin。
+NODE_LTS_VERSION="18.20.8"
 # 基础工具（不参与自定义勾选，始终安装）：git/ripgrep 是 AI 工作流与版本管理基础，bash/curl 是通用依赖
 BASE_PKGS="bash curl ripgrep git"
 
@@ -88,6 +91,104 @@ apt_java_headless() {
     echo "openjdk-17-jdk-headless"
 }
 
+# ── 当前 Node 主版本；缺失或无法解析时返回 0 ──
+node_runtime_major() {
+    command -v node >/dev/null 2>&1 || { printf '0'; return; }
+    major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null) || major=""
+    case "$major" in
+        ''|*[!0-9]*) printf '0' ;;
+        *) printf '%s' "$major" ;;
+    esac
+}
+
+# ── Node 官方静态包架构名 ──
+node_tarball_arch() {
+    case "$(uname -m 2>/dev/null)" in
+        aarch64|arm64) printf 'arm64' ;;
+        x86_64|amd64) printf 'x64' ;;
+        armv7l) printf 'armv7l' ;;
+        *) return 1 ;;
+    esac
+}
+
+# ── Ubuntu apt 自带 Node 12，插件 SDK 要求现代语法；下载官方静态 Node 18 LTS 并放到 PATH 优先目录。
+#    其它包管理器（Alpine/Arch/Fedora 等）自带 Node 通常已满足要求，不覆盖系统 Node。──
+install_modern_node() {
+    [ "$PMGR" = "apt" ] || return 0
+
+    major=$(node_runtime_major)
+    if [ "$major" -ge 18 ] 2>/dev/null; then
+        plog "Node 已是现代版本（major=$major），跳过 Node LTS 静态安装"
+        return 0
+    fi
+
+    arch=$(node_tarball_arch) || {
+        plog "无法识别容器 CPU 架构，无法安装 Node LTS"
+        return 1
+    }
+    file="node-v$NODE_LTS_VERSION-linux-$arch.tar.xz"
+    tmpdir=$(mktemp -d 2>/dev/null || echo /tmp/node-lts)
+    mkdir -p "$tmpdir"
+    tarball="$tmpdir/$file"
+    downloaded=0
+
+    for base in "https://nodejs.org/dist" "https://npmmirror.com/mirrors/node"; do
+        url="$base/v$NODE_LTS_VERSION/$file"
+        code=$(http_code "$url")
+        if [ "$code" != "200" ] && [ "$code" != "301" ] && [ "$code" != "302" ]; then
+            continue
+        fi
+        plog "下载 Node LTS: $url"
+        if command -v curl >/dev/null 2>&1; then
+            curl -fsSL --max-time 120 -o "$tarball" "$url" || continue
+        elif command -v wget >/dev/null 2>&1; then
+            wget -q -T 120 -O "$tarball" "$url" || continue
+        else
+            plog "缺少 curl/wget，无法下载 Node LTS"
+            rm -rf "$tmpdir"
+            return 1
+        fi
+        if [ -s "$tarball" ]; then
+            downloaded=1
+            break
+        fi
+    done
+
+    if [ "$downloaded" -ne 1 ]; then
+        plog "Node LTS 下载失败，保留现有 Node major=$major"
+        rm -rf "$tmpdir"
+        return 1
+    fi
+
+    mkdir -p /opt
+    if ! tar -xJf "$tarball" -C /opt; then
+        plog "Node LTS 解压失败"
+        rm -rf "$tmpdir"
+        return 1
+    fi
+
+    src="/opt/node-v$NODE_LTS_VERSION-linux-$arch"
+    if [ ! -x "$src/bin/node" ]; then
+        plog "Node LTS 解压目录缺少可执行 node"
+        rm -rf "$tmpdir"
+        return 1
+    fi
+
+    mkdir -p /usr/local/bin
+    for bin in node nodejs npm npx corepack; do
+        ln -sf "$src/bin/$bin" "/usr/local/bin/$bin"
+    done
+    rm -rf "$tmpdir"
+
+    new_major=$(node_runtime_major)
+    if [ "$new_major" -ge 18 ] 2>/dev/null; then
+        plog "Node LTS 安装完成：$(node -v 2>/dev/null)"
+        return 0
+    fi
+    plog "Node LTS 安装后版本仍不满足要求（major=$new_major）"
+    return 1
+}
+
 # ── 运行时 → 当前包管理器下的包名映射（自定义安装清单与安装共用）──
 runtime_pkgs() {
     case "$PMGR:$1" in
@@ -95,7 +196,7 @@ runtime_pkgs() {
         apk:python)  echo "python3 py3-pip" ;;
         apk:java)    echo "openjdk17-jdk" ;;
         apk:go)      echo "go" ;;
-        apt:node)    echo "nodejs npm" ;;
+        apt:node)    echo "nodejs npm xz-utils" ;;
         apt:python)  echo "python3 python3-pip python3-venv" ;;
         apt:java)    echo "$(apt_java_headless)" ;;
         apt:go)      echo "golang-go" ;;
@@ -377,6 +478,9 @@ install_custom() {
         pkgs="$pkgs $(runtime_install "$r")"
     done
     pkg_add $pkgs || return 1
+    case " $runtimes " in
+        *" node "*) install_modern_node || return 1 ;;
+    esac
     return 0
 }
 
@@ -648,5 +752,8 @@ install_light_runtimes() {
         pkgs="$pkgs $(runtime_install "$r")"
     done
     pkg_add $pkgs || return 1
+    case " $runtimes " in
+        *" node "*) install_modern_node || return 1 ;;
+    esac
     return 0
 }
