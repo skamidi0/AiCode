@@ -1,9 +1,11 @@
 package com.aicode.feature.reverse.triage
 
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
-import android.content.pm.ComponentInfo
 import android.content.pm.PackageManager
+import android.content.pm.ProviderInfo
+import android.content.pm.ServiceInfo
 import java.io.File
 
 data class ComponentSummary(
@@ -90,16 +92,22 @@ object ApkManifestReader {
         )
     }
 
-    private fun ComponentInfo.toSummary() = ComponentSummary(
+    private fun ActivityInfo.toSummary() = ComponentSummary(
         name = this.name,
         exported = this.exported,
         permission = this.permission
     )
 
-    private fun android.content.pm.ProviderInfo.toProviderSummary() = ComponentSummary(
+    private fun ServiceInfo.toSummary() = ComponentSummary(
         name = this.name,
         exported = this.exported,
-        permission = this.permission,
+        permission = this.permission
+    )
+
+    private fun ProviderInfo.toProviderSummary() = ComponentSummary(
+        name = this.name,
+        exported = this.exported,
+        permission = this.readPermission,
         authority = this.authority
     )
 }

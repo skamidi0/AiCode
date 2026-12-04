@@ -1,5 +1,6 @@
 package com.aicode.feature.reverse.analysis
 
+import com.aicode.feature.reverse.triage.ApkManifestReader
 import com.aicode.feature.reverse.triage.ApkManifestReader.ManifestSummary
 
 data class RiskRule(
