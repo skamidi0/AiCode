@@ -39,6 +39,8 @@ class R2Tool @Inject constructor(
             "需先在「设置 → 逆向分析」安装 radare2。"
     override val capabilities = setOf(ToolCapability.EXECUTE_COMMANDS)
     override val permissionPolicy = ToolPermissionPolicy.ASK
+    override val isAvailable: Boolean
+        get() = installer.isContainerReady() && installer.isR2Ready()
     override val parameters: Map<String, ToolParameter> = mapOf(
         "filePath" to ToolParameter("filePath", ParameterType.STRING, "目标文件绝对路径（apk/dex/so）"),
         "commands" to ToolParameter(
@@ -87,6 +89,8 @@ class DexSqlTool @Inject constructor(
             "需先在「设置 → 逆向分析」安装 DexSQL，且容器为 Ubuntu/Debian（glibc）。"
     override val capabilities = setOf(ToolCapability.EXECUTE_COMMANDS)
     override val permissionPolicy = ToolPermissionPolicy.ASK
+    override val isAvailable: Boolean
+        get() = installer.isContainerReady() && installer.isDexSqlReady()
     override val parameters: Map<String, ToolParameter> = mapOf(
         "filePath" to ToolParameter("filePath", ParameterType.STRING, "APK 或 DEX 绝对路径"),
         "sql" to ToolParameter("sql", ParameterType.STRING, "SQL 查询语句"),
@@ -133,6 +137,8 @@ class DdcTool @Inject constructor(
             "需先安装 ddc。"
     override val capabilities = setOf(ToolCapability.EXECUTE_COMMANDS)
     override val permissionPolicy = ToolPermissionPolicy.ASK
+    override val isAvailable: Boolean
+        get() = installer.isContainerReady() && installer.isDdcReady()
     override val parameters: Map<String, ToolParameter> = mapOf(
         "filePath" to ToolParameter("filePath", ParameterType.STRING, "APK 或 DEX 绝对路径"),
         "template" to ToolParameter(
@@ -174,6 +180,8 @@ class DaeTool @Inject constructor(
             "需先安装 dae，且容器为 Ubuntu/Debian（glibc）。"
     override val capabilities = setOf(ToolCapability.EXECUTE_COMMANDS)
     override val permissionPolicy = ToolPermissionPolicy.ASK
+    override val isAvailable: Boolean
+        get() = installer.isContainerReady() && installer.isDaeReady()
     override val parameters: Map<String, ToolParameter> = mapOf(
         "filePath" to ToolParameter("filePath", ParameterType.STRING, "libapp.so 绝对路径"),
         "template" to ToolParameter(
@@ -213,6 +221,8 @@ class DexFinderTool @Inject constructor(
             "常用 extraArgs：'--trace --depth 8 --format json --show-obf'。需先在「设置 → 逆向分析」安装 dexfinder。"
     override val capabilities = setOf(ToolCapability.EXECUTE_COMMANDS)
     override val permissionPolicy = ToolPermissionPolicy.ASK
+    override val isAvailable: Boolean
+        get() = installer.isContainerReady() && installer.isDexFinderReady()
     override val parameters: Map<String, ToolParameter> = mapOf(
         "filePath" to ToolParameter("filePath", ParameterType.STRING, "APK 或 DEX 绝对路径"),
         "query" to ToolParameter("query", ParameterType.STRING, "类名、方法名、字段名、签名或字符串关键字"),

@@ -46,6 +46,8 @@ class ShizukuTool @Inject constructor(
 
     override val permissionPolicy = ToolPermissionPolicy.ASK
     override val capabilities = setOf(ToolCapability.EXECUTE_COMMANDS)
+    override val isAvailable: Boolean
+        get() = shizukuManager.state.value == ShizukuState.READY
 
     override val parameters: Map<String, ToolParameter> = mapOf(
         "command" to ToolParameter(
