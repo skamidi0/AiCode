@@ -27,8 +27,7 @@ data class ReverseSettingsState(
     val testingMirrors: Boolean = false,
     val lastCheckMs: Long = 0L,
     val binderTraceEnabled: Boolean = false,
-    val networkRecorderEnabled: Boolean = false,
-    val dexModelEnabled: Boolean = true
+    val networkRecorderEnabled: Boolean = false
 )
 
 @HiltViewModel
@@ -43,8 +42,7 @@ class ReverseToolsViewModel @Inject constructor(
             ReverseSettingsState(
                 config = downloadSettings.load(),
                 binderTraceEnabled = current.binderTraceEnabled,
-                networkRecorderEnabled = current.networkRecorderEnabled,
-                dexModelEnabled = current.dexModelEnabled
+                networkRecorderEnabled = current.networkRecorderEnabled
             )
         }
     )
@@ -151,11 +149,6 @@ class ReverseToolsViewModel @Inject constructor(
     fun setNetworkRecorderEnabled(enabled: Boolean) {
         runtimeSettings.update { it.copy(networkRecorderEnabled = enabled) }
         state = state.copy(networkRecorderEnabled = enabled)
-    }
-
-    fun setDexModelEnabled(enabled: Boolean) {
-        runtimeSettings.update { it.copy(dexModelEnabled = enabled) }
-        state = state.copy(dexModelEnabled = enabled)
     }
 
     fun checkUpdates(force: Boolean = true) {

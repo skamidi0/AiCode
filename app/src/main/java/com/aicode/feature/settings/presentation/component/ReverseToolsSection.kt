@@ -140,13 +140,6 @@ fun ReverseToolsSection() {
             checked = state.networkRecorderEnabled,
             onCheckedChange = viewModel::setNetworkRecorderEnabled
         )
-        RuntimeTraceSettingsRow(
-            title = "DEX 类模型",
-            description = "静态解析继承、接口和字段类型；方法原型与 Kotlin metadata 名称恢复不在首版。",
-            checked = state.dexModelEnabled,
-            onCheckedChange = viewModel::setDexModelEnabled
-        )
-
         ToolCard(
             spec = ReverseToolCatalog.spec(ReverseToolCatalog.R2)!!,
             description = "反汇编 / 函数分析，官方 Linux arm64 Debian 包，约 8MB。",

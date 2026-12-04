@@ -44,7 +44,6 @@ import com.aicode.feature.agent.domain.tool.reverse.DdcTool
 import com.aicode.feature.agent.domain.tool.reverse.DexFinderTool
 import com.aicode.feature.agent.domain.tool.reverse.DexSqlTool
 import com.aicode.feature.agent.domain.tool.reverse.R2Tool
-import com.aicode.feature.agent.domain.tool.reverse.ReverseTriageTool
 import com.aicode.feature.agent.domain.tool.unpack.RuntimeTraceTool
 import com.aicode.feature.agent.domain.tool.unpack.UnpackApkTool
 import com.aicode.feature.agent.domain.tool.unpack.UnpackDiagnoseTool
@@ -391,7 +390,6 @@ object AgentModule {
         daeTool: DaeTool,
         ddcTool: DdcTool,
         dexFinderTool: DexFinderTool,
-        reverseTriageTool: ReverseTriageTool,
         unpackDiagnoseTool: UnpackDiagnoseTool,
         runtimeTraceTool: RuntimeTraceTool,
         terminalSessionTool: TerminalSessionTool,
@@ -426,7 +424,6 @@ object AgentModule {
             register("Dae", daeTool)
             register("Ddc", ddcTool)
             register("DexFinder", dexFinderTool)
-            register("ReverseTriage", reverseTriageTool)
             register("UnpackDiagnose", unpackDiagnoseTool)
             register("RuntimeTrace", runtimeTraceTool)
             register("terminal", terminalSessionTool)
