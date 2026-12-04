@@ -182,6 +182,7 @@ class UnpackApkTool @Inject constructor(
                 outcome = UnpackEngine.rootMemoryDump(context, pkg, fallback, launchIfNeeded = false)
                 engine = "内存扫描兜底"
             }
+            val diagnostics = UnpackDiagnostics.collect(context, pkg, java.io.File(outcome.outDir ?: out.absolutePath))
             val ext = UnpackEngine.exportToExternal(context, out, "$tag-memory-$stamp")
             return if (outcome.ok) {
                 ToolResult.Success(
@@ -194,13 +195,24 @@ class UnpackApkTool @Inject constructor(
                             append("dex 数量：${outcome.dexFiles.size}\n")
                             outcome.dexFiles.forEach { append("- $it\n") }
                             if (packers.isNotEmpty()) append("壳特征：${packers.joinToString { it.name }}\n")
+                            append("预检状态：").append(diagnostics.statusCode).append("（").append(diagnostics.summary).append("）\n")
                             append(outcome.detail.take(400))
                         }
                     )
                 )
             } else {
                 ToolResult.Partial(
-                    JsonPrimitive("root 内存 dump 未产出 dex。日志：\n${outcome.detail.take(800)}"),
+                    JsonPrimitive(
+                        buildString {
+                            append("root 内存 dump 未产出 dex。\n")
+                            append("预检状态：").append(diagnostics.statusCode).append("（").append(diagnostics.summary).append("）\n")
+                            diagnostics.checks.forEach { check ->
+                                append(if (check.ok) "✓" else "✗").append(" ").append(check.label)
+                                append("：").append(check.detail).append('\n')
+                            }
+                            append("\n日志：\n").append(outcome.detail.take(800))
+                        }
+                    ),
                     message = outcome.title
                 )
             }
