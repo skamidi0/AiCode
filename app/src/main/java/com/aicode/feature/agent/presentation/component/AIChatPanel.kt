@@ -189,7 +189,7 @@ internal data class ChatRenderItem(
 )
 
 /** 消息条数超过此值后，渲染项列表改在后台线程重建。 */
-private const val ASYNC_CHAT_ITEMS_THRESHOLD = 120
+private const val ASYNC_CHAT_ITEMS_THRESHOLD = 32
 
 private class AsyncChatItems(
     val sessionId: String?,
