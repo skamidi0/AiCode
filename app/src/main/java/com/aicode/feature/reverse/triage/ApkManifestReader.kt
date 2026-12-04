@@ -12,7 +12,10 @@ data class ComponentSummary(
     val name: String,
     val exported: Boolean?,
     val permission: String?,
-    val authority: String? = null
+    val authority: String? = null,
+    val scheme: String? = null,
+    val host: String? = null,
+    val pathPrefix: String? = null
 )
 
 data class ManifestSummary(
@@ -107,7 +110,10 @@ object ApkManifestReader {
     private fun ActivityInfo.toSummary() = ComponentSummary(
         name = this.name,
         exported = this.exported,
-        permission = this.permission
+        permission = this.permission,
+        scheme = this.scheme,
+        host = this.host,
+        pathPrefix = this.pathPrefix
     )
 
     private fun ServiceInfo.toSummary() = ComponentSummary(

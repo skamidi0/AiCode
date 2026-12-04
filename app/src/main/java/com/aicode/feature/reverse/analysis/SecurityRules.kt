@@ -171,6 +171,16 @@ object SecurityRules {
             "安全敏感场景应使用 SecureRandom；普通业务随机数不按漏洞处理。"
         ),
         RuleMarker(
+            "DYNAMIC_LOAD", "Medium", "动态加载类/DEX 线索",
+            listOf(
+                "dalvik/system/dexclassloader",
+                "dalvik/system/inmemorydexclassloader",
+                "dalvik/system/pathclassloader",
+                "java/lang/classloader"
+            ),
+            "检查动态加载来源是否可信；确认加载的 DEX/JAR 未被外部输入控制，并核对完整性校验。"
+        ),
+        RuleMarker(
             "SQL_QUERY", "Info", "SQL 查询拼接线索",
             listOf("rawquery", "execsql", "sqlitedatabase"),
             "检查 SQL 语句是否使用参数绑定，避免外部输入拼接进 WHERE 或 LIKE 条件。"

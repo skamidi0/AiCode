@@ -7,7 +7,8 @@ AiCode 的逆向模块先做样本分诊，再按框架选择静态工具；加�
 1. **样本分诊：ReverseTriage**
    - 解析 APK、XAPK、APKS、APKM 和 split APK。
    - 识别 Flutter、React Native、Cordova/Capacitor、Xamarin、MAUI、Compose/原生 Kotlin。
-   - 汇总 Manifest 组件、权限、网络栈、第三方 SDK、原生库和混淆程度。
+   - 汇总 Manifest 组件、权限、深度链接线索、网络栈、第三方 SDK、原生库和混淆程度。
+   - 提取 Base URL、完整 URL/API 路径、认证/密钥候选，以及 DEX 字符串中的类/方法/字段引用线索。
    - 输出 `report.md` 与 `report.json`，供后续 Agent 轮次直接引用。
 
 2. **静态分析**

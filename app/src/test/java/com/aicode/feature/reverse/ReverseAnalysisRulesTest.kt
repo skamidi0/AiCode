@@ -3,11 +3,18 @@ package com.aicode.feature.reverse
 import com.aicode.feature.reverse.analysis.EndpointExtractor
 import com.aicode.feature.reverse.analysis.ReferenceExtractor
 import com.aicode.feature.reverse.analysis.SecurityRules
+import com.aicode.feature.reverse.triage.ApkArchiveResolver
+import com.aicode.feature.reverse.triage.ApkFingerprint
 import com.aicode.feature.reverse.triage.ComponentSummary
 import com.aicode.feature.reverse.triage.ManifestSummary
+import com.aicode.feature.reverse.triage.ResolvedApk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import java.io.FileOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 class ReverseAnalysisRulesTest {
 
@@ -82,5 +89,53 @@ class ReverseAnalysisRulesTest {
         assertTrue(references.any { it.kind == "CLASS" && it.owner == "com/example/Repository" })
         assertTrue(references.any { it.kind == "METHOD" && it.owner == "com/example/Api" && it.member == "login" })
         assertTrue(references.any { it.kind == "FIELD" && it.owner == "com/example/Model" && it.member == "name" })
+    }
+
+    @Test
+    fun extractsAuthorizationHeaderCandidate() {
+        val strings = listOf("Authorization: Bearer abc1234567890")
+
+        val secrets = EndpointExtractor.extractSecrets(strings)
+
+        assertTrue(secrets.any { it.label == "Authorization" && it.value == "Bearer abc1234567890" })
+    }
+
+    @Test
+    fun dynamicClassLoaderStringIsReportedAsLoadingClue() {
+        val rules = SecurityRules.scanStrings(listOf("dalvik/system/DexClassLoader"))
+
+        assertTrue(rules.any { it.id == "DYNAMIC_LOAD" })
+    }
+
+    @Test
+    fun resolverExtractsApksFromBundleArchive() {
+        val root = File.createTempFile("reverse-resolver", "")
+        root.delete()
+        root.mkdirs()
+        val bundle = File(root, "sample.apks")
+        ZipOutputStream(FileOutputStream(bundle)).use { zip ->
+            listOf("base.apk", "split_config.arm64_v8a.apk").forEach { name ->
+                zip.putNextEntry(ZipEntry(name))
+                zip.write("apk".toByteArray())
+                zip.closeEntry()
+            }
+        }
+
+        val resolved = ApkArchiveResolver.resolve(bundle, File(root, "work"))
+
+        assertEquals(2, resolved.size)
+        assertTrue(resolved.all { it.source == "bundle" })
+        assertTrue(resolved.any { it.file.name == "base.apk" })
+    }
+
+    @Test
+    fun fingerprintHandlesEmptyApkWithoutCrash() {
+        val file = File.createTempFile("empty-reverse", ".apk")
+        file.writeBytes(ByteArray(0))
+
+        val result = ApkFingerprint.analyze(listOf(ResolvedApk(file, "single-apk", file.name)))
+
+        assertEquals(0, result.dexCount)
+        assertEquals("Unknown", result.framework)
     }
 }

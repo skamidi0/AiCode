@@ -175,6 +175,9 @@ object ReverseReportBuilder {
         append("- ").append(component.name)
         component.permission?.takeIf { it.isNotBlank() }?.let { append("；permission=").append(it) }
         component.authority?.takeIf { it.isNotBlank() }?.let { append("；authority=").append(it) }
+        component.scheme?.takeIf { it.isNotBlank() }?.let { append("；scheme=").append(it) }
+        component.host?.takeIf { it.isNotBlank() }?.let { append("；host=").append(it) }
+        component.pathPrefix?.takeIf { it.isNotBlank() }?.let { append("；pathPrefix=").append(it) }
         component.exported?.let { append("；exported=").append(it) }
         append('\n')
     }
@@ -255,5 +258,8 @@ object ReverseReportBuilder {
         put("exported", component.exported)
         put("permission", component.permission)
         put("authority", component.authority)
+        put("scheme", component.scheme)
+        put("host", component.host)
+        put("pathPrefix", component.pathPrefix)
     }
 }
