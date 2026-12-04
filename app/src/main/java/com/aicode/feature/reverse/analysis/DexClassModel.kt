@@ -169,8 +169,10 @@ object DexClassModelExtractor {
         var fieldIndex = 0
         val fields = mutableListOf<DexClassField>()
 
-        repeat(staticCount + instanceCount) {
-            if (fields.size >= 40) return repeat@Unit
+        var remaining = staticCount + instanceCount
+        while (remaining > 0) {
+            remaining--
+            if (fields.size >= 40) break
             val idxDiff = readUleb128(bytes, cursor); cursor = nextUlebOffset(bytes, cursor)
             readUleb128(bytes, cursor); cursor = nextUlebOffset(bytes, cursor) // access flags
             fieldIndex += idxDiff
