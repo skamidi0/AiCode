@@ -26,4 +26,10 @@ internal class TextBudgetCache<K, V>(
             iterator.remove()
         }
     }
+
+    @Synchronized
+    fun clear() {
+        entries.clear()
+        chars = 0L
+    }
 }

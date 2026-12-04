@@ -69,4 +69,9 @@ internal class MarkdownSnapshotCache<V>(
             iterator.remove()
         }
     }
+
+    fun clear() {
+        entries.clear()
+        chars = 0L
+    }
 }

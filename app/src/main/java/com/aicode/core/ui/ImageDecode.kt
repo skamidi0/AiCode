@@ -126,7 +126,7 @@ data class ImageDecodeSpec(val maxEdge: Int, val maxPixels: Long)
  * 缩略图最大边 180px，单张约 130KB，条数上限即内存上限。
  */
 object ThumbnailCache {
-    private const val MAX_ENTRIES = 96
+    private const val MAX_ENTRIES = 48
 
     private val cache = object : LinkedHashMap<String, ImageBitmap>(32, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>?): Boolean =

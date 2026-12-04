@@ -73,8 +73,8 @@ import kotlinx.coroutines.withContext
 private val CodeFontFamily = FontFamily(Font(R.font.jetbrains_mono_nl))
 
 internal class MarkdownRenderCache(
-    maxEntries: Int = 80,
-    maxChars: Int = 512 * 1024
+    maxEntries: Int = 24,
+    maxChars: Int = 96 * 1024
 ) {
     // AST 与全文同时存活，以文本字符预算约束缓存，而不是估算精确堆字节数。
     private val snapshots = MarkdownSnapshotCache<MarkdownParseState.Success>(maxEntries, maxChars) { it.content }
@@ -84,6 +84,8 @@ internal class MarkdownRenderCache(
     fun getBestPrefix(text: String): MarkdownParseState.Success? = snapshots.getBestPrefix(text)
 
     fun put(state: MarkdownParseState.Success, streamKey: String? = null) = snapshots.put(state, streamKey)
+
+    fun clear() = snapshots.clear()
 }
 
 internal fun formatTokenCount(tokens: Long): String = when {
@@ -343,10 +345,10 @@ internal fun MarkdownContent(
  * 高亮文本）。fling 快速滚过大量代码块时这会挤满 Default 线程并制造密集重组。命中缓存
  * 时直接同步拿到结果作为 produceState 初值，既不重算也不闪纯文本。key 含 isDark（主题影响颜色）。
  */
-private object CodeHighlightCache {
+internal object CodeHighlightCache {
     private data class Key(val code: String, val language: String?, val dark: Boolean)
 
-    private val cache = TextBudgetCache<Key, AnnotatedString>(128, 512 * 1024) { key, value ->
+    private val cache = TextBudgetCache<Key, AnnotatedString>(32, 96 * 1024) { key, value ->
         key.code.length.toLong() + value.length
     }
 
@@ -356,6 +358,8 @@ private object CodeHighlightCache {
     fun put(code: String, language: String?, dark: Boolean, value: AnnotatedString) {
         cache.put(Key(code, language, dark), value)
     }
+
+    fun clear() = cache.clear()
 }
 
 @Composable

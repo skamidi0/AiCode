@@ -17,6 +17,8 @@ import com.aicode.core.ui.ThumbnailCache
 import com.aicode.core.util.AILogger
 import com.aicode.core.util.FileLogger
 import com.aicode.core.util.TombstoneParser
+import com.aicode.feature.agent.presentation.component.CodeHighlightCache
+import com.aicode.feature.agent.presentation.component.MarkdownPreprocessor
 import com.aicode.feature.agent.presentation.component.trimLatexBitmapMemoryCache
 import com.aicode.feature.plugin.presentation.PluginWebViewCache
 import com.aicode.feature.plugin.presentation.PluginWebViewFactory
@@ -585,6 +587,8 @@ class AIEditorApp : Application(), Configuration.Provider {
         ThumbnailCache.trim(clearAll = lowMemoryPressure)
         trimLatexBitmapMemoryCache(clearAll = lowMemoryPressure)
         trimSponsorImageMemoryCache(clearAll = lowMemoryPressure)
+        CodeHighlightCache.clear()
+        MarkdownPreprocessor.clear()
         if (lowMemoryPressure) {
             FileLogger.i(TAG, "onTrimMemory level=$level, mem=${collectMemorySummary(this)}")
         }
@@ -598,6 +602,8 @@ class AIEditorApp : Application(), Configuration.Provider {
         ThumbnailCache.trim(clearAll = true)
         trimLatexBitmapMemoryCache(clearAll = true)
         trimSponsorImageMemoryCache(clearAll = true)
+        CodeHighlightCache.clear()
+        MarkdownPreprocessor.clear()
         FileLogger.i(TAG, "onLowMemory, mem=${collectMemorySummary(this)}")
     }
 

@@ -18,9 +18,11 @@ internal object MarkdownPreprocessor {
     // 进程级结果缓存：process 会在 item 每次滚入视口时被调（上层只有 remember(text)，滚出
     // 被 dispose 后 remember 归零）。含数学定界符的文本要跑正则，快速 fling 时反复重跑拖慢主线程。
     // 这里按原文做进程级 LRU，同一段只处理一次。
-    private val cache = TextBudgetCache<String, String>(256, 512 * 1024) { key, value ->
+    private val cache = TextBudgetCache<String, String>(96, 96 * 1024) { key, value ->
         key.length.toLong() + value.length
     }
+
+    fun clear() = cache.clear()
 
     fun process(raw: String, cacheResult: Boolean = true): String {
         if (raw.isEmpty()) return raw

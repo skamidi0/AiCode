@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 internal class StreamingAssistantStore(
     private val maxRetainedSessions: Int = 8,
-    private val maxRetainedChars: Long = 1_000_000
+    private val maxRetainedChars: Long = 256 * 1024
 ) {
     private val lock = Any()
     private val runs = mutableMapOf<String, Any>()
