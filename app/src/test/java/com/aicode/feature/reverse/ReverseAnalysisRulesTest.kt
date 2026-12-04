@@ -29,6 +29,10 @@ class ReverseAnalysisRulesTest {
         val manifest = ManifestSummary(
             packageName = "com.example.app",
             versionName = "1.0",
+            versionCode = 1,
+            minSdk = 26,
+            targetSdk = 34,
+            applicationClass = "com.example.App",
             permissions = emptyList(),
             activities = listOf(ComponentSummary("com.example.Exported", exported = true, permission = null)),
             services = emptyList(),

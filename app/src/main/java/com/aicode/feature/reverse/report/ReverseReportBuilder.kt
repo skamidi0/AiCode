@@ -95,7 +95,14 @@ object ReverseReportBuilder {
 
         append("\n## 3. Manifest 概要\n\n")
         append("- 包名：").append(manifest.packageName ?: "未知").append('\n')
-        append("- 版本：").append(manifest.versionName ?: "未知").append('\n')
+        append("- 版本：").append(manifest.versionName ?: "未知")
+        manifest.versionCode?.let { append("（versionCode=").append(it).append("）") }
+        append('\n')
+        append("- SDK：minSdk=").append(manifest.minSdk ?: "未知")
+        append("；targetSdk=").append(manifest.targetSdk ?: "未知").append('\n')
+        manifest.applicationClass?.takeIf { it.isNotBlank() }?.let {
+            append("- Application：").append(it).append('\n')
+        }
         append("- 入口 Activity：").append(manifest.launcherActivity ?: "未解析").append('\n')
         append("- Debuggable：").append(manifest.debuggable?.toString() ?: "未知").append('\n')
         append("- AllowBackup：").append(manifest.allowBackup?.toString() ?: "未知").append('\n')
@@ -197,6 +204,10 @@ object ReverseReportBuilder {
         root.put("manifest", JSONObject().apply {
             put("packageName", manifest.packageName)
             put("versionName", manifest.versionName)
+            put("versionCode", manifest.versionCode)
+            put("minSdk", manifest.minSdk)
+            put("targetSdk", manifest.targetSdk)
+            put("applicationClass", manifest.applicationClass)
             put("permissions", JSONArray(manifest.permissions))
             put("activities", JSONArray(manifest.activities.map { componentJson(it) }))
             put("services", JSONArray(manifest.services.map { componentJson(it) }))

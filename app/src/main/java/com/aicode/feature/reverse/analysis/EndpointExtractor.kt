@@ -18,7 +18,7 @@ data class SecretCandidate(
  */
 object EndpointExtractor {
 
-    private val urlRegex = Regex("""https?://[^\s"'<>\\]{"1,180}""")
+    private val urlRegex = Regex("""https?://[^\s"'<>\\]{1,180}""")
     private val pathRegex = Regex("""/(?:api|v\d+|auth|users|user|account|accounts|order|orders|payment|pay|upload|file|files|search|login|register|token|profile|message|messages|device|devices|app|service|services|feed|comment|comments)/[A-Za-z0-9_./{}:-]*""")
     private val secretRegex = Regex(
         """(?i)(api[_-]?key|client[_-]?secret|access[_-]?token|auth[_-]?token|secret|bearer)\s*[=:]\s*([^\s,;]{4,120})"""

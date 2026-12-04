@@ -18,6 +18,10 @@ data class ComponentSummary(
 data class ManifestSummary(
     val packageName: String?,
     val versionName: String?,
+    val versionCode: Int?,
+    val minSdk: Int?,
+    val targetSdk: Int?,
+    val applicationClass: String?,
     val permissions: List<String>,
     val activities: List<ComponentSummary>,
     val services: List<ComponentSummary>,
@@ -57,6 +61,10 @@ object ApkManifestReader {
             return ManifestSummary(
                 packageName = packageName,
                 versionName = null,
+                versionCode = null,
+                minSdk = null,
+                targetSdk = null,
+                applicationClass = null,
                 permissions = emptyList(),
                 activities = emptyList(),
                 services = emptyList(),
@@ -78,6 +86,10 @@ object ApkManifestReader {
         return ManifestSummary(
             packageName = info.packageName,
             versionName = info.versionName,
+            versionCode = info.versionCode,
+            minSdk = app?.minSdk,
+            targetSdk = app?.targetSdk,
+            applicationClass = app?.className,
             permissions = info.requestedPermissions?.toList().orEmpty().sorted(),
             activities = info.activities.orEmpty().map { it.toSummary() },
             services = info.services.orEmpty().map { it.toSummary() },
