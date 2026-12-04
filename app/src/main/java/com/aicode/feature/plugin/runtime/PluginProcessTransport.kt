@@ -77,9 +77,16 @@ class PluginProcessTransport(
     @Volatile private var writer: BufferedWriter? = null
     @Volatile private var binaryChannel: PluginBinaryChannel? = null
     @Volatile private var closed = false
+    @Volatile private var exited = false
+    @Volatile private var exitCode: Int? = null
+    @Volatile private var lastStderrLine: String? = null
 
     val isBinaryConnected: Boolean
         get() = binaryChannel?.isConnected == true
+
+    /** stdout EOF 或进程退出后置位；宿主可据此丢弃旧通道并重新启动插件进程。 */
+    val isExited: Boolean
+        get() = exited
 
     val activeRequests: Int
         get() = binaryChannel?.activeRequests ?: pending.size
@@ -183,6 +190,7 @@ class PluginProcessTransport(
     fun close() {
         if (closed) return
         closed = true
+        exited = true
         FileLogger.i(TAG, "[$pluginId] 关闭插件进程")
         scope.cancel()
         runCatching { binaryChannel?.close() }
@@ -260,10 +268,11 @@ class PluginProcessTransport(
         } finally {
             FileLogger.i(TAG, "[$pluginId] stdout 已结束")
             logExitCode(p)
+            exited = true
             runCatching { binaryChannel?.close() }
             binaryChannel = null
             runCatching { ipcSocketFile?.delete() }
-            failAllPending("插件进程 stdout 已关闭")
+            failAllPending(buildExitReason("插件进程 stdout 已关闭"))
             onExit()
         }
     }
@@ -423,6 +432,7 @@ class PluginProcessTransport(
                 }
                 lastLogMs = now
                 val omitted = if (suppressed > 0) "（省略 $suppressed 行）" else ""
+                lastStderrLine = line.take(LOG_PREVIEW_CHARS)
                 FileLogger.i(TAG, "[$pluginId] stderr: ${line.take(LOG_PREVIEW_CHARS)}$omitted")
                 suppressed = 0
             }
@@ -434,11 +444,19 @@ class PluginProcessTransport(
     }
 
     private fun logExitCode(p: Process) {
-        val exited = runCatching { p.waitFor(EXIT_WAIT_MS, TimeUnit.MILLISECONDS) }.getOrDefault(false)
-        if (!exited) return
+        val processExited = runCatching { p.waitFor(EXIT_WAIT_MS, TimeUnit.MILLISECONDS) }.getOrDefault(false)
+        if (!processExited) return
         val code = runCatching { p.exitValue() }.getOrNull() ?: return
+        exitCode = code
         if (code == 0) FileLogger.i(TAG, "[$pluginId] 进程退出 exitCode=0")
         else FileLogger.w(TAG, "[$pluginId] 进程退出 exitCode=$code")
+    }
+
+    private fun buildExitReason(base: String): String {
+        val parts = mutableListOf(base)
+        exitCode?.let { parts.add("exitCode=$it") }
+        lastStderrLine?.takeIf { it.isNotBlank() }?.let { parts.add("stderr=$it") }
+        return parts.joinToString("；")
     }
 
     private fun failAllPending(reason: String) {

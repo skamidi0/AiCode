@@ -360,9 +360,20 @@ class PluginRuntimeManager @Inject constructor(
         }
     }
 
+    private fun activeEntry(key: String): Entry? = synchronized(processes) {
+        val entry = processes[key] ?: return@synchronized null
+        if (entry.transport.isExited) {
+            processes.remove(key, entry)
+            entry.transport.close()
+            null
+        } else {
+            entry
+        }
+    }
+
     private suspend fun getOrCreate(pluginId: String, version: String, runtime: PluginRuntime): Entry {
         val key = "$pluginId@$version"
-        processes[key]?.let { entry ->
+        activeEntry(key)?.let { entry ->
             entry.resident = runtime.resident
             return entry
         }
@@ -373,7 +384,7 @@ class PluginRuntimeManager @Inject constructor(
         val dataDir = dataDirectory(pluginId)
         val wsRoot = workspaceRoot()
         // 上面的挂起调用期间可能已有并发调用创建了同一版本的进程。
-        processes[key]?.let { entry ->
+        activeEntry(key)?.let { entry ->
             entry.resident = runtime.resident
             return entry
         }
