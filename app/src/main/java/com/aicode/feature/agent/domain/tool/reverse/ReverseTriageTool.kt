@@ -23,6 +23,7 @@ import com.aicode.feature.reverse.report.ReverseReportBuilder
 import com.aicode.feature.reverse.triage.ApkArchiveResolver
 import com.aicode.feature.reverse.triage.ApkFingerprint
 import com.aicode.feature.reverse.triage.ApkManifestReader
+import com.aicode.feature.reverse.triage.FingerprintOutput
 import com.aicode.feature.reverse.triage.ManifestSummary
 import com.aicode.feature.reverse.triage.ResolvedApk
 import com.aicode.feature.unpack.RuntimeTraceSettingsRepository
@@ -107,7 +108,7 @@ class ReverseTriageTool @Inject constructor(
             com.aicode.feature.reverse.analysis.DexClassModel(emptyList(), 0, emptyList())
         }
 
-        val notes = packers.map { "壳特征命中：${it.name}" } + fingerprint.recommendations +
+        val reportNotes = packers.map { "壳特征命中：${it.name}" } + fingerprint.recommendations +
             dexModel.parseErrors.map { "DEX 类模型解析提示：$it" }
 
         val sampleName = packageName.ifBlank { archive.first().file.nameWithoutExtension }
@@ -125,7 +126,7 @@ class ReverseTriageTool @Inject constructor(
             nameMappings = dexModel.nameMappings,
             networkClues = staticCandidates.networkClues,
             risks = staticCandidates.risks,
-            notes = notes
+            notes = reportNotes
         )
 
         val summary = buildString {
