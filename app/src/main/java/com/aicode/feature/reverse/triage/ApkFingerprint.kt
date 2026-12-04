@@ -21,6 +21,7 @@ data class FingerprintResult(
     val obfuscationScore: Int,
     val apkCount: Int,
     val dexCount: Int,
+    val rawStrings: List<String>,
     val recommendations: List<String>
 )
 
@@ -135,6 +136,7 @@ object ApkFingerprint {
             obfuscationScore = obfuscationScore,
             apkCount = apks.size,
             dexCount = dexCount,
+            rawStrings = strings.toList(),
             recommendations = recommend(framework, sdks, obfuscationLevel)
         )
     }

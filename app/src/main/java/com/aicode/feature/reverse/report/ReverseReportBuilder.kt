@@ -1,5 +1,8 @@
 package com.aicode.feature.reverse.report
 
+import com.aicode.feature.reverse.analysis.EndpointCandidate
+import com.aicode.feature.reverse.analysis.RiskRule
+import com.aicode.feature.reverse.analysis.SecretCandidate
 import com.aicode.feature.reverse.triage.ApkManifestReader
 import com.aicode.feature.reverse.triage.FingerprintResult
 import com.aicode.feature.reverse.triage.ResolvedApk
@@ -27,6 +30,9 @@ object ReverseReportBuilder {
         archive: List<ResolvedApk>,
         fingerprint: FingerprintResult,
         manifest: ApkManifestReader.ManifestSummary,
+        endpoints: List<EndpointCandidate> = emptyList(),
+        secrets: List<SecretCandidate> = emptyList(),
+        risks: List<RiskRule> = emptyList(),
         notes: List<String> = emptyList()
     ): ReportPaths {
         outputDir.mkdirs()
@@ -37,8 +43,8 @@ object ReverseReportBuilder {
         val markdown = File(reportDir, "report.md")
         val json = File(reportDir, "report.json")
 
-        markdown.writeText(markdown(sampleName, archive, fingerprint, manifest, notes), Charsets.UTF_8)
-        json.writeText(json(archive, fingerprint, manifest, notes).toString(2), Charsets.UTF_8)
+        markdown.writeText(markdown(sampleName, archive, fingerprint, manifest, endpoints, secrets, risks, notes), Charsets.UTF_8)
+        json.writeText(json(archive, fingerprint, manifest, endpoints, secrets, risks, notes).toString(2), Charsets.UTF_8)
         return ReportPaths(markdown, json)
     }
 
@@ -47,6 +53,9 @@ object ReverseReportBuilder {
         archive: List<ResolvedApk>,
         fingerprint: FingerprintResult,
         manifest: ApkManifestReader.ManifestSummary,
+        endpoints: List<EndpointCandidate>,
+        secrets: List<SecretCandidate>,
+        risks: List<RiskRule>,
         notes: List<String>
     ): String = buildString {
         append("# Android Reverse Report\n\n")
@@ -99,10 +108,38 @@ object ReverseReportBuilder {
         manifest.providers.take(30).forEach { appendComponent(it) }
         if (manifest.error != null) append("\n> ").append(manifest.error).append('\n')
 
-        append("\n## 4. 建议下一步\n\n")
+        append("\n## 4. 网络端点与认证线索\n\n")
+        if (endpoints.isEmpty()) {
+            append("- 未从 DEX 字符串中提取到 URL 或 API 路径字面量\n")
+        } else {
+            endpoints.take(30).forEach { endpoint ->
+                append("- [").append(endpoint.kind).append("] ").append(endpoint.value)
+                append("（证据：").append(endpoint.evidence).append("）\n")
+            }
+        }
+        if (secrets.isNotEmpty()) {
+            append("\n### 认证/密钥候选\n\n")
+            secrets.take(20).forEach { secret ->
+                append("- ").append(secret.label).append("：").append(secret.value)
+                append("（证据：").append(secret.evidence).append("）\n")
+            }
+        }
+
+        append("\n## 5. 静态风险规则\n\n")
+        if (risks.isEmpty()) {
+            append("- 未命中 Manifest/字符串静态风险规则\n")
+        } else {
+            risks.take(30).forEach { risk ->
+                append("- [").append(risk.severity).append("] ").append(risk.title)
+                append("（").append(risk.id).append("）：").append(risk.evidence)
+                append("；建议：").append(risk.advice).append('\n')
+            }
+        }
+
+        append("\n## 6. 建议下一步\n\n")
         fingerprint.recommendations.forEach { append("- ").append(it).append('\n') }
         if (notes.isNotEmpty()) {
-            append("\n## 5. 诊断与备注\n\n")
+            append("\n## 7. 诊断与备注\n\n")
             notes.forEach { append("- ").append(it).append('\n') }
         }
     }
@@ -119,6 +156,9 @@ object ReverseReportBuilder {
         archive: List<ResolvedApk>,
         fingerprint: FingerprintResult,
         manifest: ApkManifestReader.ManifestSummary,
+        endpoints: List<EndpointCandidate>,
+        secrets: List<SecretCandidate>,
+        risks: List<RiskRule>,
         notes: List<String>
     ): JSONObject {
         val root = JSONObject()
@@ -159,6 +199,16 @@ object ReverseReportBuilder {
             put("launcherActivity", manifest.launcherActivity)
             put("error", manifest.error)
         })
+        root.put("endpoints", JSONArray(endpoints.map { endpoint ->
+            JSONObject().put("kind", endpoint.kind).put("value", endpoint.value).put("evidence", endpoint.evidence)
+        }))
+        root.put("secrets", JSONArray(secrets.map { secret ->
+            JSONObject().put("label", secret.label).put("value", secret.value).put("evidence", secret.evidence)
+        }))
+        root.put("risks", JSONArray(risks.map { risk ->
+            JSONObject().put("id", risk.id).put("severity", risk.severity).put("title", risk.title)
+                .put("evidence", risk.evidence).put("advice", risk.advice)
+        }))
         root.put("notes", JSONArray(notes))
         return root
     }
