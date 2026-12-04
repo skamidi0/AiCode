@@ -110,10 +110,7 @@ object ApkManifestReader {
     private fun ActivityInfo.toSummary() = ComponentSummary(
         name = this.name,
         exported = this.exported,
-        permission = this.permission,
-        scheme = this.scheme,
-        host = this.host,
-        pathPrefix = this.pathPrefix
+        permission = this.permission
     )
 
     private fun ServiceInfo.toSummary() = ComponentSummary(
