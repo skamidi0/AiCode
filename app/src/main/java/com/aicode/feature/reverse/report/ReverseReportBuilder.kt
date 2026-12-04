@@ -1,6 +1,7 @@
 package com.aicode.feature.reverse.report
 
 import com.aicode.feature.reverse.analysis.EndpointCandidate
+import com.aicode.feature.reverse.analysis.ReferenceCandidate
 import com.aicode.feature.reverse.analysis.RiskRule
 import com.aicode.feature.reverse.analysis.SecretCandidate
 import com.aicode.feature.reverse.triage.ComponentSummary
@@ -33,6 +34,7 @@ object ReverseReportBuilder {
         manifest: ManifestSummary,
         endpoints: List<EndpointCandidate> = emptyList(),
         secrets: List<SecretCandidate> = emptyList(),
+        references: List<ReferenceCandidate> = emptyList(),
         risks: List<RiskRule> = emptyList(),
         notes: List<String> = emptyList()
     ): ReportPaths {
@@ -44,8 +46,8 @@ object ReverseReportBuilder {
         val markdown = File(reportDir, "report.md")
         val json = File(reportDir, "report.json")
 
-        markdown.writeText(markdown(sampleName, archive, fingerprint, manifest, endpoints, secrets, risks, notes), Charsets.UTF_8)
-        json.writeText(json(archive, fingerprint, manifest, endpoints, secrets, risks, notes).toString(2), Charsets.UTF_8)
+        markdown.writeText(markdown(sampleName, archive, fingerprint, manifest, endpoints, secrets, references, risks, notes), Charsets.UTF_8)
+        json.writeText(json(archive, fingerprint, manifest, endpoints, secrets, references, risks, notes).toString(2), Charsets.UTF_8)
         return ReportPaths(markdown, json)
     }
 
@@ -56,6 +58,7 @@ object ReverseReportBuilder {
         manifest: ManifestSummary,
         endpoints: List<EndpointCandidate>,
         secrets: List<SecretCandidate>,
+        references: List<ReferenceCandidate>,
         risks: List<RiskRule>,
         notes: List<String>
     ): String = buildString {
@@ -139,6 +142,15 @@ object ReverseReportBuilder {
                 append("（证据：").append(secret.evidence).append("）\n")
             }
         }
+        if (references.isNotEmpty()) {
+            append("\n### 类型/成员引用候选\n\n")
+            append("仅来自 DEX 字符串线索；真实方法、字段和交叉引用仍以 DexSQL/DexFinder 查询为准。\n")
+            references.take(30).forEach { reference ->
+                append("- [").append(reference.kind).append("] ").append(reference.owner)
+                if (reference.member.isNotBlank()) append(" -> ").append(reference.member)
+                append("（证据：").append(reference.evidence).append("）\n")
+            }
+        }
 
         append("\n## 5. 静态风险规则\n\n")
         if (risks.isEmpty()) {
@@ -173,6 +185,7 @@ object ReverseReportBuilder {
         manifest: ManifestSummary,
         endpoints: List<EndpointCandidate>,
         secrets: List<SecretCandidate>,
+        references: List<ReferenceCandidate>,
         risks: List<RiskRule>,
         notes: List<String>
     ): JSONObject {
@@ -224,6 +237,10 @@ object ReverseReportBuilder {
         }))
         root.put("secrets", JSONArray(secrets.map { secret ->
             JSONObject().put("label", secret.label).put("value", secret.value).put("evidence", secret.evidence)
+        }))
+        root.put("references", JSONArray(references.map { reference ->
+            JSONObject().put("kind", reference.kind).put("owner", reference.owner)
+                .put("member", reference.member).put("evidence", reference.evidence)
         }))
         root.put("risks", JSONArray(risks.map { risk ->
             JSONObject().put("id", risk.id).put("severity", risk.severity).put("title", risk.title)

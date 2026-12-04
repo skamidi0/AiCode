@@ -9,6 +9,7 @@ import com.aicode.feature.agent.domain.tool.ToolPermissionPolicy
 import com.aicode.feature.agent.domain.tool.ToolResult
 import com.aicode.feature.reverse.ReverseToolsInstaller
 import com.aicode.feature.reverse.analysis.EndpointExtractor
+import com.aicode.feature.reverse.analysis.ReferenceExtractor
 import com.aicode.feature.reverse.analysis.SecurityRules
 import com.aicode.feature.reverse.report.ReverseReportBuilder
 import com.aicode.feature.reverse.triage.ApkArchiveResolver
@@ -77,6 +78,7 @@ class ReverseTriageTool @Inject constructor(
         val packers = UnpackEngine.detectPackers(archive.map { it.file })
         val endpoints = EndpointExtractor.extractUrls(fingerprint.rawStrings)
         val secrets = EndpointExtractor.extractSecrets(fingerprint.rawStrings)
+        val references = ReferenceExtractor.extract(fingerprint.rawStrings)
         val risks = SecurityRules.scanManifest(manifest) + SecurityRules.scanStrings(fingerprint.rawStrings)
         val notes = packers.map { "壳特征命中：${it.name}" } + fingerprint.recommendations
 
@@ -89,6 +91,7 @@ class ReverseTriageTool @Inject constructor(
             manifest = manifest,
             endpoints = endpoints,
             secrets = secrets,
+            references = references,
             risks = risks,
             notes = notes
         )
@@ -102,6 +105,7 @@ class ReverseTriageTool @Inject constructor(
             append("；Service：").append(manifest.services.size).append("；Receiver：").append(manifest.receivers.size)
             append("；Provider：").append(manifest.providers.size).append('\n')
             append("端点候选：").append(endpoints.size).append("；密钥候选：").append(secrets.size)
+            append("；引用候选：").append(references.size)
             append("；风险规则：").append(risks.size).append('\n')
             append("报告：").append(paths.markdown.absolutePath).append('\n')
             append("JSON：").append(paths.json.absolutePath).append('\n')
@@ -120,6 +124,7 @@ class ReverseTriageTool @Inject constructor(
                     "permissions" to JsonPrimitive(manifest.permissions.joinToString(", ")),
                     "endpointCount" to JsonPrimitive(endpoints.size),
                     "secretCount" to JsonPrimitive(secrets.size),
+                    "referenceCount" to JsonPrimitive(references.size),
                     "riskCount" to JsonPrimitive(risks.size)
                 )
             )
