@@ -42,6 +42,7 @@
 | 子代理 | 派生独立会话并行执行任务，可在设置内新建、编辑与启停，支持自定义模型与工具集（1.11.0 起）→ [文档](/guide/subagent) |
 | 插件 | 导入 `.zip` 插件包，一次为 AI 增加若干技能和子代理，统一启停、授权与卸载（预览功能）→ [文档](/guide/plugins) |
 | Shizuku 工具 | AI 的 `Shizuku` 工具：用 Shizuku 执行系统命令（1.12.0 起）→ [文档](/guide/shizuku) |
+| Android 逆向 | 样本分诊、Manifest/权限、静态反编译、原生库盘点与脱壳诊断 → [文档](/guide/reverse-engineering) |
 | 自定义提示词 | 覆盖与定制 AI 系统的提示词片段 → [文档](/guide/custom-prompts) |
 | 记忆与项目规则 | 跨会话长期记忆，以及 AGENTS.md / CLAUDE.md 项目规则 → [文档](/guide/memory) |
 

@@ -7,7 +7,8 @@ data class NativeLib(
     val abi: String,
     val name: String,
     val size: Long,
-    val jniSymbols: List<String> = emptyList()
+    val jniSymbols: List<String> = emptyList(),
+    val flags: List<String> = emptyList()
 )
 
 data class FingerprintResult(
@@ -132,6 +133,17 @@ object ApkFingerprint {
             obfuscationScore > 10 -> "Moderate"
             else -> "Low"
         }
+        val duplicateKeys = nativeLibs
+            .groupingBy { it.name to it.size }
+            .eachCount()
+            .filterValues { count -> count > 1 }
+            .keys
+        val enrichedNativeLibs = nativeLibs.map { lib ->
+            val flags = mutableListOf<String>()
+            if ((lib.name to lib.size) in duplicateKeys) flags += "duplicate"
+            if (lib.size >= 10L * 1024 * 1024) flags += "large"
+            lib.copy(flags = flags)
+        }
 
         return FingerprintResult(
             framework = framework,
@@ -140,7 +152,7 @@ object ApkFingerprint {
             diFrameworks = di,
             serialization = serialization,
             thirdPartySdks = sdks,
-            nativeLibs = nativeLibs.sortedBy { it.abi + it.name },
+            nativeLibs = enrichedNativeLibs.sortedBy { it.abi + it.name },
             obfuscationLevel = obfuscationLevel,
             obfuscationScore = obfuscationScore,
             apkCount = apks.size,

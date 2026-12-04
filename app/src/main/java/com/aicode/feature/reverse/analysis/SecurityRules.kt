@@ -145,6 +145,31 @@ object SecurityRules {
             "检查反序列化入口是否限制可反序列化类型，避免不可信对象构造。"
         ),
         RuleMarker(
+            "WEBVIEW_FILE_ACCESS", "Medium", "WebView 文件访问线索",
+            listOf("setallowfileaccess", "allowuniversalaccessfromfileurls"),
+            "确认 WebView 是否关闭本地文件访问，避免 file:// 跨域读取敏感文件。"
+        ),
+        RuleMarker(
+            "SSL_ERROR_HANDLER", "Medium", "SSL 错误处理线索",
+            listOf("onreceivedsslerror", "onreceivedsslerror"),
+            "检查 SSL 错误回调是否直接放行证书错误；生产环境不应忽略证书链或主机名问题。"
+        ),
+        RuleMarker(
+            "INSECURE_RANDOM", "Info", "弱随机数 API 线索",
+            listOf("java/util/random", "math.random"),
+            "安全敏感场景应使用 SecureRandom；普通业务随机数不按漏洞处理。"
+        ),
+        RuleMarker(
+            "SQL_QUERY", "Info", "SQL 查询拼接线索",
+            listOf("rawquery", "execsql", "sqlitedatabase"),
+            "检查 SQL 语句是否使用参数绑定，避免外部输入拼接进 WHERE 或 LIKE 条件。"
+        ),
+        RuleMarker(
+            "EXTERNAL_STORAGE", "Info", "外部存储访问线索",
+            listOf("getexternalstorage", "environment.getexternalstoragedirectory"),
+            "确认外部存储中的文件是否做了权限隔离、校验和敏感信息保护。"
+        ),
+        RuleMarker(
             "HOOK_PROTECTION", "Info", "Hook/Root 检测线索",
             listOf("frida", "xposed", "supersu", "rootbeer", "substrate"),
             "属于保护机制线索；静态结果不能判断反调试是否生效，需运行时复核。"

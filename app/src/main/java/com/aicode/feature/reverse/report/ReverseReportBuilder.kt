@@ -80,9 +80,12 @@ object ReverseReportBuilder {
         append("（分数 ").append(fingerprint.obfuscationScore).append("）\n")
         if (fingerprint.nativeLibs.isNotEmpty()) {
             append("\n### 原生库\n\n")
+            val abis = fingerprint.nativeLibs.map { it.abi }.distinct().joinToString(", ")
+            append("- ABI：").append(abis).append('\n')
             fingerprint.nativeLibs.take(40).forEach { lib ->
                 append("- ").append(lib.abi).append(" / ").append(lib.name)
                 append("（").append(lib.size / 1024).append(" KB）")
+                if (lib.flags.isNotEmpty()) append("；标记：").append(lib.flags.joinToString(", "))
                 if (lib.jniSymbols.isNotEmpty()) {
                     append("；JNI：").append(lib.jniSymbols.joinToString(", "))
                 }
@@ -187,7 +190,7 @@ object ReverseReportBuilder {
             put("nativeLibs", JSONArray().apply {
                 fingerprint.nativeLibs.forEach {
                     put(JSONObject().put("abi", it.abi).put("name", it.name).put("size", it.size)
-                        .put("jniSymbols", JSONArray(it.jniSymbols)))
+                        .put("jniSymbols", JSONArray(it.jniSymbols)).put("flags", JSONArray(it.flags)))
                 }
             })
         })
