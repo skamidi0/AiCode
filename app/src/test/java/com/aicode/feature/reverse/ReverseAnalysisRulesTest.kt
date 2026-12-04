@@ -2,6 +2,7 @@ package com.aicode.feature.reverse
 
 import com.aicode.feature.reverse.analysis.EndpointExtractor
 import com.aicode.feature.reverse.analysis.ReferenceExtractor
+import com.aicode.feature.reverse.analysis.RelationExtractor
 import com.aicode.feature.reverse.analysis.SecurityRules
 import com.aicode.feature.reverse.triage.ApkArchiveResolver
 import com.aicode.feature.reverse.triage.ApkFingerprint
@@ -89,6 +90,27 @@ class ReverseAnalysisRulesTest {
         assertTrue(references.any { it.kind == "CLASS" && it.owner == "com/example/Repository" })
         assertTrue(references.any { it.kind == "METHOD" && it.owner == "com/example/Api" && it.member == "login" })
         assertTrue(references.any { it.kind == "FIELD" && it.owner == "com/example/Model" && it.member == "name" })
+    }
+
+    @Test
+    fun relationGraphKeepsOwnerTargetMemberEdges() {
+        val strings = listOf(
+            "Lcom/example/Api;->login(Ljava/lang/String;)Lokhttp3/Response;",
+            "Lcom/example/Model;->name:Ljava/lang/String;"
+        )
+
+        val graph = RelationExtractor.extract(strings)
+
+        assertTrue(graph.nodes.any { it.className == "com/example/Api" })
+        assertTrue(graph.nodes.any { it.className == "okhttp3/Response" })
+        assertTrue(graph.edges.any {
+            it.kind == "METHOD_REF" && it.owner == "com/example/Api" &&
+                it.target == "okhttp3/Response" && it.member == "login"
+        })
+        assertTrue(graph.edges.any {
+            it.kind == "FIELD_REF" && it.owner == "com/example/Model" &&
+                it.target == "java/lang/String" && it.member == "name"
+        })
     }
 
     @Test

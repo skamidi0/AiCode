@@ -2,6 +2,7 @@ package com.aicode.feature.reverse.report
 
 import com.aicode.feature.reverse.analysis.EndpointCandidate
 import com.aicode.feature.reverse.analysis.ReferenceCandidate
+import com.aicode.feature.reverse.analysis.RelationEdge
 import com.aicode.feature.reverse.analysis.RiskRule
 import com.aicode.feature.reverse.analysis.SecretCandidate
 import com.aicode.feature.reverse.triage.ComponentSummary
@@ -35,6 +36,7 @@ object ReverseReportBuilder {
         endpoints: List<EndpointCandidate> = emptyList(),
         secrets: List<SecretCandidate> = emptyList(),
         references: List<ReferenceCandidate> = emptyList(),
+        relations: List<RelationEdge> = emptyList(),
         risks: List<RiskRule> = emptyList(),
         notes: List<String> = emptyList()
     ): ReportPaths {
@@ -46,8 +48,8 @@ object ReverseReportBuilder {
         val markdown = File(reportDir, "report.md")
         val json = File(reportDir, "report.json")
 
-        markdown.writeText(markdown(sampleName, archive, fingerprint, manifest, endpoints, secrets, references, risks, notes), Charsets.UTF_8)
-        json.writeText(json(archive, fingerprint, manifest, endpoints, secrets, references, risks, notes).toString(2), Charsets.UTF_8)
+        markdown.writeText(markdown(sampleName, archive, fingerprint, manifest, endpoints, secrets, references, relations, risks, notes), Charsets.UTF_8)
+        json.writeText(json(archive, fingerprint, manifest, endpoints, secrets, references, relations, risks, notes).toString(2), Charsets.UTF_8)
         return ReportPaths(markdown, json)
     }
 
@@ -59,6 +61,7 @@ object ReverseReportBuilder {
         endpoints: List<EndpointCandidate>,
         secrets: List<SecretCandidate>,
         references: List<ReferenceCandidate>,
+        relations: List<RelationEdge>,
         risks: List<RiskRule>,
         notes: List<String>
     ): String = buildString {
@@ -151,6 +154,16 @@ object ReverseReportBuilder {
                 append("（证据：").append(reference.evidence).append("）\n")
             }
         }
+        if (relations.isNotEmpty()) {
+            append("\n### 结构化引用关系候选\n\n")
+            append("基于 DEX 字符串中的类描述符和成员线索；未解析字节码，`extends`/`implements` 关系需完整 DEX 类模型确认。\n")
+            relations.take(30).forEach { edge ->
+                append("- [").append(edge.kind).append("] ").append(edge.owner)
+                append(" -> ").append(edge.target)
+                if (edge.member.isNotBlank()) append("；member=").append(edge.member)
+                append("（证据：").append(edge.evidence).append("）\n")
+            }
+        }
 
         append("\n## 5. 静态风险规则\n\n")
         if (risks.isEmpty()) {
@@ -189,6 +202,7 @@ object ReverseReportBuilder {
         endpoints: List<EndpointCandidate>,
         secrets: List<SecretCandidate>,
         references: List<ReferenceCandidate>,
+        relations: List<RelationEdge>,
         risks: List<RiskRule>,
         notes: List<String>
     ): JSONObject {
@@ -244,6 +258,10 @@ object ReverseReportBuilder {
         root.put("references", JSONArray(references.map { reference ->
             JSONObject().put("kind", reference.kind).put("owner", reference.owner)
                 .put("member", reference.member).put("evidence", reference.evidence)
+        }))
+        root.put("relations", JSONArray(relations.map { edge ->
+            JSONObject().put("kind", edge.kind).put("owner", edge.owner)
+                .put("target", edge.target).put("member", edge.member).put("evidence", edge.evidence)
         }))
         root.put("risks", JSONArray(risks.map { risk ->
             JSONObject().put("id", risk.id).put("severity", risk.severity).put("title", risk.title)

@@ -10,6 +10,7 @@ import com.aicode.feature.agent.domain.tool.ToolResult
 import com.aicode.feature.reverse.ReverseToolsInstaller
 import com.aicode.feature.reverse.analysis.EndpointExtractor
 import com.aicode.feature.reverse.analysis.ReferenceExtractor
+import com.aicode.feature.reverse.analysis.RelationExtractor
 import com.aicode.feature.reverse.analysis.SecurityRules
 import com.aicode.feature.reverse.report.ReverseReportBuilder
 import com.aicode.feature.reverse.triage.ApkArchiveResolver
@@ -80,6 +81,7 @@ class ReverseTriageTool @Inject constructor(
             EndpointExtractor.extractUrls(fingerprint.rawStrings)
         val secrets = EndpointExtractor.extractSecrets(fingerprint.rawStrings)
         val references = ReferenceExtractor.extract(fingerprint.rawStrings)
+        val relationGraph = RelationExtractor.extract(fingerprint.rawStrings)
         val risks = SecurityRules.scanManifest(manifest) + SecurityRules.scanStrings(fingerprint.rawStrings)
         val notes = packers.map { "壳特征命中：${it.name}" } + fingerprint.recommendations
 
@@ -93,6 +95,7 @@ class ReverseTriageTool @Inject constructor(
             endpoints = endpoints,
             secrets = secrets,
             references = references,
+            relations = relationGraph.edges,
             risks = risks,
             notes = notes
         )
@@ -107,6 +110,7 @@ class ReverseTriageTool @Inject constructor(
             append("；Provider：").append(manifest.providers.size).append('\n')
             append("端点候选：").append(endpoints.size).append("；密钥候选：").append(secrets.size)
             append("；引用候选：").append(references.size)
+            append("；关系边：").append(relationGraph.edges.size)
             append("；风险规则：").append(risks.size).append('\n')
             append("报告：").append(paths.markdown.absolutePath).append('\n')
             append("JSON：").append(paths.json.absolutePath).append('\n')
@@ -126,6 +130,7 @@ class ReverseTriageTool @Inject constructor(
                     "endpointCount" to JsonPrimitive(endpoints.size),
                     "secretCount" to JsonPrimitive(secrets.size),
                     "referenceCount" to JsonPrimitive(references.size),
+                    "relationCount" to JsonPrimitive(relationGraph.edges.size),
                     "riskCount" to JsonPrimitive(risks.size)
                 )
             )

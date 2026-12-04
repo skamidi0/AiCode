@@ -7,6 +7,7 @@ import com.aicode.feature.agent.domain.tool.ToolCapability
 import com.aicode.feature.agent.domain.tool.ToolParameter
 import com.aicode.feature.agent.domain.tool.ToolPermissionPolicy
 import com.aicode.feature.agent.domain.tool.ToolResult
+import com.aicode.feature.unpack.TraceCapabilityProbe
 import com.aicode.feature.unpack.UnpackDiagnostics
 import com.aicode.feature.workspace.domain.WorkspacePathMapper
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -26,6 +27,7 @@ class UnpackDiagnoseTool @Inject constructor(
     override val name = "UnpackDiagnose"
     override val description =
         "脱壳前预检目标应用：检查 Root、包是否安装、进程是否运行、内存 maps 是否可读、eBPF 资产是否存在、输出目录是否有 DEX；" +
+            "同时汇总非 Frida 动态观察通道（eBPF 采样、内存扫描、LSPosed 产物、网络/Binder/JNI trace）的可用性和阻塞项。" +
             "返回状态码和逐项明细，便于区分 ROOT_NOT_READY、PACKAGE_NOT_FOUND、NO_PID、MEMORY_READ_DENIED、NO_DEX_OUTPUT。"
     override val capabilities = setOf(ToolCapability.EXECUTE_COMMANDS)
     override val permissionPolicy = ToolPermissionPolicy.ASK
@@ -46,16 +48,23 @@ class UnpackDiagnoseTool @Inject constructor(
         }
 
         val report = UnpackDiagnostics.collect(context, packageName, outputDir)
+        val channels = TraceCapabilityProbe.probe(report)
         val checks = report.checks.joinToString("\n") { check ->
             val mark = if (check.ok) "✓" else "✗"
             "$mark ${check.label}：${check.detail}"
+        }
+        val channelText = channels.joinToString("\n") { channel ->
+            val mark = if (channel.available) "✓" else "✗"
+            "$mark ${channel.label}（${channel.id}）：${channel.blocker.ifBlank { "可用" }}"
         }
         return ToolResult.Success(
             JsonObject(
                 mapOf(
                     "statusCode" to JsonPrimitive(report.statusCode),
                     "summary" to JsonPrimitive(report.summary),
-                    "checks" to JsonPrimitive(checks)
+                    "checks" to JsonPrimitive(checks),
+                    "traceChannels" to JsonPrimitive(channelText),
+                    "availableChannelCount" to JsonPrimitive(channels.count { it.available })
                 )
             )
         )
