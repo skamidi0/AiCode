@@ -44,6 +44,7 @@ import com.aicode.feature.agent.domain.tool.reverse.DdcTool
 import com.aicode.feature.agent.domain.tool.reverse.DexFinderTool
 import com.aicode.feature.agent.domain.tool.reverse.DexSqlTool
 import com.aicode.feature.agent.domain.tool.reverse.R2Tool
+import com.aicode.feature.agent.domain.tool.reverse.ReverseTriageTool
 import com.aicode.feature.agent.domain.tool.unpack.RuntimeTraceTool
 import com.aicode.feature.agent.domain.tool.unpack.UnpackApkTool
 import com.aicode.feature.agent.domain.tool.unpack.UnpackDiagnoseTool
@@ -112,6 +113,7 @@ import com.aicode.feature.settings.data.repository.DefaultModelSettingsRepositor
 import com.aicode.feature.settings.data.repository.TitleModelSettingsRepository
 import com.aicode.feature.workspace.data.local.dao.RemoteConnectionDao
 import com.aicode.feature.workspace.data.repository.WorkspaceRepository
+import com.aicode.feature.unpack.RuntimeTraceSettingsRepository
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -391,6 +393,7 @@ object AgentModule {
         ddcTool: DdcTool,
         dexFinderTool: DexFinderTool,
         unpackDiagnoseTool: UnpackDiagnoseTool,
+        reverseTriageTool: ReverseTriageTool,
         runtimeTraceTool: RuntimeTraceTool,
         terminalSessionTool: TerminalSessionTool,
         listFilesTool: ListFilesTool,
@@ -425,6 +428,7 @@ object AgentModule {
             register("Ddc", ddcTool)
             register("DexFinder", dexFinderTool)
             register("UnpackDiagnose", unpackDiagnoseTool)
+            register("ReverseTriage", reverseTriageTool)
             register("RuntimeTrace", runtimeTraceTool)
             register("terminal", terminalSessionTool)
             register("list", listFilesTool)

@@ -158,7 +158,7 @@ class ReverseAnalysisRulesTest {
         val file = File.createTempFile("empty-reverse", ".apk")
         file.writeBytes(ByteArray(0))
 
-        val result = ApkFingerprint.analyze(listOf(ResolvedApk(file, "single-apk", file.name)))
+        val result = ApkFingerprint.analyze(listOf(ResolvedApk(file, "single-apk", file.name))).fingerprint
 
         assertEquals(0, result.dexCount)
         assertEquals("Unknown", result.framework)
@@ -214,7 +214,7 @@ class ReverseAnalysisRulesTest {
             zip.closeEntry()
         }
 
-        val result = ApkFingerprint.analyze(listOf(ResolvedApk(apk, "single-apk", apk.name)))
+        val result = ApkFingerprint.analyze(listOf(ResolvedApk(apk, "single-apk", apk.name))).fingerprint
 
         assertEquals(1, result.nativeLibs.size)
         assertTrue(result.nativeLibs.first().flags.contains("missing-arm64-abi"))

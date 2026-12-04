@@ -23,8 +23,12 @@ data class FingerprintResult(
     val obfuscationScore: Int,
     val apkCount: Int,
     val dexCount: Int,
-    val rawStrings: List<String>,
     val recommendations: List<String>
+)
+
+data class FingerprintOutput(
+    val fingerprint: FingerprintResult,
+    val strings: List<String>
 )
 
 /**
@@ -85,7 +89,7 @@ object ApkFingerprint {
         Marker("SecNeo", listOf("com/secneo/"))
     )
 
-    fun analyze(apks: List<ResolvedApk>): FingerprintResult {
+    fun analyze(apks: List<ResolvedApk>): FingerprintOutput {
         val entries = mutableListOf<String>()
         val strings = mutableSetOf<String>()
         var dexCount = 0
@@ -155,7 +159,7 @@ object ApkFingerprint {
             lib.copy(flags = flags)
         }
 
-        return FingerprintResult(
+        val fingerprint = FingerprintResult(
             framework = framework,
             frameworkEvidence = frameworkEvidence,
             httpStack = http,
@@ -167,9 +171,9 @@ object ApkFingerprint {
             obfuscationScore = obfuscationScore,
             apkCount = apks.size,
             dexCount = dexCount,
-            rawStrings = strings.toList(),
             recommendations = recommend(framework, sdks, obfuscationLevel)
         )
+        return FingerprintOutput(fingerprint, strings.toList())
     }
 
     private fun detectFramework(entries: List<String>, strings: List<String>): String {

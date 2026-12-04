@@ -7,7 +7,8 @@ import javax.inject.Singleton
 
 data class RuntimeTraceSettings(
     val binderTraceEnabled: Boolean = false,
-    val networkRecorderEnabled: Boolean = false
+    val networkRecorderEnabled: Boolean = false,
+    val dexModelEnabled: Boolean = false
 )
 
 /** 运行时观察开关持久化；开关只允许 AI 调用，真正执行前仍需重新检测 Root。 */
@@ -28,16 +29,19 @@ class RuntimeTraceSettingsRepository @Inject constructor(
         prefs.edit()
             .putBoolean(KEY_BINDER, next.binderTraceEnabled)
             .putBoolean(KEY_NETWORK, next.networkRecorderEnabled)
+            .putBoolean(KEY_DEX_MODEL, next.dexModelEnabled)
             .apply()
     }
 
     private fun load() = RuntimeTraceSettings(
         binderTraceEnabled = prefs.getBoolean(KEY_BINDER, false),
-        networkRecorderEnabled = prefs.getBoolean(KEY_NETWORK, false)
+        networkRecorderEnabled = prefs.getBoolean(KEY_NETWORK, false),
+        dexModelEnabled = prefs.getBoolean(KEY_DEX_MODEL, false)
     )
 
     private companion object {
         const val KEY_BINDER = "binder_trace_enabled"
         const val KEY_NETWORK = "network_recorder_enabled"
+        const val KEY_DEX_MODEL = "dex_model_enabled"
     }
 }
