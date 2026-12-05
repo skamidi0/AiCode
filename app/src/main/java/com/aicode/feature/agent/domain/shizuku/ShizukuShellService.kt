@@ -56,6 +56,7 @@ class ShizukuShellService : IShizukuShellService.Stub() {
 
     companion object {
         const val KEY_OUTPUT = "output"
+        const val KEY_OUTPUT_FD = "outputFd"
         const val KEY_EXIT_CODE = "exitCode"
 
         /** 命令超时（进程被强杀）时的退出码。 */
