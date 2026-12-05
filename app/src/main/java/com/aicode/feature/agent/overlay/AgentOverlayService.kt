@@ -7,6 +7,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
 import android.view.MotionEvent
 import android.os.Build
 import android.os.Handler
@@ -16,7 +17,6 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
-import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -66,12 +66,13 @@ class AgentOverlayService : Service() {
     private var ballView: TextView? = null
     private var panelView: LinearLayout? = null
     private var panelTitle: TextView? = null
+    private var panelSubtitle: TextView? = null
     private var panelStatus: TextView? = null
     private var panelPending: TextView? = null
     private var panelPhone: TextView? = null
     private var panelApprovalRow: LinearLayout? = null
-    private var panelAllowButton: Button? = null
-    private var panelRejectButton: Button? = null
+    private var panelAllowButton: TextView? = null
+    private var panelRejectButton: TextView? = null
     private var touchStartX = 0f
     private var touchStartY = 0f
     private var initialX = 0
@@ -97,6 +98,7 @@ class AgentOverlayService : Service() {
     override fun onCreate() {
         super.onCreate()
         createChannel()
+        foreground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
         ProcessLifecycleOwner.get().lifecycle.addObserver(lifecycleObserver)
         if (!startForegroundSafely()) return
 
@@ -139,16 +141,23 @@ class AgentOverlayService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun applyVisibility() {
-        val shouldShow = currentSettings.overlayEnabled &&
-            Settings.canDrawOverlays(this) &&
-            (!currentSettings.backgroundOnly || !foreground)
-        if (!shouldShow) {
+        val overlayPermitted = Settings.canDrawOverlays(this)
+        if (!currentSettings.overlayEnabled || !overlayPermitted) {
             FileLogger.i(
                 TAG,
-                "悬浮球暂不显示：enabled=${currentSettings.overlayEnabled}, overlayPermission=${Settings.canDrawOverlays(this)}, backgroundOnly=${currentSettings.backgroundOnly}, foreground=$foreground"
+                "悬浮窗停止显示：enabled=${currentSettings.overlayEnabled}, overlayPermission=$overlayPermitted"
             )
             removeViews()
             handler.postDelayed({ if (!hasViews()) stopSelf() }, EMPTY_STOP_DELAY_MS)
+            return
+        }
+        val shouldShow = !currentSettings.backgroundOnly || !foreground
+        if (!shouldShow) {
+            FileLogger.i(
+                TAG,
+                "悬浮窗在主应用前台隐藏：backgroundOnly=${currentSettings.backgroundOnly}, foreground=$foreground"
+            )
+            removeViews()
             return
         }
         if (ballView == null && panelView == null) showBall()
@@ -158,12 +167,18 @@ class AgentOverlayService : Service() {
 
     private fun showBall() {
         removeViews()
+        val size = dp(currentSettings.ballSizeDp)
         val ball = TextView(this).apply {
             text = "AI"
-            textSize = 16f
+            textSize = 15f
             gravity = android.view.Gravity.CENTER
-            setTextColor(0xFFFFFFFF.toInt())
-            setBackgroundResource(android.R.drawable.dialog_holo_dark_frame)
+            setTextColor(0xFF93C5FD.toInt())
+            elevation = dp(8).toFloat()
+            background = GradientDrawable().apply {
+                cornerRadius = size / 2f
+                setColor(0xF21B1D22.toInt())
+                setStroke(dp(1), 0x22FFFFFF.toInt())
+            }
             alpha = currentSettings.opacity
             setOnClickListener {
                 if (System.currentTimeMillis() - lastDragUpTime > DRAG_CLICK_THRESHOLD_MS) toggle()
@@ -172,7 +187,6 @@ class AgentOverlayService : Service() {
             setOnTouchListener { _, event -> handleBallTouch(event); false }
             contentDescription = "Agent 悬浮窗，拖动移动位置，点击展开或收起，长按关闭"
         }
-        val size = dp(currentSettings.ballSizeDp)
         val params = WindowManager.LayoutParams(
             size,
             size,
@@ -238,38 +252,66 @@ class AgentOverlayService : Service() {
         removeViews()
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(14))
+            setPadding(dp(18), dp(16), dp(18), dp(16))
             alpha = currentSettings.opacity
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(0xF2202124.toInt())
-                cornerRadius = dp(18).toFloat()
+            elevation = dp(12).toFloat()
+            background = GradientDrawable().apply {
+                setColor(0xF21B1D22.toInt())
+                cornerRadius = dp(24).toFloat()
+            }
+        }
+        val badge = TextView(this).apply {
+            text = "✓"
+            gravity = android.view.Gravity.CENTER
+            setTextColor(0xFFFFFFFF.toInt())
+            textSize = 14f
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(0xFF2563EB.toInt())
             }
         }
         val title = TextView(this).apply {
-            text = "AI 运行状态"
+            text = "后台审批"
             setTextColor(0xFFFFFFFF.toInt())
             textSize = 16f
+            maxLines = 1
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         }
-        val minimizeButton = TextView(this).apply {
-            text = "收起"
+        val subtitle = TextView(this).apply {
+            text = "暂无待审批"
             setTextColor(0xFF9CA3AF.toInt())
             textSize = 12f
-            setPadding(dp(10), dp(2), dp(4), dp(2))
+            maxLines = 1
+            setPadding(0, dp(2), 0, 0)
+        }
+        val titleColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), 0, dp(10), 0)
+        }
+        titleColumn.addView(title)
+        titleColumn.addView(subtitle)
+        val minimizeButton = TextView(this).apply {
+            text = "−"
+            setTextColor(0xFF9CA3AF.toInt())
+            textSize = 20f
+            gravity = android.view.Gravity.CENTER
+            setPadding(dp(10), dp(0), dp(4), dp(0))
             setOnClickListener { showBall() }
         }
         val closeButton = TextView(this).apply {
-            text = "关闭"
-            setTextColor(0xFFEF4444.toInt())
-            textSize = 12f
-            setPadding(dp(4), dp(2), dp(10), dp(2))
+            text = "×"
+            setTextColor(0xFF9CA3AF.toInt())
+            textSize = 18f
+            gravity = android.view.Gravity.CENTER
+            setPadding(dp(4), dp(0), dp(10), dp(0))
             setOnClickListener { closeOverlay() }
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        header.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(badge, LinearLayout.LayoutParams(dp(28), dp(28)))
+        header.addView(titleColumn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         header.addView(minimizeButton)
         header.addView(closeButton)
 
@@ -290,12 +332,13 @@ class AgentOverlayService : Service() {
         }
         val approvalRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(8), 0, 0)
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, 0)
         }
-        val allowButton = Button(this).apply { text = "允许" }
-        val rejectButton = Button(this).apply { text = "拒绝" }
-        approvalRow.addView(allowButton)
-        approvalRow.addView(rejectButton)
+        val allowButton = pillButton("允许一次", true)
+        val rejectButton = pillButton("拒绝", false)
+        approvalRow.addView(allowButton, rowWeightParams())
+        approvalRow.addView(rejectButton, rowWeightParams())
 
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         body.addView(status)
@@ -308,15 +351,14 @@ class AgentOverlayService : Service() {
         }
         val maxPanelHeight = (resources.displayMetrics.heightPixels * 0.42f).toInt()
 
-        val openApp = Button(this).apply {
-            text = "打开应用处理"
+        val openApp = pillButton("打开应用处理", true).apply {
             setOnClickListener { openMainApp() }
         }
         panel.addView(header)
         panel.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, maxPanelHeight))
         panel.addView(openApp, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
+            dp(38)
         ).apply { topMargin = dp(10) })
 
         val params = WindowManager.LayoutParams(
@@ -333,6 +375,7 @@ class AgentOverlayService : Service() {
             .onFailure { FileLogger.w(TAG, "添加悬浮面板失败", it); stopSelf() }
         panelView = panel
         panelTitle = title
+        panelSubtitle = subtitle
         panelStatus = status
         panelPending = pending
         panelPhone = phone
@@ -353,10 +396,20 @@ class AgentOverlayService : Service() {
                 state.active -> "AI"
                 else -> "·"
             }
+            ball.setTextColor(when {
+                pendingCount > 0 -> 0xFFFCA5A5.toInt()
+                state.active -> 0xFF93C5FD.toInt()
+                else -> 0xFF9CA3AF.toInt()
+            })
             return
         }
-        panelStatus?.text = if (state.running.isEmpty()) {
-            "当前没有正在运行的会话"
+        panelSubtitle?.text = when {
+            state.pending.isNotEmpty() -> "${state.pending.size} 个待审批"
+            state.active -> "${state.running.size} 个会话运行中"
+            else -> "暂无待审批"
+        }
+        panelStatus?.text = if (state.running.isEmpty() && state.pending.isEmpty()) {
+            "暂无待审批请求\n有新的授权请求时会自动展开。"
         } else {
             state.running.joinToString("\n") { "${it.title}：${it.label}" }
         }
@@ -432,6 +485,7 @@ class AgentOverlayService : Service() {
         ballView = null
         panelView = null
         panelTitle = null
+        panelSubtitle = null
         panelStatus = null
         panelPending = null
         panelPhone = null
@@ -473,6 +527,23 @@ class AgentOverlayService : Service() {
             NotificationManager.IMPORTANCE_LOW
         ).apply { description = "展示 AI 运行进度和待审批事项" }
         manager.createNotificationChannel(channel)
+    }
+
+    private fun pillButton(text: String, filled: Boolean): TextView = TextView(this).apply {
+        this.text = text
+        gravity = android.view.Gravity.CENTER
+        textSize = 12f
+        setTextColor(if (filled) 0xFFFFFFFF.toInt() else 0xFFD1D5DB.toInt())
+        background = GradientDrawable().apply {
+            cornerRadius = dp(19).toFloat()
+            setColor(if (filled) 0xFF2563EB.toInt() else 0xFF2A2D33.toInt())
+        }
+        setPadding(dp(10), dp(8), dp(10), dp(8))
+    }
+
+    private fun rowWeightParams() = LinearLayout.LayoutParams(0, dp(38), 1f).apply {
+        leftMargin = dp(6)
+        rightMargin = dp(6)
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
