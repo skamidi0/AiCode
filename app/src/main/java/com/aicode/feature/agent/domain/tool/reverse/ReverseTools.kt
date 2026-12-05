@@ -220,6 +220,54 @@ class DaeTool @Inject constructor(
     }
 }
 
+/** Blutter：Flutter Dart AOT snapshot（libapp.so）反编译/导出分析结果。 */
+class BlutterTool @Inject constructor(
+    private val installer: ReverseToolsInstaller,
+    private val pathMapper: WorkspacePathMapper
+) : AgentTool() {
+    override val name = "Blutter"
+    override val description =
+        "用 Blutter 分析 Android Flutter ARM64 应用：输入 APK，或已解压的含 libapp.so/libflutter.so 的 arm64-v8a 目录；" +
+            "输出汇编、对象池、pp.txt 和 Frida 脚本。extraArgs 可传 '--rebuild' 或 '--no-analysis'。" +
+            "首次分析会按 Dart 版本编译 Dart VM，耗时较长；容器需 Debian 13+/Ubuntu 24.04+，g++>=13。需先安装 Blutter。"
+    override val capabilities = setOf(ToolCapability.EXECUTE_COMMANDS)
+    override val permissionPolicy = ToolPermissionPolicy.ASK
+    override val isAvailable: Boolean
+        get() = installer.isContainerReady() && installer.isBlutterReady()
+    override val parameters: Map<String, ToolParameter> = mapOf(
+        "filePath" to ToolParameter("filePath", ParameterType.STRING, "当前 App 可读的 APK，或包含 libapp.so/libflutter.so 的 arm64-v8a 目录；工具自动暂存，无需手动复制"),
+        "extraArgs" to ToolParameter(
+            "extraArgs", ParameterType.STRING, "附加 Blutter 参数，如 --rebuild、--no-analysis", required = false
+        ),
+        "timeoutSeconds" to ToolParameter(
+            "timeoutSeconds", ParameterType.INTEGER, "超时秒数，默认 900", required = false
+        )
+    )
+
+    override suspend fun execute(args: Map<String, JsonElement>): ToolResult {
+        val path = args["filePath"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        if (path.isBlank()) return ToolResult.Error("缺少参数：filePath", code = "BAD_ARGS")
+        val file = resolveReverseTarget(pathMapper, path)
+        if (!file.exists()) return missingReverseFile(path)
+        if (!file.canRead()) return unreadableReverseFile(path)
+        if (!installer.isBlutterReady()) return ToolResult.Error(
+            "Blutter 未安装：先到「设置 → 逆向分析」点安装", code = "TOOL_NOT_INSTALLED"
+        )
+        if (!installer.isContainerReady()) return ToolResult.Error(
+            "容器未就绪：先在终端完成容器初始化", code = "CONTAINER_NOT_READY"
+        )
+        val extraArgs = args["extraArgs"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val timeout = (args["timeoutSeconds"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 900L)
+            .coerceIn(10L, 900L) * 1000L
+        val out = try {
+            installer.runBlutter(file, extraArgs, timeout)
+        } catch (e: Exception) {
+            return ToolResult.Error("读取目标文件失败：${e.message ?: e.javaClass.simpleName}", code = "TARGET_READ_FAILED")
+        }
+        return ToolResult.Success(JsonPrimitive(out.ifBlank { "(无输出)" }))
+    }
+}
+
 /** dexfinder：方法/字段/字符串检索、调用链追踪、ProGuard/R8 mapping 反混淆。 */
 class DexFinderTool @Inject constructor(
     private val installer: ReverseToolsInstaller,

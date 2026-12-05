@@ -25,7 +25,7 @@
 - AI 配置目录为 `~/.aicode`；工具完整输出日志在 `~/.aicode/tool-output/...`。
 
 ## 逆向样本路径与权限边界
-- `R2`、`Ddc`、`DexSql`、`DexFinder`、`Dae`、`ReverseTriage`、`UnpackApk` 直接接收宿主上可访问的 APK/DEX/SO 绝对路径；工具内部会把已读取的样本暂存到 App 私有逆向工作区供容器使用，Agent 不要先用 Root、Shizuku 或 `cp` 手动整包复制。
+- `R2`、`Ddc`、`DexSql`、`DexFinder`、`Dae`、`Blutter`、`ReverseTriage`、`UnpackApk` 直接接收宿主上可访问的 APK/DEX/SO 或 Flutter 库目录绝对路径；工具内部会把已读取的样本暂存到 App 私有逆向工作区供容器使用，Agent 不要先用 Root、Shizuku 或 `cp` 手动整包复制。
 - 无 Root、无 Shizuku 时，只能分析当前 App 可读的样本：App 私有目录/产物目录、已授权的公共存储文件，或通过系统文件选择器提供的副本；不要假设能直接读取其他应用的 `/data/app` 私有目录。
 - Shizuku 以 shell 身份辅助执行系统命令、查询或导出系统允许访问的安装包；它不能替代 Root，也不能读取其他进程内存。受 SELinux 限制的安装包，应让用户先导出 APK 副本，而不是反复重试路径。
 - Root 只用于特权目录访问和进程内存 dump；加固包的内存脱壳需要 Root。没有 Root 时 `mode=memory` 不可用，只能做 `mode=static` 的静态提取。

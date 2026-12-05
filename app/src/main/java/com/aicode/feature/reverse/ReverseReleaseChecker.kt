@@ -21,12 +21,17 @@ object ReverseToolCatalog {
     const val DAE = "dae"
     const val DDC = "ddc"
     const val DEXFINDER = "dexfinder"
+    const val BLUTTER = "blutter"
 
     const val R2_VERSION = "6.2.6"
     const val DEXSQL_VERSION = "0.1.1"
     const val DAE_VERSION = "0.1.17"
     const val DDC_VERSION = "0.1.35"
     const val DEXFINDER_VERSION = "0.4.0"
+    const val BLUTTER_VERSION = "4a60ac648bf4"
+    const val BLUTTER_BRANCH = "main"
+
+    enum class ToolSource { RELEASE, GIT }
 
     data class ToolSpec(
         val id: String,
@@ -36,20 +41,33 @@ object ReverseToolCatalog {
         val currentTag: String,
         val currentAssetName: String,
         val currentSha256: String,
-        val assetMatcher: (String) -> Boolean
+        val assetMatcher: (String) -> Boolean,
+        val source: ToolSource = ToolSource.RELEASE,
+        val branch: String = "main"
     ) {
         fun matchesAsset(name: String): Boolean = assetMatcher(name)
 
         fun normalizeVersion(tag: String): String = tag.trim().removePrefix("v")
 
-        fun defaultRelease(): ReverseReleaseInfo = ReverseReleaseInfo(
-            toolId = id,
-            version = currentVersion,
-            assetName = currentAssetName,
-            downloadUrl = "https://github.com/$repo/releases/download/$currentTag/$currentAssetName",
-            releaseUrl = "https://github.com/$repo/releases/tag/$currentTag",
-            sha256 = currentSha256
-        )
+        fun defaultRelease(): ReverseReleaseInfo = if (source == ToolSource.GIT) {
+            ReverseReleaseInfo(
+                toolId = id,
+                version = currentVersion,
+                assetName = "",
+                downloadUrl = "https://github.com/$repo.git",
+                releaseUrl = "https://github.com/$repo/tree/$branch",
+                sha256 = ""
+            )
+        } else {
+            ReverseReleaseInfo(
+                toolId = id,
+                version = currentVersion,
+                assetName = currentAssetName,
+                downloadUrl = "https://github.com/$repo/releases/download/$currentTag/$currentAssetName",
+                releaseUrl = "https://github.com/$repo/releases/tag/$currentTag",
+                sha256 = currentSha256
+            )
+        }
     }
 
     val SPECS: List<ToolSpec> = listOf(
@@ -102,6 +120,18 @@ object ReverseToolCatalog {
             currentAssetName = "dexfinder-linux-arm64.tar.gz",
             currentSha256 = "a94eff0772aa00159106a8bf6e2476929bd408afde8dfb5881642bc7d34fe877",
             assetMatcher = { it.contains("linux-arm64.tar.gz") }
+        ),
+        ToolSpec(
+            id = BLUTTER,
+            label = "Blutter",
+            repo = "worawit/blutter",
+            currentVersion = BLUTTER_VERSION,
+            currentTag = BLUTTER_BRANCH,
+            currentAssetName = "",
+            currentSha256 = "",
+            assetMatcher = { false },
+            source = ToolSource.GIT,
+            branch = BLUTTER_BRANCH
         )
     )
 
@@ -140,6 +170,7 @@ class ReverseReleaseChecker @Inject constructor(
     }
 
     private fun checkOne(spec: ReverseToolCatalog.ToolSpec): ReverseReleaseInfo {
+        if (spec.source == ReverseToolCatalog.ToolSource.GIT) return checkGit(spec)
         val json = fetchLatest(spec.repo)
         val tag = json.optString("tag_name").trim()
         if (tag.isBlank()) error("${spec.label}：Release 没有 tag")
@@ -170,8 +201,28 @@ class ReverseReleaseChecker @Inject constructor(
         )
     }
 
-    private fun fetchLatest(repo: String): JSONObject {
-        val api = "https://api.github.com/repos/$repo/releases/latest"
+    private fun checkGit(spec: ReverseToolCatalog.ToolSpec): ReverseReleaseInfo {
+        val api = "https://api.github.com/repos/${spec.repo}/commits/${spec.branch}"
+        val json = fetchJson(api)
+        val sha = json.optString("sha").trim()
+        if (sha.length < 12) error("${spec.label}：提交 SHA 为空")
+        val commit = json.optJSONObject("commit")
+        val date = commit?.optJSONObject("author")?.optString("date").orEmpty()
+        return ReverseReleaseInfo(
+            toolId = spec.id,
+            version = sha.take(12),
+            assetName = "",
+            downloadUrl = "https://github.com/${spec.repo}.git",
+            releaseUrl = json.optString("html_url").ifBlank { "https://github.com/${spec.repo}/tree/${spec.branch}" },
+            sha256 = "",
+            publishedAt = date.takeIf { it.isNotBlank() }
+        )
+    }
+
+    private fun fetchLatest(repo: String): JSONObject =
+        fetchJson("https://api.github.com/repos/$repo/releases/latest")
+
+    private fun fetchJson(api: String): JSONObject {
         // 检查更新只走能代理 GitHub API 的镜像；纯下载镜像会在这一步被过滤掉，避免白等超时。
         // 即使镜像不可用，仍保留官方直连和 gh-proxy 兜底。
         val configured = downloadSettings.candidatesFor(api, requireApiCapable = true).map { it.url }
@@ -185,7 +236,7 @@ class ReverseReleaseChecker @Inject constructor(
                 lastError = t
             }
         }
-        throw lastError ?: IllegalStateException("无法检查 $repo")
+        throw lastError ?: IllegalStateException("无法检查 GitHub API：$api")
     }
 
     private fun readText(url: String): String {
