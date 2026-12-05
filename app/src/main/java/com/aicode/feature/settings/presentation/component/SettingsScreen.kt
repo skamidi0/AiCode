@@ -300,6 +300,7 @@ fun SettingsScreen(
     val agentSoundEnabled by viewModel.agentSoundEnabled.collectAsStateWithLifecycle()
     val liveNotificationEnabled by viewModel.liveNotificationEnabled.collectAsStateWithLifecycle()
     val approvalNotificationEnabled by viewModel.approvalNotificationEnabled.collectAsStateWithLifecycle()
+    val phoneControlSettings by viewModel.phoneControlSettings.collectAsStateWithLifecycle()
     val autoRemoveStaleModels by viewModel.autoRemoveStaleModels.collectAsStateWithLifecycle()
     val startupSessionMode by viewModel.startupSessionMode.collectAsStateWithLifecycle()
     val firstByteTimeoutSec by viewModel.firstByteTimeoutSec.collectAsStateWithLifecycle()
@@ -1755,7 +1756,14 @@ fun SettingsScreen(
                     liveNotificationEnabled = liveNotificationEnabled,
                     onToggleLiveNotification = { viewModel.setLiveNotificationEnabled(it) },
                     approvalNotificationEnabled = approvalNotificationEnabled,
-                    onToggleApprovalNotification = { viewModel.setApprovalNotificationEnabled(it) }
+                    onToggleApprovalNotification = { viewModel.setApprovalNotificationEnabled(it) },
+                    phoneControlSettings = phoneControlSettings,
+                    onToggleOverlayEnabled = { viewModel.setOverlayEnabled(it) },
+                    onTogglePhoneControlEnabled = { viewModel.setPhoneControlEnabled(it) },
+                    onBallSizeChange = { viewModel.setOverlayBallSizeDp(it) },
+                    onOpacityChange = { viewModel.setOverlayOpacity(it) },
+                    onToggleAutoCollapse = { viewModel.setOverlayAutoCollapse(it) },
+                    onToggleBackgroundOnly = { viewModel.setOverlayBackgroundOnly(it) }
                 )
                 SettingsSection.TokenStats -> TokenStatsSection(
                     state = tokenStats,

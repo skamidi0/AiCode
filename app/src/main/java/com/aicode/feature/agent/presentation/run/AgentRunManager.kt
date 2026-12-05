@@ -33,6 +33,7 @@ import com.aicode.feature.agent.domain.model.AgentMessage
 import com.aicode.feature.agent.domain.model.AgentMode
 import com.aicode.feature.agent.domain.model.GoalStatus
 import com.aicode.feature.agent.domain.notification.AgentNotificationCenter
+import com.aicode.feature.agent.overlay.AgentOverlayStatus
 import com.aicode.feature.agent.domain.notification.AgentNotificationFormatter
 import com.aicode.feature.agent.domain.notification.AgentNotificationKind
 import com.aicode.feature.agent.domain.notification.NotificationOutcome
@@ -167,6 +168,7 @@ class AgentRunManager @Inject constructor(
     private val subAgentEventBus: SubAgentEventBus,
     private val agentNotificationCenter: AgentNotificationCenter,
     private val agentDefinitionRepository: AgentDefinitionRepository,
+    private val overlayStatus: AgentOverlayStatus,
     @ApplicationContext private val context: Context
 ) {
 
@@ -343,6 +345,17 @@ class AgentRunManager @Inject constructor(
                     )
                 }
                 agentApprovalNotificationManager.update(pending)
+                overlayStatus.updatePending(
+                    pending.map { approval ->
+                        AgentOverlayStatus.PendingView(
+                            sessionId = approval.sessionId,
+                            title = approval.sessionTitle,
+                            label = approval.label,
+                            kind = approval.kind.name,
+                            requestId = approval.requestId
+                        )
+                    }
+                )
             }
         }
 
@@ -378,6 +391,15 @@ class AgentRunManager @Inject constructor(
                         )
                     }
                     agentLiveNotificationManager.update(running)
+                    overlayStatus.updateRunning(
+                        running.map { session ->
+                            AgentOverlayStatus.RunningView(
+                                sessionId = session.sessionId,
+                                title = session.title,
+                                label = session.statusLabel
+                            )
+                        }
+                    )
                 }
         }
 

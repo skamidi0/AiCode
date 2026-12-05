@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import com.aicode.core.ui.AdaptiveModalBottomSheet
 import com.aicode.core.ui.AppSwitch
 import androidx.compose.material3.Text
@@ -37,6 +38,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.aicode.R
 import com.aicode.core.theme.Spacing
 import com.aicode.feature.agent.domain.shizuku.ShizukuState
+import com.aicode.feature.phonecontrol.data.PhoneControlSettingsRepository
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Activity
 import compose.icons.feathericons.Bell
@@ -233,7 +235,14 @@ internal fun BackgroundRunSection(
     liveNotificationEnabled: Boolean,
     onToggleLiveNotification: (Boolean) -> Unit,
     approvalNotificationEnabled: Boolean,
-    onToggleApprovalNotification: (Boolean) -> Unit
+    onToggleApprovalNotification: (Boolean) -> Unit,
+    phoneControlSettings: PhoneControlSettingsRepository.PhoneControlSettings,
+    onToggleOverlayEnabled: (Boolean) -> Unit,
+    onTogglePhoneControlEnabled: (Boolean) -> Unit,
+    onBallSizeChange: (Int) -> Unit,
+    onOpacityChange: (Float) -> Unit,
+    onToggleAutoCollapse: (Boolean) -> Unit,
+    onToggleBackgroundOnly: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
     var showNotificationDeniedDialog by remember { mutableStateOf(false) }
@@ -337,6 +346,83 @@ internal fun BackgroundRunSection(
                         onCheckedChange = { enabled ->
                             toggleWithNotificationPermission(onToggleApprovalNotification, enabled)
                         }
+                    )
+                }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Monitor,
+                title = stringResource(R.string.settings_overlay_enabled),
+                subtitle = stringResource(R.string.settings_phone_control_title),
+                trailing = {
+                    AppSwitch(
+                        checked = phoneControlSettings.overlayEnabled,
+                        onCheckedChange = onToggleOverlayEnabled
+                    )
+                }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Activity,
+                title = stringResource(R.string.settings_phone_control_enabled),
+                subtitle = stringResource(R.string.phone_accessibility_description),
+                onClick = {
+                    runCatching {
+                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    }
+                },
+                trailing = {
+                    AppSwitch(
+                        checked = phoneControlSettings.phoneControlEnabled,
+                        onCheckedChange = onTogglePhoneControlEnabled
+                    )
+                }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Monitor,
+                title = stringResource(R.string.settings_overlay_ball_size),
+                trailing = {
+                    Slider(
+                        value = phoneControlSettings.ballSizeDp.toFloat(),
+                        onValueChange = { onBallSizeChange(it.toInt()) },
+                        valueRange = PhoneControlSettingsRepository.PhoneControlSettings.MIN_BALL_SIZE_DP.toFloat()..
+                            PhoneControlSettingsRepository.PhoneControlSettings.MAX_BALL_SIZE_DP.toFloat()
+                    )
+                }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Monitor,
+                title = stringResource(R.string.settings_overlay_opacity),
+                trailing = {
+                    Slider(
+                        value = phoneControlSettings.opacity,
+                        onValueChange = onOpacityChange,
+                        valueRange = PhoneControlSettingsRepository.PhoneControlSettings.MIN_OPACITY..
+                            PhoneControlSettingsRepository.PhoneControlSettings.MAX_OPACITY
+                    )
+                }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Bell,
+                title = stringResource(R.string.settings_overlay_auto_collapse),
+                trailing = {
+                    AppSwitch(
+                        checked = phoneControlSettings.autoCollapse,
+                        onCheckedChange = onToggleAutoCollapse
+                    )
+                }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Bell,
+                title = stringResource(R.string.settings_overlay_background_only),
+                trailing = {
+                    AppSwitch(
+                        checked = phoneControlSettings.backgroundOnly,
+                        onCheckedChange = onToggleBackgroundOnly
                     )
                 }
             )

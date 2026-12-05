@@ -1,0 +1,352 @@
+package com.aicode.feature.agent.overlay
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.graphics.PixelFormat
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.app.NotificationCompat
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
+import com.aicode.MainActivity
+import com.aicode.R
+import com.aicode.core.util.FileLogger
+import com.aicode.feature.phonecontrol.data.PhoneControlSettingsRepository
+import com.aicode.feature.phonecontrol.domain.PhoneControlStatus
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+
+/**
+ * Agent 进度/审批悬浮窗。
+ *
+ * 只展示现有 Agent 运行状态和待审批摘要；审批操作仍回到主 App 的 Compose 面板完成，
+ * 提问类事项需要输入内容，不适合在原生浮窗里重复实现。
+ */
+@AndroidEntryPoint
+class AgentOverlayService : Service() {
+
+    @Inject
+    lateinit var settingsRepository: PhoneControlSettingsRepository
+
+    @Inject
+    lateinit var agentStatus: AgentOverlayStatus
+
+    @Inject
+    lateinit var phoneStatus: PhoneControlStatus
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val handler = Handler(Looper.getMainLooper())
+    private val windowManager: WindowManager by lazy { getSystemService(WINDOW_SERVICE) as WindowManager }
+
+    private var ballView: TextView? = null
+    private var panelView: LinearLayout? = null
+    private var panelTitle: TextView? = null
+    private var panelStatus: TextView? = null
+    private var panelPending: TextView? = null
+    private var panelPhone: TextView? = null
+    private var expanded = false
+    private var foreground = true
+    private var currentSettings = com.aicode.feature.phonecontrol.data.PhoneControlSettings()
+
+    private val lifecycleObserver = object : DefaultLifecycleObserver {
+        override fun onStart(owner: LifecycleOwner) {
+            foreground = true
+            applyVisibility()
+        }
+
+        override fun onStop(owner: LifecycleOwner) {
+            foreground = false
+            applyVisibility()
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        createChannel()
+        ProcessLifecycleOwner.get().lifecycle.addObserver(lifecycleObserver)
+        if (!startForegroundSafely()) return
+
+        scope.launch {
+            settingsRepository.settingsFlow.collectLatest { settings ->
+                currentSettings = settings
+                applyVisibility()
+            }
+        }
+        scope.launch {
+            agentStatus.state.collectLatest { renderAgent(it) }
+        }
+        scope.launch {
+            phoneStatus.state.collectLatest { renderPhone(it) }
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_HIDE) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (!Settings.canDrawOverlays(this)) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        applyVisibility()
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        ProcessLifecycleOwner.get().lifecycle.removeObserver(lifecycleObserver)
+        handler.removeCallbacksAndMessages(null)
+        removeViews()
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun applyVisibility() {
+        val shouldShow = currentSettings.overlayEnabled &&
+            Settings.canDrawOverlays(this) &&
+            (!currentSettings.backgroundOnly || !foreground)
+        if (!shouldShow) {
+            removeViews()
+            handler.postDelayed({ if (!hasViews()) stopSelf() }, EMPTY_STOP_DELAY_MS)
+            return
+        }
+        if (ballView == null && panelView == null) showBall()
+        renderAgent(agentStatus.state.value)
+        renderPhone(phoneStatus.state.value)
+    }
+
+    private fun showBall() {
+        removeViews()
+        val ball = TextView(this).apply {
+            text = "AI"
+            textSize = 16f
+            gravity = android.view.Gravity.CENTER
+            setTextColor(0xFFFFFFFF.toInt())
+            setBackgroundResource(android.R.drawable.dialog_holo_dark_frame)
+            alpha = currentSettings.opacity
+            setOnClickListener { toggle() }
+            contentDescription = "Agent 悬浮窗，点击展开或收起"
+        }
+        val size = dp(currentSettings.ballSizeDp)
+        val params = WindowManager.LayoutParams(
+            size,
+            size,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.END
+            x = dp(12)
+            y = dp(120)
+        }
+        runCatching { windowManager.addView(ball, params) }
+            .onFailure { FileLogger.w(TAG, "添加悬浮球失败", it); stopSelf() }
+        ballView = ball
+        expanded = false
+    }
+
+    private fun toggle() {
+        if (expanded) {
+            showBall()
+        } else {
+            showPanel()
+        }
+    }
+
+    private fun showPanel() {
+        removeViews()
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            alpha = currentSettings.opacity
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xF2202124.toInt())
+                cornerRadius = dp(18).toFloat()
+            }
+        }
+        val title = TextView(this).apply {
+            text = "AI 运行状态"
+            setTextColor(0xFFFFFFFF.toInt())
+            textSize = 16f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        val status = TextView(this).apply {
+            setTextColor(0xFFD1D5DB.toInt())
+            textSize = 13f
+            setPadding(0, dp(8), 0, 0)
+        }
+        val pending = TextView(this).apply {
+            setTextColor(0xFFFCA5A5.toInt())
+            textSize = 13f
+            setPadding(0, dp(6), 0, 0)
+        }
+        val phone = TextView(this).apply {
+            setTextColor(0xFFBFDBFE.toInt())
+            textSize = 13f
+            setPadding(0, dp(6), 0, 0)
+        }
+        val openApp = Button(this).apply {
+            text = "打开应用处理"
+            setOnClickListener { openMainApp() }
+        }
+        panel.addView(title)
+        panel.addView(status)
+        panel.addView(pending)
+        panel.addView(phone)
+        panel.addView(openApp)
+
+        val params = WindowManager.LayoutParams(
+            resources.displayMetrics.widthPixels - dp(32),
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = dp(48)
+        }
+        runCatching { windowManager.addView(panel, params) }
+            .onFailure { FileLogger.w(TAG, "添加悬浮面板失败", it); stopSelf() }
+        panelView = panel
+        panelTitle = title
+        panelStatus = status
+        panelPending = pending
+        panelPhone = phone
+        expanded = true
+        renderAgent(agentStatus.state.value)
+        renderPhone(phoneStatus.state.value)
+    }
+
+    private fun renderAgent(state: AgentOverlayStatus.State) {
+        val ball = ballView
+        if (ball != null) {
+            val pendingCount = state.pending.size
+            ball.text = when {
+                pendingCount > 0 -> "!"
+                state.active -> "AI"
+                else -> "·"
+            }
+            return
+        }
+        panelStatus?.text = if (state.running.isEmpty()) {
+            "当前没有正在运行的会话"
+        } else {
+            state.running.joinToString("\n") { "${it.title}：${it.label}" }
+        }
+        panelPending?.text = if (state.pending.isEmpty()) {
+            ""
+        } else {
+            "等待审批：\n" + state.pending.joinToString("\n") { "${it.title} · ${it.label}" }
+        }
+    }
+
+    private fun renderPhone(state: PhoneControlStatus.State) {
+        if (!state.active && !state.finished) {
+            panelPhone?.text = ""
+            return
+        }
+        panelPhone?.text = buildList {
+            state.currentAction?.let { add(it) }
+            state.resultSummary?.let { add("结果：$it") }
+            addAll(state.recentSteps.drop(1).take(3))
+        }.distinct().joinToString("\n").ifBlank { "手机控制已结束" }
+    }
+
+    private fun openMainApp() {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        runCatching { startActivity(intent) }
+    }
+
+    private fun removeViews() {
+        ballView?.let { runCatching { windowManager.removeView(it) } }
+        panelView?.let { runCatching { windowManager.removeView(it) } }
+        ballView = null
+        panelView = null
+        panelTitle = null
+        panelStatus = null
+        panelPending = null
+        panelPhone = null
+    }
+
+    private fun hasViews(): Boolean = ballView != null || panelView != null
+
+    private fun startForegroundSafely(): Boolean {
+        val openApp = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            },
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_menu_view)
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText("Agent 悬浮窗运行中")
+            .setContentIntent(openApp)
+            .setOngoing(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+        return runCatching { startForeground(NOTIFICATION_ID, notification) }
+            .onFailure { FileLogger.w(TAG, "Agent 悬浮窗前台服务启动失败", it); stopSelf() }
+            .isSuccess
+    }
+
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = getSystemService(NotificationManager::class.java)
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "Agent 悬浮窗",
+            NotificationManager.IMPORTANCE_LOW
+        ).apply { description = "展示 AI 运行进度和待审批事项" }
+        manager.createNotificationChannel(channel)
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    companion object {
+        private const val TAG = "AgentOverlayService"
+        private const val CHANNEL_ID = "agent_overlay"
+        private const val NOTIFICATION_ID = 1010
+        private const val EMPTY_STOP_DELAY_MS = 1_500L
+        const val ACTION_HIDE = "com.aicode.action.HIDE_AGENT_OVERLAY"
+
+        fun show(context: Context) {
+            if (!Settings.canDrawOverlays(context)) return
+            runCatching {
+                context.startForegroundService(Intent(context, AgentOverlayService::class.java))
+            }
+        }
+
+        fun hide(context: Context) {
+            runCatching {
+                context.startService(Intent(context, AgentOverlayService::class.java).setAction(ACTION_HIDE))
+            }
+        }
+    }
+}

@@ -88,6 +88,8 @@ import com.aicode.feature.settings.data.repository.AgentSoundSettingsRepository
 import com.aicode.feature.settings.data.repository.KeepaliveSettingsRepository
 import com.aicode.feature.settings.data.repository.LiveNotificationSettingsRepository
 import com.aicode.feature.settings.data.repository.ApprovalNotificationSettingsRepository
+import com.aicode.feature.agent.overlay.AgentOverlayService
+import com.aicode.feature.phonecontrol.data.PhoneControlSettingsRepository
 import com.aicode.feature.settings.data.repository.LanguageSettingsRepository
 import com.aicode.feature.settings.data.repository.LogSettingsRepository
 import com.aicode.feature.settings.data.repository.ProxyConfig
@@ -381,6 +383,7 @@ class SettingsViewModel @Inject constructor(
     private val agentSoundSettingsRepository: AgentSoundSettingsRepository,
     private val liveNotificationSettingsRepository: LiveNotificationSettingsRepository,
     private val approvalNotificationSettingsRepository: ApprovalNotificationSettingsRepository,
+    private val phoneControlSettingsRepository: PhoneControlSettingsRepository,
     private val generalSettingsRepository: GeneralSettingsRepository,
     private val languageSettingsRepository: LanguageSettingsRepository,
     private val mcpConfigRepository: McpConfigRepository,
@@ -592,6 +595,10 @@ class SettingsViewModel @Inject constructor(
 
     private val _approvalNotificationEnabled = MutableStateFlow(false)
     val approvalNotificationEnabled: StateFlow<Boolean> = _approvalNotificationEnabled.asStateFlow()
+
+    private val _phoneControlSettings = MutableStateFlow(PhoneControlSettingsRepository.PhoneControlSettings())
+    val phoneControlSettings: StateFlow<PhoneControlSettingsRepository.PhoneControlSettings> =
+        _phoneControlSettings.asStateFlow()
 
     private val _autoRemoveStaleModels = MutableStateFlow(true)
     val autoRemoveStaleModels: StateFlow<Boolean> = _autoRemoveStaleModels.asStateFlow()
@@ -1011,6 +1018,12 @@ class SettingsViewModel @Inject constructor(
             launch {
                 approvalNotificationSettingsRepository.enabledFlow.collectLatest {
                     _approvalNotificationEnabled.value = it
+                }
+            }
+
+            launch {
+                phoneControlSettingsRepository.settingsFlow.collectLatest { settings ->
+                    _phoneControlSettings.value = settings
                 }
             }
 
@@ -2597,6 +2610,35 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             approvalNotificationSettingsRepository.setEnabled(enabled)
         }
+    }
+
+    fun setOverlayEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            phoneControlSettingsRepository.setOverlayEnabled(enabled)
+            if (enabled) AgentOverlayService.show(context) else AgentOverlayService.hide(context)
+        }
+    }
+
+    fun setPhoneControlEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            phoneControlSettingsRepository.setPhoneControlEnabled(enabled)
+        }
+    }
+
+    fun setOverlayBallSizeDp(sizeDp: Int) {
+        viewModelScope.launch { phoneControlSettingsRepository.setBallSizeDp(sizeDp) }
+    }
+
+    fun setOverlayOpacity(opacity: Float) {
+        viewModelScope.launch { phoneControlSettingsRepository.setOpacity(opacity) }
+    }
+
+    fun setOverlayAutoCollapse(enabled: Boolean) {
+        viewModelScope.launch { phoneControlSettingsRepository.setAutoCollapse(enabled) }
+    }
+
+    fun setOverlayBackgroundOnly(enabled: Boolean) {
+        viewModelScope.launch { phoneControlSettingsRepository.setBackgroundOnly(enabled) }
     }
 
     /** 拉取模型成功后是否自动移除远端已不存在的本地模型。 */

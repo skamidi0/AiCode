@@ -2523,4 +2523,13 @@
     <string name="touch_lock_unlock_cd">长按 3 秒退出防误触模式</string>
     <string name="plugin_text_action_desc">插件动作</string>
     <string name="project_tools_all_settings">全部配置</string>
+    <string name="phone_accessibility_description">允许 skimd 通过无障碍服务读取当前屏幕并在用户每次确认后模拟点击、滑动和输入，用于 AI 手机控制。不会自动解锁、填写支付码或读取密码。</string>
+    <string name="settings_phone_control_title">AI 手机控制与悬浮窗</string>
+    <string name="settings_overlay_enabled">显示 Agent 悬浮球</string>
+    <string name="settings_phone_control_enabled">启用无障碍手机控制</string>
+    <string name="settings_overlay_ball_size">悬浮球大小（dp）</string>
+    <string name="settings_overlay_opacity">悬浮窗透明度</string>
+    <string name="settings_overlay_auto_collapse">操作结束后自动收起</string>
+    <string name="settings_overlay_background_only">仅在后台显示悬浮窗</string>
+    <string name="settings_phone_control_open_accessibility">开启无障碍服务</string>
 </resources>
