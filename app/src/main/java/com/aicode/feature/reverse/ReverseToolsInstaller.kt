@@ -286,8 +286,8 @@ class ReverseToolsInstaller @Inject constructor(
                     "apt-get update -qq; " +
                     "DEBIAN_FRONTEND=noninteractive apt-get install -y -qq " +
                     "python3-pyelftools python3-requests python3-capstone git cmake ninja-build build-essential pkg-config libicu-dev libcapstone-dev; " +
-                    "ver=$(g++ -dumpversion | cut -d. -f1); " +
-                    "if [ \"${ver:-0}\" -lt 13 ]; then echo \"Blutter 需要 g++>=13，当前 g++ ${ver:-缺失}\"; exit 5; fi; " +
+                    "ver=\$(g++ -dumpversion | cut -d. -f1); " +
+                    "if [ \"\${ver:-0}\" -lt 13 ]; then echo \"Blutter 需要 g++>=13，当前 g++ \${ver:-缺失}\"; exit 5; fi; " +
                     "g++ --version | head -n1; echo __AICODE_EXIT__:0",
                 900_000L
             )
