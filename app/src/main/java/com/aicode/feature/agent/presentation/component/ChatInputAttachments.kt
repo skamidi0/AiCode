@@ -92,6 +92,7 @@ import kotlinx.coroutines.withContext
 internal fun QueuedRequestPanel(
     queuedRequests: List<QueuedRequest>,
     sessionId: String,
+    isStopping: Boolean = false,
     forceCollapse: Boolean = false,
     onRemoveQueued: (String) -> Unit,
     onMoveQueued: (Int, Int) -> Unit,
@@ -132,7 +133,10 @@ internal fun QueuedRequestPanel(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = stringResource(R.string.chat_queue_title, queuedRequests.size),
+                    text = stringResource(
+                        if (isStopping) R.string.chat_queue_title_stopping else R.string.chat_queue_title,
+                        queuedRequests.size
+                    ),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

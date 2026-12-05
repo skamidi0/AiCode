@@ -784,6 +784,7 @@ fun AIChatPanel(
     val isCompacting by viewModel.isCompacting.collectAsStateWithLifecycle()
     val retryState by viewModel.retryState.collectAsStateWithLifecycle()
     val requestQueueState by viewModel.requestQueueState.collectAsStateWithLifecycle()
+    val isStoppingPreviousRun by viewModel.isCancelling.collectAsStateWithLifecycle()
     val keySwitchState by viewModel.keySwitchState.collectAsStateWithLifecycle()
     val streamingAssistant by viewModel.streamingAssistant.collectAsStateWithLifecycle()
     val pluginThinkingLabel by viewModel.pluginThinkingLabel.collectAsStateWithLifecycle()
@@ -1859,8 +1860,11 @@ fun AIChatPanel(
                             showThinking -> TailKind.THINKING
                             else -> TailKind.NONE
                         }
-                        // 状态提示单独承载，不与交接前后的思考共用列表锚点。
-                        item(key = "__active__", contentType = "tail") {
+                        // key 必须带 tailKind：固定 key + 固定 contentType 时，Compose 会把这一个
+                        // item 当成「没变」而复用旧的测量结果。上下文超限触发自动压缩恢复时，
+                        // 流式思考项的 messageId 会被换新，旧思考项消失、新项在它位置插入，
+                        // 沿用旧测量会把这条状态提示永久卡在列表底部。
+                        item(key = "__active__:$tailKind", contentType = "tail:$tailKind") {
                             Column {
                                 when (tailKind) {
                                     TailKind.THINKING -> ThinkingBubble(label = thinkingLabel)
@@ -1976,6 +1980,7 @@ fun AIChatPanel(
                 enterToSend = settingsViewModel?.enterToSend?.collectAsStateWithLifecycle()?.value ?: false,
                 onStop = { viewModel.stopAgent() },
                 isBusy = isBusy,
+                isStoppingPreviousRun = isStoppingPreviousRun,
                 workspaceViewModel = workspaceViewModel,
                 hasRunningSessions = { viewModel.hasRunningSessionsInCurrentWorkspace() },
                 onSwitchWorkspaceConfirmed = { viewModel.stopAllAndCloseTerminal() },

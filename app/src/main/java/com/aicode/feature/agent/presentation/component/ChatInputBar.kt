@@ -155,6 +155,8 @@ internal fun ChatInputBar(
     enterToSend: Boolean = false,
     onStop: () -> Unit,
     isBusy: Boolean,
+    /** 当前会话已点停止、旧作业尚未退出；这段时间排队消息标题需要提示「随后发送」。 */
+    isStoppingPreviousRun: Boolean = false,
     workspaceViewModel: WorkspaceViewModel?,
     hasRunningSessions: () -> Boolean,
     onSwitchWorkspaceConfirmed: () -> Unit = {},
@@ -443,6 +445,7 @@ internal fun ChatInputBar(
                 QueuedRequestPanel(
                     queuedRequests = queuedRequests,
                     sessionId = sessionId,
+                    isStopping = isStoppingPreviousRun,
                     forceCollapse = forceCollapseDashboard,
                     onRemoveQueued = onRemoveQueued,
                     onMoveQueued = onMoveQueued,

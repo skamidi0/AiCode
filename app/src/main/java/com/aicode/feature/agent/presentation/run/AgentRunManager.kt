@@ -248,6 +248,10 @@ class AgentRunManager @Inject constructor(
     private val _queuedRequests = MutableStateFlow<Map<String, List<QueuedRequest>>>(emptyMap())
     val queuedRequests: StateFlow<Map<String, List<QueuedRequest>>> = _queuedRequests.asStateFlow()
 
+    /** 已点停止但 job 尚未真正退出的会话；这段真空期内请求照常排队并展示停止提示。 */
+    private val _cancellingSessions = MutableStateFlow<Set<String>>(emptySet())
+    val cancellingSessions: StateFlow<Set<String>> = _cancellingSessions.asStateFlow()
+
     private val _runningCommandSessions = MutableStateFlow<Set<String>>(emptySet())
     val runningCommandSessions: StateFlow<Set<String>> = _runningCommandSessions.asStateFlow()
 
@@ -1153,6 +1157,8 @@ class AgentRunManager @Inject constructor(
                 _reasoningDurationEvents.tryEmit(ReasoningDurationEvent(stoppedAssistant.messageId, duration))
             }
         }
+        // 先登记取消中，再取消 job；job 结束回调里会把这个标记清掉。
+        _cancellingSessions.update { it + sessionId }
         job.cancel()
         if (sessionJobs[sessionId]?.isActive != true) {
             setAgentState(sessionId, AgentUIState.Idle)
@@ -1231,6 +1237,7 @@ class AgentRunManager @Inject constructor(
         val jobs = sessionJobs.values.filter { it.isActive }
         agentNotificationCenter.clearAll()
         _queuedRequests.value = emptyMap()
+        _cancellingSessions.value = emptySet()
         goalEmptyTurnCounts.clear()
         val activeSubIds = subAgentEventBus.activeSubSessionIds.value.toList()
         activeSubIds.forEach { subAgentEventBus.release(it) }
@@ -1266,6 +1273,7 @@ class AgentRunManager @Inject constructor(
         _agentStates.update { it - sessionId }
         _runningTools.update { it - sessionId }
         _retryStates.update { it - sessionId }
+        _cancellingSessions.update { it - sessionId }
     }
 
     private fun markSubAgentRunning(subSessionId: String) {
@@ -2018,6 +2026,7 @@ class AgentRunManager @Inject constructor(
             if (isSubSession) subAgentEventBus.release(sessionId)
             if (isOwnJob) {
                 sessionJobs.remove(sessionId)
+                _cancellingSessions.update { it - sessionId }
                 streamingAssistantStore.finishRun(sessionId, runToken, System.currentTimeMillis())
             }
             _runningTools.update { it - sessionId }
@@ -2351,6 +2360,7 @@ class AgentRunManager @Inject constructor(
                         if (own) {
                             sessionJobs.remove(externalSessionId)
                             externalSessionIds.remove(externalSessionId)
+                            _cancellingSessions.update { it - externalSessionId }
                         }
                         own
                     }
