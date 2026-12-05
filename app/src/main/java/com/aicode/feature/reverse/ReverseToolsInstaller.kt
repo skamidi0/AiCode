@@ -1,6 +1,7 @@
 package com.aicode.feature.reverse
 
 import android.content.Context
+import com.aicode.feature.agent.domain.container.CommandResult
 import com.aicode.feature.agent.domain.container.ContainerInstaller
 import com.aicode.feature.agent.domain.container.LinuxContainerEngine
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -93,6 +94,12 @@ class ReverseToolsInstaller @Inject constructor(
     private suspend fun sh(command: String, timeoutMs: Long = 180_000L): String {
         if (!isContainerReady()) return "容器未就绪：请先在「终端」里完成容器初始化"
         return containerEngine.runCommandSync(command, null, timeoutMs)
+    }
+
+    /** 容器里跑一句命令并保留退出码，供依赖检查把 apt/编译器失败原因带到手机端日志。 */
+    private suspend fun shWithExit(command: String, timeoutMs: Long = 180_000L): CommandResult {
+        if (!isContainerReady()) return CommandResult("容器未就绪：请先在「终端」里完成容器初始化", null)
+        return containerEngine.runCommandSyncWithExit(command, null, timeoutMs)
     }
 
     suspend fun installR2(
@@ -279,21 +286,29 @@ class ReverseToolsInstaller @Inject constructor(
             val blutterContainer = "$CONTAINER_HOME/blutter"
 
             onLog("检查/安装 Blutter 的 Debian/Ubuntu 构建依赖…")
-            val deps = sh(
-                "set -e; " +
-                    "if [ -f /etc/alpine-release ]; then echo 'Alpine 不适合 Blutter，请使用 Ubuntu 24.04/26.04 或 Debian 13+'; exit 3; fi; " +
+            val depsResult = shWithExit(
+                "if [ -f /etc/alpine-release ]; then echo 'Alpine 不适合 Blutter，请使用 Ubuntu 24.04/26.04 或 Debian 13+'; exit 3; fi; " +
                     "if ! command -v apt-get >/dev/null 2>&1; then echo 'Blutter 需要 apt-get 环境（Debian/Ubuntu）'; exit 4; fi; " +
-                    "apt-get update -qq; " +
-                    "DEBIAN_FRONTEND=noninteractive apt-get install -y -qq " +
-                    "python3-pyelftools python3-requests python3-capstone git cmake ninja-build build-essential pkg-config libicu-dev libcapstone-dev; " +
+                    ". /etc/os-release 2>/dev/null || true; " +
+                    "echo \"OS: \${PRETTY_NAME:-unknown}\"; " +
+                    "echo \"ARCH: \$(uname -m)\"; " +
+                    "if [ -f /root/.aicode/lib/env-common.sh ]; then . /root/.aicode/lib/env-common.sh; detect_pmgr; pick_mirror; setup_mirror || true; fi; " +
+                    "apt-get update -y || exit 6; " +
+                    "DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends -qq " +
+                    "python3-pyelftools python3-requests git cmake ninja-build build-essential pkg-config libicu-dev libcapstone-dev || exit 7; " +
+                    "if ! command -v g++ >/dev/null 2>&1; then echo '缺少 g++ 编译器'; exit 8; fi; " +
                     "ver=\$(g++ -dumpversion | cut -d. -f1); " +
-                    "if [ \"\${ver:-0}\" -lt 13 ]; then echo \"Blutter 需要 g++>=13，当前 g++ \${ver:-缺失}\"; exit 5; fi; " +
+                    "if [ \"\${ver:-0}\" -lt 13 ]; then echo \"Blutter 需要 g++>=13，当前 g++ 版本=\${ver:-缺失}；请切换到内置 Ubuntu 24.04 或 Debian 13+ 容器后重试\"; exit 5; fi; " +
                     "g++ --version | head -n1; echo __AICODE_EXIT__:0",
                 900_000L
             )
+            val deps = depsResult.output
             onLog(deps.take(600))
             if (!deps.contains("__AICODE_EXIT__:0")) {
-                error("当前容器不满足 Blutter 环境要求")
+                val detail = deps.trim().ifBlank {
+                    "命令退出码=${depsResult.exitCode ?: "null"}，且没有返回诊断输出"
+                }
+                error("Blutter 环境准备失败（退出码 ${depsResult.exitCode ?: "未知"}）：${detail.takeLast(1_000)}")
             }
 
             val existingRepo = File(blutterDir, ".git").isDirectory
