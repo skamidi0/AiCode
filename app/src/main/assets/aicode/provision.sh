@@ -8,7 +8,7 @@
 # 由 App 启动时提取到 ~/.aicode/provision.sh（容器内 /root/.aicode/provision.sh，经 -b 绑定可见）；
 # 公共能力（包管理器探测/包名映射/版本探测/换源/场景）在 lib/env-common.sh，与本脚本一并提取。
 # 修改包清单/安装逻辑/镜像源后，需同步在 LinuxContainerEngine.PROVISION_VERSION 上 +1 触发存量设备重跑。
-# 内置 rootfs 为 Ubuntu 22.04（apt 系）；Alpine 分支逻辑仅用于用户自定义镜像。
+# 内置 rootfs 为 Ubuntu 24.04（apt 系）；Alpine 分支逻辑仅用于用户自定义镜像。
 # ContainerInstaller.INSTALL_VERSION 是「是否需要重装」的标记，刻意与 assets 的发行版版本解耦。
 
 PROVISION_VERSION="provision-script-v10"

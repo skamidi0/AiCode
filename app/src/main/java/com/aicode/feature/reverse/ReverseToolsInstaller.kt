@@ -286,11 +286,13 @@ class ReverseToolsInstaller @Inject constructor(
                     "apt-get update -qq; " +
                     "DEBIAN_FRONTEND=noninteractive apt-get install -y -qq " +
                     "python3-pyelftools python3-requests python3-capstone git cmake ninja-build build-essential pkg-config libicu-dev libcapstone-dev; " +
-                    "g++ --version | head -n1",
+                    "ver=$(g++ -dumpversion | cut -d. -f1); " +
+                    "if [ \"${ver:-0}\" -lt 13 ]; then echo \"Blutter 需要 g++>=13，当前 g++ ${ver:-缺失}\"; exit 5; fi; " +
+                    "g++ --version | head -n1; echo __AICODE_EXIT__:0",
                 900_000L
             )
             onLog(deps.take(600))
-            if (deps.contains("__AICODE_EXIT__:3") || deps.contains("__AICODE_EXIT__:4")) {
+            if (!deps.contains("__AICODE_EXIT__:0")) {
                 error("当前容器不满足 Blutter 环境要求")
             }
 

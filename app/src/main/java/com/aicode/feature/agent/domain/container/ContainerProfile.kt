@@ -6,7 +6,7 @@ import kotlinx.serialization.Serializable
 /**
  * 一个可切换的容器配置：镜像来源 + shell 路径 + 额外 proot 绑定/参数。
  *
- * 内置 [BUILTIN_UBUNTU] 描述随 APK 打包的 Ubuntu 22.04 rootfs（来自 assets）。用户自定义 profile 通过导入
+ * 内置 [BUILTIN_UBUNTU] 描述随 APK 打包的 Ubuntu 24.04 rootfs（来自 assets）。用户自定义 profile 通过导入
  * tar.gz 提供 rootfs。所有容器首次进入终端时统一弹出初始化菜单（见 assets/aicode/provision.sh），
  * 由用户选择自动安装基础工具或手动安装，装包失败不阻塞进入 shell，处理方式一致。
  *
@@ -56,10 +56,10 @@ data class ContainerProfile(
          */
         val DEFAULT_PROOT_ARGS = listOf("--link2symlink", "--kill-on-exit")
 
-        /** 内置 Ubuntu 22.04 profile：镜像来自 assets，复用现有安装/provision 全流程。 */
+        /** 内置 Ubuntu 24.04 profile：镜像来自 assets，复用现有安装/provision 全流程。 */
         val BUILTIN_UBUNTU = ContainerProfile(
             id = BUILTIN_ID,
-            name = "内置 Ubuntu 22.04",
+            name = "内置 Ubuntu 24.04",
             rootfsSource = RootfsSource.Asset("ubuntu-rootfs.bin"),
             // Ubuntu 自带 bash；直接指定可省掉「provision 完成前只能 /bin/sh」的等待，
             // 历史命令、补全和脚本兼容性也更好。

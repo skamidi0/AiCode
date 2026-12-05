@@ -49,7 +49,7 @@ fun DownloadedImageRecord.effectiveVersion(): String =
  * 持久化当前选中的容器 profile 与用户自定义 profile 列表。
  *
  * DataStore 用法与 [ThemeSettingsRepository] 一致（构造注入即可，无需 DI module）。
- * 无 [ACTIVE_PROFILE_ID_KEY] 时返回 [ContainerProfile.BUILTIN_ID]——默认内置 Ubuntu 22.04。
+ * 无 [ACTIVE_PROFILE_ID_KEY] 时返回 [ContainerProfile.BUILTIN_ID]——默认内置 Ubuntu 24.04。
  */
 @Singleton
 class ContainerSettingsRepository @Inject constructor(
