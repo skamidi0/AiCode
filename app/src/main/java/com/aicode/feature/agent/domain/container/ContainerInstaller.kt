@@ -237,8 +237,8 @@ class ContainerInstaller @Inject constructor(
          * 与 assets 实际版本的对应关系见 [ROOTFS_ASSET_VERSION]；容器内真实版本以 `/etc/os-release`
          * 为准，不要靠本标记推断。
          *
-         * 内置 rootfs 固定为 Ubuntu 24.04 LTS（Noble）：glibc 2.39，自带 g++13，可直接跑 DexSQL 等官方
-         * glibc 二进制，也满足 Blutter 编译 Dart VM 对 g++≥13 的要求。
+         * 内置 rootfs 固定为 Ubuntu 24.04 LTS（Noble）：glibc 2.39，自带 g++13，可直接跑 DexSQL、dae 等官方
+         * glibc 二进制。
          */
         private const val INSTALL_VERSION = "ubuntu-24.04-v1"
 

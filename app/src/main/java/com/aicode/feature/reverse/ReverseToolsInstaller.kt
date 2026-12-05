@@ -1,7 +1,6 @@
 package com.aicode.feature.reverse
 
 import android.content.Context
-import com.aicode.feature.agent.domain.container.CommandResult
 import com.aicode.feature.agent.domain.container.ContainerInstaller
 import com.aicode.feature.agent.domain.container.LinuxContainerEngine
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -54,8 +53,6 @@ class ReverseToolsInstaller @Inject constructor(
     val daeBin: File get() = File(rootDir, "bin/dae")
     val ddcBin: File get() = File(rootDir, "bin/ddc")
     val dexfinderBin: File get() = File(rootDir, "bin/dexfinder")
-    val blutterDir: File get() = File(rootDir, "blutter")
-    val blutterScript: File get() = File(blutterDir, "blutter.py")
     val workDir: File get() = File(rootDir, "work")
 
     fun isContainerReady(): Boolean = containerEngine.isContainerInstalled()
@@ -64,9 +61,6 @@ class ReverseToolsInstaller @Inject constructor(
     fun isDaeReady(): Boolean = daeBin.exists()
     fun isDdcReady(): Boolean = ddcBin.exists()
     fun isDexFinderReady(): Boolean = dexfinderBin.exists()
-    // 运行 Blutter 只需要入口脚本；.git 用于判断下一次是 pull 还是 reclone，宿主侧偶发看不到
-    // 浅克隆元数据时不应把已经可用的工具误判成未安装。
-    fun isBlutterReady(): Boolean = blutterScript.exists()
 
     fun isReady(toolId: String): Boolean = when (toolId) {
         ReverseToolCatalog.R2 -> isR2Ready()
@@ -74,7 +68,6 @@ class ReverseToolsInstaller @Inject constructor(
         ReverseToolCatalog.DAE -> isDaeReady()
         ReverseToolCatalog.DDC -> isDdcReady()
         ReverseToolCatalog.DEXFINDER -> isDexFinderReady()
-        ReverseToolCatalog.BLUTTER -> isBlutterReady()
         else -> false
     }
 
@@ -96,12 +89,6 @@ class ReverseToolsInstaller @Inject constructor(
     private suspend fun sh(command: String, timeoutMs: Long = 180_000L): String {
         if (!isContainerReady()) return "容器未就绪：请先在「终端」里完成容器初始化"
         return containerEngine.runCommandSync(command, null, timeoutMs)
-    }
-
-    /** 容器里跑一句命令并保留退出码，供依赖检查把 apt/编译器失败原因带到手机端日志。 */
-    private suspend fun shWithExit(command: String, timeoutMs: Long = 180_000L): CommandResult {
-        if (!isContainerReady()) return CommandResult("容器未就绪：请先在「终端」里完成容器初始化", null)
-        return containerEngine.runCommandSyncWithExit(command, null, timeoutMs)
     }
 
     suspend fun installR2(
@@ -269,87 +256,6 @@ class ReverseToolsInstaller @Inject constructor(
             archive.delete()
             stagingDir.deleteRecursively()
             onLog("dexfinder 安装失败：${it.message}")
-            false
-        }
-    }
-
-    suspend fun installBlutter(
-        release: ReverseReleaseInfo? = null,
-        force: Boolean = false,
-        onLog: (String) -> Unit
-    ): Boolean = withContext(Dispatchers.IO) {
-        if (isBlutterReady() && !force) {
-            onLog("Blutter 已安装：${blutterDir.absolutePath}")
-            return@withContext true
-        }
-        runCatching {
-            if (!isContainerReady()) error("容器未就绪：先在「终端」完成容器初始化")
-            rootDir.mkdirs()
-            val blutterContainer = "$CONTAINER_HOME/blutter"
-
-            onLog("检查/安装 Blutter 的 Debian/Ubuntu 构建依赖…")
-            val depsResult = shWithExit(
-                "if [ -f /etc/alpine-release ]; then echo 'Alpine 不适合 Blutter，请使用 Ubuntu 24.04/26.04 或 Debian 13+'; exit 3; fi; " +
-                    "if ! command -v apt-get >/dev/null 2>&1; then echo 'Blutter 需要 apt-get 环境（Debian/Ubuntu）'; exit 4; fi; " +
-                    ". /etc/os-release 2>/dev/null || true; " +
-                    "echo \"OS: \${PRETTY_NAME:-unknown}\"; " +
-                    "echo \"ARCH: \$(uname -m)\"; " +
-                    "if [ -f /root/.aicode/lib/env-common.sh ]; then . /root/.aicode/lib/env-common.sh; detect_pmgr; pick_mirror; setup_mirror || true; fi; " +
-                    "DEBIAN_FRONTEND=noninteractive dpkg --configure -a --force-confdef --force-confold || exit 9; " +
-                    "apt-get update -y || exit 6; " +
-                    "DEBIAN_FRONTEND=noninteractive apt-get -f install -y --no-install-recommends -qq || exit 10; " +
-                    "DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends -qq " +
-                    "python3-pyelftools python3-requests git cmake ninja-build build-essential pkg-config libicu-dev libcapstone-dev || exit 7; " +
-                    "if ! command -v g++ >/dev/null 2>&1; then echo '缺少 g++ 编译器'; exit 8; fi; " +
-                    "ver=\$(g++ -dumpversion | cut -d. -f1); " +
-                    "if [ \"\${ver:-0}\" -lt 13 ]; then echo \"Blutter 需要 g++>=13，当前 g++ 版本=\${ver:-缺失}；请切换到内置 Ubuntu 24.04 或 Debian 13+ 容器后重试\"; exit 5; fi; " +
-                    "g++ --version | head -n1; echo __AICODE_EXIT__:0",
-                900_000L
-            )
-            val deps = depsResult.output
-            onLog(deps.take(600))
-            if (!deps.contains("__AICODE_EXIT__:0")) {
-                val detail = deps.trim().ifBlank {
-                    "命令退出码=${depsResult.exitCode ?: "null"}，且没有返回诊断输出"
-                }
-                error("Blutter 环境准备失败（退出码 ${depsResult.exitCode ?: "未知"}）：${detail.takeLast(1_000)}")
-            }
-
-            val existingRepo = shWithExit("test -d '$blutterContainer/.git'").exitCode == 0
-            if (existingRepo) {
-                onLog("从上游 main 拉取 Blutter 更新…")
-            } else {
-                blutterDir.deleteRecursively()
-                onLog("克隆 worawit/blutter main 分支…")
-            }
-            val cloneResult = shWithExit(
-                if (existingRepo) {
-                    "git -C '$blutterContainer' pull --ff-only origin main && git -C '$blutterContainer' rev-parse --short=12 HEAD"
-                } else {
-                    "rm -rf '$blutterContainer'; git clone --depth 1 --branch main https://github.com/worawit/blutter.git '$blutterContainer' && " +
-                        "git -C '$blutterContainer' rev-parse --short=12 HEAD"
-                },
-                600_000L
-            )
-            val clone = cloneResult.output
-            onLog(clone.take(300))
-            if (cloneResult.exitCode != 0) {
-                error("Blutter 克隆/拉取失败（退出码 ${cloneResult.exitCode ?: "未知"}）：${clone.takeLast(1_000)}")
-            }
-            val repoReady = shWithExit(
-                "test -f '$blutterContainer/blutter.py' && test -d '$blutterContainer/.git' && echo __AICODE_EXIT__:0"
-            )
-            if (!repoReady.output.contains("__AICODE_EXIT__:0")) {
-                error("容器内 Blutter 目录校验失败（退出码 ${repoReady.exitCode ?: "未知"}）：${repoReady.output.takeLast(1_000)}")
-            }
-            if (!blutterScript.exists()) {
-                error("宿主侧看不到 Blutter 入口脚本：宿主=${blutterScript.absolutePath}，容器=$blutterContainer/blutter.py")
-            }
-            val version = Regex("\\b[0-9a-f]{12}\\b").find(clone)?.value ?: ReverseToolCatalog.BLUTTER_VERSION
-            markInstalled(ReverseToolCatalog.BLUTTER, version)
-            isBlutterReady()
-        }.getOrElse {
-            onLog("Blutter 安装/更新失败：${it.message}")
             false
         }
     }
@@ -550,48 +456,6 @@ class ReverseToolsInstaller @Inject constructor(
             if (extraArgs.isNotBlank()) append(" $extraArgs")
         }
         return sh(cmd, timeoutMs)
-    }
-
-    /** 跑 Blutter：输入可以是 APK，也可以是含 libapp.so/libflutter.so 的 arm64-v8a 目录。 */
-    suspend fun runBlutter(
-        target: File,
-        extraArgs: String,
-        timeoutMs: Long = 900_000L
-    ): String {
-        if (!isBlutterReady()) return "Blutter 未安装：先去「逆向分析」安装"
-        workDir.mkdirs()
-        val stamp = System.currentTimeMillis()
-        val stagedInput = if (target.isDirectory) {
-            File(workDir, "blutter-input-$stamp").apply { mkdirs() }
-        } else {
-            File(workDir, "blutter-$stamp-${target.name}")
-        }
-        if (target.isDirectory) {
-            copyDirectoryRecursively(target, stagedInput)
-        } else {
-            target.copyTo(stagedInput, overwrite = true)
-        }
-        val stagedOutput = File(workDir, "blutter-out-$stamp")
-        val inputContainer = "$CONTAINER_HOME/" + stagedInput.relativeTo(rootDir).invariantSeparatorsPath
-        val outputContainer = "$CONTAINER_HOME/" + stagedOutput.relativeTo(rootDir).invariantSeparatorsPath
-        val args = extraArgs.trim()
-        val cmd = buildString {
-            append("python3 '$CONTAINER_HOME/blutter/blutter.py' '$inputContainer' '$outputContainer'")
-            if (args.isNotBlank()) append(' ').append(args)
-        }
-        return sh(cmd, timeoutMs)
-    }
-
-    private fun copyDirectoryRecursively(source: File, destination: File) {
-        source.listFiles()?.forEach { child ->
-            val target = File(destination, child.name)
-            if (child.isDirectory) {
-                target.mkdirs()
-                copyDirectoryRecursively(child, target)
-            } else {
-                child.copyTo(target, overwrite = true)
-            }
-        }
     }
 
     private suspend fun runStaged(bin: File, target: File, template: String, timeoutMs: Long): String {

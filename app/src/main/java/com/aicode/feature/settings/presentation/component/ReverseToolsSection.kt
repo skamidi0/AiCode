@@ -69,22 +69,19 @@ fun ReverseToolsSection() {
     val daeReady = remember(busyTool, detectTick) { installer.isDaeReady() }
     val ddcReady = remember(busyTool, detectTick) { installer.isDdcReady() }
     val dexfinderReady = remember(busyTool, detectTick) { installer.isDexFinderReady() }
-    val blutterReady = remember(busyTool, detectTick) { installer.isBlutterReady() }
     val installedVersions = mapOf(
         ReverseToolCatalog.R2 to installer.installedVersion(ReverseToolCatalog.R2),
         ReverseToolCatalog.DEXSQL to installer.installedVersion(ReverseToolCatalog.DEXSQL),
         ReverseToolCatalog.DAE to installer.installedVersion(ReverseToolCatalog.DAE),
         ReverseToolCatalog.DDC to installer.installedVersion(ReverseToolCatalog.DDC),
-        ReverseToolCatalog.DEXFINDER to installer.installedVersion(ReverseToolCatalog.DEXFINDER),
-        ReverseToolCatalog.BLUTTER to installer.installedVersion(ReverseToolCatalog.BLUTTER)
+        ReverseToolCatalog.DEXFINDER to installer.installedVersion(ReverseToolCatalog.DEXFINDER)
     )
     val readyMap = mapOf(
         ReverseToolCatalog.R2 to r2Ready,
         ReverseToolCatalog.DEXSQL to dexsqlReady,
         ReverseToolCatalog.DAE to daeReady,
         ReverseToolCatalog.DDC to ddcReady,
-        ReverseToolCatalog.DEXFINDER to dexfinderReady,
-        ReverseToolCatalog.BLUTTER to blutterReady
+        ReverseToolCatalog.DEXFINDER to dexfinderReady
     )
     val updateCount = ReverseToolCatalog.SPECS.count { spec ->
         val installed = installedVersions[spec.id]
@@ -102,7 +99,7 @@ fun ReverseToolsSection() {
         Text("逆向分析", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
         Text(
             "radare2：反汇编 / 函数分析；DexSQL：用 SQL 查类、方法、字符串与调用关系；" +
-                "ddc 反编译 DEX；dae/Blutter 分析 Flutter libapp.so；dexfinder 检索方法/字段/字符串、追踪调用链并按 mapping 反混淆。装进容器后 AI 可直接调用。",
+                "ddc 反编译 DEX；dae 分析 Flutter libapp.so；dexfinder 检索方法/字段/字符串、追踪调用链并按 mapping 反混淆。装进容器后 AI 可直接调用。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -214,27 +211,6 @@ fun ReverseToolsSection() {
                 scope.launch {
                     busyTool = ReverseToolCatalog.DAE
                     installer.installDae(release, force) { log = it }
-                    busyTool = null
-                    detectTick++
-                }
-            }
-        )
-
-        HorizontalDivider()
-
-        ToolCard(
-            spec = ReverseToolCatalog.spec(ReverseToolCatalog.BLUTTER)!!,
-            description = "Flutter Dart AOT 分析：支持 APK 或含 libapp.so/libflutter.so 的 arm64-v8a 目录；源码按 Git main 拉取更新，首次分析会编译对应 Dart VM。",
-            installed = blutterReady,
-            installedVersion = installedVersions[ReverseToolCatalog.BLUTTER],
-            latest = state.updates[ReverseToolCatalog.BLUTTER],
-            containerReady = containerReady,
-            busy = busyTool != null,
-            sizeText = "源码约数 MB，Dart VM 构建缓存随目标版本生成",
-            onInstall = { release, force ->
-                scope.launch {
-                    busyTool = ReverseToolCatalog.BLUTTER
-                    installer.installBlutter(release, force) { log = it }
                     busyTool = null
                     detectTick++
                 }
@@ -620,10 +596,8 @@ private fun MirrorRow(
     }
 }
 
-private fun hasUpdate(spec: ReverseToolCatalog.ToolSpec, candidate: String, current: String): Boolean {
-    if (spec.source == ReverseToolCatalog.ToolSource.GIT) return candidate.isNotBlank() && candidate != current
-    return isNewerVersion(candidate, current)
-}
+private fun hasUpdate(spec: ReverseToolCatalog.ToolSpec, candidate: String, current: String): Boolean =
+    isNewerVersion(candidate, current)
 
 private fun isNewerVersion(candidate: String, current: String): Boolean {
     val a = versionParts(candidate)
