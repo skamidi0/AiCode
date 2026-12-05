@@ -83,6 +83,7 @@ class AgentOverlayService : Service() {
     private var lastDragUpTime = 0L
     private var expanded = false
     private var foreground = true
+    private var settingsLoaded = false
     private var currentSettings = PhoneControlSettings()
 
     private val lifecycleObserver = object : DefaultLifecycleObserver {
@@ -100,13 +101,16 @@ class AgentOverlayService : Service() {
     override fun onCreate() {
         super.onCreate()
         createChannel()
-        foreground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        currentSettings = settingsRepository.snapshot
+        settingsLoaded = currentSettings != PhoneControlSettings()
+        refreshForegroundState()
         ProcessLifecycleOwner.get().lifecycle.addObserver(lifecycleObserver)
         if (!startForegroundSafely()) return
 
         scope.launch {
             settingsRepository.settingsFlow.collectLatest { settings ->
                 currentSettings = settings
+                settingsLoaded = true
                 applyVisibility()
             }
         }
@@ -123,6 +127,9 @@ class AgentOverlayService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        refreshForegroundState()
+        currentSettings = settingsRepository.snapshot
+        settingsLoaded = settingsLoaded || currentSettings != PhoneControlSettings()
         if (!Settings.canDrawOverlays(this)) {
             FileLogger.w(TAG, "Agent 悬浮窗未获得 SYSTEM_ALERT_WINDOW 权限，服务退出")
             stopSelf()
@@ -142,6 +149,15 @@ class AgentOverlayService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // Agent 审批/进度悬浮窗需要在任务被划掉后继续保活，退到桌面时仍可展示。
+        super.onTaskRemoved(rootIntent)
+    }
+
+    private fun refreshForegroundState() {
+        foreground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+    }
+
     private fun applyVisibility() {
         val overlayPermitted = Settings.canDrawOverlays(this)
         if (!currentSettings.overlayEnabled || !overlayPermitted) {
@@ -149,10 +165,14 @@ class AgentOverlayService : Service() {
                 TAG,
                 "悬浮窗停止显示：enabled=${currentSettings.overlayEnabled}, overlayPermission=$overlayPermitted"
             )
+            handler.removeCallbacksAndMessages(null)
             removeViews()
-            handler.postDelayed({ if (!hasViews()) stopSelf() }, EMPTY_STOP_DELAY_MS)
+            if (settingsLoaded) {
+                handler.postDelayed({ if (!hasViews()) stopSelf() }, EMPTY_STOP_DELAY_MS)
+            }
             return
         }
+        handler.removeCallbacksAndMessages(null)
         val shouldShow = !currentSettings.backgroundOnly || !foreground
         if (!shouldShow) {
             FileLogger.i(
