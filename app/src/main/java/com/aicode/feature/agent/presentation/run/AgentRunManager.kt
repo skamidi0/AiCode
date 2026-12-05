@@ -367,6 +367,7 @@ class AgentRunManager @Inject constructor(
                 _compactingSessions,
                 approvalSessionIds()
             ) { states, tools, preparing, compacting, approvals ->
+                val toolMap = tools
                 states.filterValues { it is AgentUIState.Loading || it is AgentUIState.Streaming }
                     .keys
                     .associateWith { sid ->
@@ -393,17 +394,31 @@ class AgentRunManager @Inject constructor(
                     agentLiveNotificationManager.update(running)
                     overlayStatus.updateRunning(
                         running.map { session ->
-                            val recentTools = tools[session.sessionId].orEmpty().values.mapNotNull { output ->
+                            val reasoning = streamingAssistants.value[session.sessionId]?.reasoning.orEmpty().trim()
+                            val reasoningEntry = reasoning.takeIf { it.isNotBlank() }?.let {
+                                AgentOverlayStatus.DetailEntry(
+                                    id = "${session.sessionId}-reasoning",
+                                    kind = "THINKING",
+                                    title = "思考过程",
+                                    detail = it.take(1200)
+                                )
+                            }
+                            val toolEntries = toolMap[session.sessionId].orEmpty().values.mapIndexedNotNull { index, output ->
                                 val name = output.toolName.trim()
-                                if (name.isBlank()) return@mapNotNull null
-                                val args = output.toolArgs.replace(Regex("\\s+"), " ").trim().take(48)
-                                if (args.isBlank()) name else "$name $args"
+                                if (name.isBlank()) return@mapIndexedNotNull null
+                                val args = output.toolArgs.replace(Regex("\\s+"), " ").trim().take(480)
+                                AgentOverlayStatus.DetailEntry(
+                                    id = "${session.sessionId}-tool-${output.messageId}-$index",
+                                    kind = "TOOL",
+                                    title = name,
+                                    detail = args.ifBlank { "工具执行中" }
+                                )
                             }.take(5)
                             AgentOverlayStatus.RunningView(
                                 sessionId = session.sessionId,
                                 title = session.title,
                                 label = session.statusLabel,
-                                recentTools = recentTools
+                                entries = listOfNotNull(reasoningEntry) + toolEntries
                             )
                         }
                     )

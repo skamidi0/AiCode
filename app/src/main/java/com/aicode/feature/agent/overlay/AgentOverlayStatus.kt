@@ -13,11 +13,19 @@ import javax.inject.Singleton
 @Singleton
 class AgentOverlayStatus @Inject constructor() {
 
+    data class DetailEntry(
+        val id: String,
+        val kind: String,
+        val title: String,
+        val detail: String
+    )
+
     data class RunningView(
         val sessionId: String,
         val title: String,
         val label: String,
-        val recentTools: List<String> = emptyList()
+        val recentTools: List<String> = emptyList(),
+        val entries: List<DetailEntry> = emptyList()
     )
 
     data class PendingView(

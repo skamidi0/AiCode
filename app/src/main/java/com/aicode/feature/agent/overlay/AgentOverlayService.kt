@@ -68,6 +68,8 @@ class AgentOverlayService : Service() {
     private var panelTitle: TextView? = null
     private var panelSubtitle: TextView? = null
     private var panelStatus: TextView? = null
+    private var panelStatusContainer: LinearLayout? = null
+    private val expandedEntryIds = mutableSetOf<String>()
     private var panelPending: TextView? = null
     private var panelPhone: TextView? = null
     private var panelApprovalRow: LinearLayout? = null
@@ -315,13 +317,18 @@ class AgentOverlayService : Service() {
         header.addView(minimizeButton)
         header.addView(closeButton)
 
+        val statusContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
         val status = TextView(this).apply {
             setTextColor(0xFFD1D5DB.toInt())
             textSize = 13f
             maxLines = Int.MAX_VALUE
             setLineSpacing(dp(4).toFloat(), 1f)
             setPadding(0, dp(8), 0, 0)
+            visibility = View.GONE
         }
+        statusContainer.addView(status)
         val pending = TextView(this).apply {
             setTextColor(0xFFFCA5A5.toInt())
             textSize = 13f
@@ -343,7 +350,7 @@ class AgentOverlayService : Service() {
         approvalRow.addView(rejectButton, rowWeightParams())
 
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        body.addView(status)
+        body.addView(statusContainer)
         body.addView(pending)
         body.addView(phone)
         body.addView(approvalRow)
@@ -379,6 +386,7 @@ class AgentOverlayService : Service() {
         panelTitle = title
         panelSubtitle = subtitle
         panelStatus = status
+        panelStatusContainer = statusContainer
         panelPending = pending
         panelPhone = phone
         panelApprovalRow = approvalRow
@@ -410,17 +418,26 @@ class AgentOverlayService : Service() {
             state.active -> "${state.running.size} 个会话运行中"
             else -> "暂无待审批"
         }
-        val statusLines = buildList {
-            state.running.forEach { running ->
-                add("${running.title}：${running.label}")
-                addAll(running.recentTools.map { "· $it" })
-            }
-        }
-        panelStatus?.maxLines = Int.MAX_VALUE
-        panelStatus?.text = if (state.running.isEmpty() && state.pending.isEmpty()) {
-            "暂无待审批请求\n有新的授权请求时会自动展开。"
+        val container = panelStatusContainer ?: return
+        container.removeAllViews()
+        val statusView = panelStatus
+        if (state.running.isEmpty() && state.pending.isEmpty()) {
+            statusView?.visibility = View.VISIBLE
+            statusView?.text = "暂无待审批请求\n有新的授权请求时会自动展开。"
+            if (statusView != null) container.addView(statusView)
         } else {
-            statusLines.take(7).joinToString("\n")
+            statusView?.visibility = View.GONE
+            state.running.forEach { running ->
+                val sessionHeader = TextView(this).apply {
+                    text = "${running.title}：${running.label}"
+                    setTextColor(0xFFFFFFFF.toInt())
+                    textSize = 13f
+                    maxLines = 1
+                    setPadding(0, dp(4), 0, dp(2))
+                }
+                container.addView(sessionHeader)
+                running.entries.take(8).forEach { entry -> addDetailRow(container, entry) }
+            }
         }
         panelPending?.text = if (state.pending.isEmpty()) {
             ""
@@ -428,6 +445,32 @@ class AgentOverlayService : Service() {
             "等待审批：\n" + state.pending.joinToString("\n") { "${it.title} · ${it.label}" }
         }
         renderApproval(state.pending.firstOrNull())
+    }
+
+    private fun addDetailRow(container: LinearLayout, entry: AgentOverlayStatus.DetailEntry) {
+        val expanded = entry.id in expandedEntryIds
+        val header = TextView(this).apply {
+            text = (if (expanded) "▾ " else "▸ ") + entry.title
+            setTextColor(if (entry.kind == "THINKING") 0xFFBFDBFE.toInt() else 0xFFD1D5DB.toInt())
+            textSize = 13f
+            maxLines = 1
+            setPadding(0, dp(6), 0, dp(2))
+            setOnClickListener {
+                if (!expandedEntryIds.add(entry.id)) expandedEntryIds.remove(entry.id)
+                renderAgent(agentStatus.state.value)
+            }
+        }
+        container.addView(header)
+        if (expanded) {
+            val detail = TextView(this).apply {
+                text = entry.detail
+                setTextColor(0xFF9CA3AF.toInt())
+                textSize = 12f
+                maxLines = Int.MAX_VALUE
+                setPadding(dp(12), 0, 0, dp(6))
+            }
+            container.addView(detail)
+        }
     }
 
     private fun renderApproval(pending: AgentOverlayStatus.PendingView?) {
@@ -496,6 +539,7 @@ class AgentOverlayService : Service() {
         panelTitle = null
         panelSubtitle = null
         panelStatus = null
+        panelStatusContainer = null
         panelPending = null
         panelPhone = null
         panelApprovalRow = null
