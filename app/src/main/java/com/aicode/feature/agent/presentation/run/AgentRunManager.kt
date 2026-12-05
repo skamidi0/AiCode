@@ -368,7 +368,7 @@ class AgentRunManager @Inject constructor(
                 approvalSessionIds()
             ) { states, tools, preparing, compacting, approvals ->
                 val toolMap = tools
-                states.filterValues { it is AgentUIState.Loading || it is AgentUIState.Streaming }
+                val statusMap = states.filterValues { it is AgentUIState.Loading || it is AgentUIState.Streaming }
                     .keys
                     .associateWith { sid ->
                         val toolName = tools[sid]?.values?.lastOrNull()?.toolName?.takeIf { it.isNotBlank() }
@@ -380,8 +380,9 @@ class AgentRunManager @Inject constructor(
                             else -> context.getString(R.string.chat_status_thinking)
                         }
                     }
+                statusMap to toolMap
             }.debounce(500)
-                .collect { statusMap ->
+                .collect { (statusMap, toolMap) ->
                     val running = statusMap.mapNotNull { (sid, label) ->
                         val session = sessionUseCase.getSessionById(sid) ?: return@mapNotNull null
                         if (session.parentId != null) return@mapNotNull null
