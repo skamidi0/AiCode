@@ -18,6 +18,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -167,8 +168,9 @@ class AgentOverlayService : Service() {
             setOnClickListener {
                 if (System.currentTimeMillis() - lastDragUpTime > DRAG_CLICK_THRESHOLD_MS) toggle()
             }
+            setOnLongClickListener { closeOverlay(); true }
             setOnTouchListener { _, event -> handleBallTouch(event); false }
-            contentDescription = "Agent 悬浮窗，拖动移动位置，点击展开或收起"
+            contentDescription = "Agent 悬浮窗，拖动移动位置，点击展开或收起，长按关闭"
         }
         val size = dp(currentSettings.ballSizeDp)
         val params = WindowManager.LayoutParams(
@@ -226,6 +228,12 @@ class AgentOverlayService : Service() {
         }
     }
 
+    private fun closeOverlay() {
+        scope.launch { settingsRepository.setOverlayEnabled(false) }
+        removeViews()
+        stopSelf()
+    }
+
     private fun showPanel() {
         removeViews()
         val panel = LinearLayout(this).apply {
@@ -243,6 +251,28 @@ class AgentOverlayService : Service() {
             textSize = 16f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         }
+        val minimizeButton = TextView(this).apply {
+            text = "收起"
+            setTextColor(0xFF9CA3AF.toInt())
+            textSize = 12f
+            setPadding(dp(10), dp(2), dp(4), dp(2))
+            setOnClickListener { showBall() }
+        }
+        val closeButton = TextView(this).apply {
+            text = "关闭"
+            setTextColor(0xFFEF4444.toInt())
+            textSize = 12f
+            setPadding(dp(4), dp(2), dp(10), dp(2))
+            setOnClickListener { closeOverlay() }
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(minimizeButton)
+        header.addView(closeButton)
+
         val status = TextView(this).apply {
             setTextColor(0xFFD1D5DB.toInt())
             textSize = 13f
@@ -264,18 +294,30 @@ class AgentOverlayService : Service() {
         }
         val allowButton = Button(this).apply { text = "允许" }
         val rejectButton = Button(this).apply { text = "拒绝" }
+        approvalRow.addView(allowButton)
+        approvalRow.addView(rejectButton)
+
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(status)
+        body.addView(pending)
+        body.addView(phone)
+        body.addView(approvalRow)
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(body)
+        }
+        val maxPanelHeight = (resources.displayMetrics.heightPixels * 0.42f).toInt()
+
         val openApp = Button(this).apply {
             text = "打开应用处理"
             setOnClickListener { openMainApp() }
         }
-        panel.addView(title)
-        panel.addView(status)
-        panel.addView(pending)
-        panel.addView(phone)
-        panel.addView(approvalRow)
-        panel.addView(openApp)
-        approvalRow.addView(allowButton)
-        approvalRow.addView(rejectButton)
+        panel.addView(header)
+        panel.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, maxPanelHeight))
+        panel.addView(openApp, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10) })
 
         val params = WindowManager.LayoutParams(
             resources.displayMetrics.widthPixels - dp(32),
