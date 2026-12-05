@@ -80,6 +80,19 @@ data class PluginUiEntryRef(
         }
 }
 
+/**
+ * `contributes.languages` 声明的一条 TextMate 语言。grammar 是包内相对路径，宿主在
+ * 插件启用时注册为编辑器语法；内置语法优先，插件不能覆盖。
+ */
+data class PluginLanguageRef(
+    val id: String,
+    val name: LocalizedText,
+    val scopeName: String,
+    val grammar: String,
+    val extensions: List<String> = emptyList(),
+    val filenames: List<String> = emptyList()
+)
+
 /** `contributes.workspaceTools` 声明的工作区工具项，包含入口元数据与页面定义文件引用。 */
 data class PluginWorkspaceToolRef(
     val id: String,
@@ -393,6 +406,7 @@ data class PluginManifest(
     val pluginApi: String,
     val skills: List<PluginContributionRef>,
     val agents: List<PluginContributionRef>,
+    val languages: List<PluginLanguageRef> = emptyList(),
     val workspaceTools: List<PluginWorkspaceToolRef> = emptyList(),
     val uiEntries: List<PluginUiEntryRef> = emptyList(),
     val runtime: PluginRuntimeRef? = null,
@@ -413,7 +427,7 @@ data class PluginManifest(
 ) {
     /** 清单声明的贡献总数。 */
     val contributionCount: Int
-        get() = skills.size + agents.size + workspaceTools.size + uiEntries.size +
+        get() = skills.size + agents.size + languages.size + workspaceTools.size + uiEntries.size +
             tools.size + hooks.size + mcp.size + providers.size + executionBackends.size +
             workflows.size + sessions.size +
             (if (shizuku != null) 1 else 0) +
