@@ -89,6 +89,7 @@ import com.aicode.feature.settings.data.repository.KeepaliveSettingsRepository
 import com.aicode.feature.settings.data.repository.LiveNotificationSettingsRepository
 import com.aicode.feature.settings.data.repository.ApprovalNotificationSettingsRepository
 import com.aicode.feature.agent.overlay.AgentOverlayService
+import com.aicode.feature.phonecontrol.data.PhoneControlSettings
 import com.aicode.feature.phonecontrol.data.PhoneControlSettingsRepository
 import com.aicode.feature.settings.data.repository.LanguageSettingsRepository
 import com.aicode.feature.settings.data.repository.LogSettingsRepository
@@ -596,8 +597,8 @@ class SettingsViewModel @Inject constructor(
     private val _approvalNotificationEnabled = MutableStateFlow(false)
     val approvalNotificationEnabled: StateFlow<Boolean> = _approvalNotificationEnabled.asStateFlow()
 
-    private val _phoneControlSettings = MutableStateFlow(PhoneControlSettingsRepository.PhoneControlSettings())
-    val phoneControlSettings: StateFlow<PhoneControlSettingsRepository.PhoneControlSettings> =
+    private val _phoneControlSettings = MutableStateFlow(PhoneControlSettings())
+    val phoneControlSettings: StateFlow<PhoneControlSettings> =
         _phoneControlSettings.asStateFlow()
 
     private val _autoRemoveStaleModels = MutableStateFlow(true)

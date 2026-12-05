@@ -38,6 +38,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.aicode.R
 import com.aicode.core.theme.Spacing
 import com.aicode.feature.agent.domain.shizuku.ShizukuState
+import com.aicode.feature.phonecontrol.data.PhoneControlSettings
 import com.aicode.feature.phonecontrol.data.PhoneControlSettingsRepository
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Activity
@@ -236,7 +237,7 @@ internal fun BackgroundRunSection(
     onToggleLiveNotification: (Boolean) -> Unit,
     approvalNotificationEnabled: Boolean,
     onToggleApprovalNotification: (Boolean) -> Unit,
-    phoneControlSettings: PhoneControlSettingsRepository.PhoneControlSettings,
+    phoneControlSettings: PhoneControlSettings,
     onToggleOverlayEnabled: (Boolean) -> Unit,
     onTogglePhoneControlEnabled: (Boolean) -> Unit,
     onBallSizeChange: (Int) -> Unit,
@@ -386,8 +387,8 @@ internal fun BackgroundRunSection(
                     Slider(
                         value = phoneControlSettings.ballSizeDp.toFloat(),
                         onValueChange = { onBallSizeChange(it.toInt()) },
-                        valueRange = PhoneControlSettingsRepository.PhoneControlSettings.MIN_BALL_SIZE_DP.toFloat()..
-                            PhoneControlSettingsRepository.PhoneControlSettings.MAX_BALL_SIZE_DP.toFloat()
+                        valueRange = PhoneControlSettings.MIN_BALL_SIZE_DP.toFloat()..
+                            PhoneControlSettings.MAX_BALL_SIZE_DP.toFloat()
                     )
                 }
             )
@@ -399,8 +400,8 @@ internal fun BackgroundRunSection(
                     Slider(
                         value = phoneControlSettings.opacity,
                         onValueChange = onOpacityChange,
-                        valueRange = PhoneControlSettingsRepository.PhoneControlSettings.MIN_OPACITY..
-                            PhoneControlSettingsRepository.PhoneControlSettings.MAX_OPACITY
+                        valueRange = PhoneControlSettings.MIN_OPACITY..
+                            PhoneControlSettings.MAX_OPACITY
                     )
                 }
             )

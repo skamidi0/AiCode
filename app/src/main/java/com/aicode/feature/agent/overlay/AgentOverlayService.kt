@@ -21,10 +21,12 @@ import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.aicode.MainActivity
 import com.aicode.R
 import com.aicode.core.util.FileLogger
+import com.aicode.feature.phonecontrol.data.PhoneControlSettings
 import com.aicode.feature.phonecontrol.data.PhoneControlSettingsRepository
 import com.aicode.feature.phonecontrol.domain.PhoneControlStatus
 import dagger.hilt.android.AndroidEntryPoint
@@ -66,7 +68,7 @@ class AgentOverlayService : Service() {
     private var panelPhone: TextView? = null
     private var expanded = false
     private var foreground = true
-    private var currentSettings = com.aicode.feature.phonecontrol.data.PhoneControlSettings()
+    private var currentSettings = PhoneControlSettings()
 
     private val lifecycleObserver = object : DefaultLifecycleObserver {
         override fun onStart(owner: LifecycleOwner) {
