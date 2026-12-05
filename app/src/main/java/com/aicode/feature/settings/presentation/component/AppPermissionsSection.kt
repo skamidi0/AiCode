@@ -43,6 +43,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.aicode.R
 import com.aicode.core.theme.Spacing
 import com.aicode.feature.agent.domain.shizuku.ShizukuState
+import com.aicode.feature.agent.overlay.AgentOverlayService
 import com.aicode.feature.phonecontrol.data.PhoneControlSettings
 import com.aicode.feature.phonecontrol.data.PhoneControlSettingsRepository
 import compose.icons.FeatherIcons
@@ -261,6 +262,26 @@ internal fun BackgroundRunSection(
     var showNetworkGuide by remember { mutableStateOf(false) }
     var showDenyPackageDialog by remember { mutableStateOf(false) }
     var showAllowPackageDialog by remember { mutableStateOf(false) }
+    var overlayAllowed by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+
+    LifecycleResumeEffect(Unit) {
+        overlayAllowed = Settings.canDrawOverlays(context)
+        if (phoneControlSettings.overlayEnabled && overlayAllowed) {
+            AgentOverlayService.show(context)
+        }
+        onPauseOrDispose { }
+    }
+
+    fun openOverlaySettings() {
+        runCatching {
+            context.startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:${context.packageName}")
+                )
+            )
+        }
+    }
 
     // targetSdk 28 在 Android 13+ 上申请通知权限系统不弹框、直接回调 denied，
     // 此时只能引导用户去系统设置手动开启。
@@ -365,11 +386,22 @@ internal fun BackgroundRunSection(
             SettingsRow(
                 icon = FeatherIcons.Monitor,
                 title = stringResource(R.string.settings_overlay_enabled),
-                subtitle = stringResource(R.string.settings_phone_control_title),
+                subtitle = if (overlayAllowed) {
+                    stringResource(R.string.settings_phone_control_title)
+                } else {
+                    "缺少悬浮窗权限：先点击本行开启“显示在其他应用上层”，再打开悬浮窗开关"
+                },
+                onClick = { if (!overlayAllowed) openOverlaySettings() },
                 trailing = {
                     AppSwitch(
                         checked = phoneControlSettings.overlayEnabled,
-                        onCheckedChange = onToggleOverlayEnabled
+                        onCheckedChange = { enabled ->
+                            if (enabled && !overlayAllowed) {
+                                openOverlaySettings()
+                            } else {
+                                onToggleOverlayEnabled(enabled)
+                            }
+                        }
                     )
                 }
             )
@@ -396,6 +428,7 @@ internal fun BackgroundRunSection(
                 title = stringResource(R.string.settings_overlay_ball_size),
                 trailing = {
                     Slider(
+                        modifier = Modifier.weight(0.85f),
                         value = phoneControlSettings.ballSizeDp.toFloat(),
                         onValueChange = { onBallSizeChange(it.toInt()) },
                         valueRange = PhoneControlSettings.MIN_BALL_SIZE_DP.toFloat()..
@@ -409,6 +442,7 @@ internal fun BackgroundRunSection(
                 title = stringResource(R.string.settings_overlay_opacity),
                 trailing = {
                     Slider(
+                        modifier = Modifier.weight(0.85f),
                         value = phoneControlSettings.opacity,
                         onValueChange = onOpacityChange,
                         valueRange = PhoneControlSettings.MIN_OPACITY..

@@ -163,6 +163,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -184,6 +185,9 @@ class MainActivity : ComponentActivity() {
     /** 屏幕常亮开关：只在 App 前台约束屏幕，切后台由系统自动失效。 */
     @Inject
     lateinit var screenOnSettings: ScreenOnSettingsRepository
+
+    @Inject
+    lateinit var phoneControlSettings: com.aicode.feature.phonecontrol.data.PhoneControlSettingsRepository
 
     /** 语言偏好：attachBaseContext 时同步读取以应用 locale，变化时 recreate。 */
     @Inject
@@ -250,6 +254,13 @@ class MainActivity : ComponentActivity() {
         // 绘制到系统状态栏/导航栏之下，让应用背景与系统栏融为一体（消除割裂的色块）。
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+
+        lifecycleScope.launch {
+            val overlaySettings = phoneControlSettings.settingsFlow.first()
+            if (overlaySettings.overlayEnabled && android.provider.Settings.canDrawOverlays(this@MainActivity)) {
+                com.aicode.feature.agent.overlay.AgentOverlayService.show(this@MainActivity)
+            }
+        }
 
         touchLockActiveFlow.value = savedInstanceState?.getBoolean(KEY_TOUCH_LOCK_ACTIVE) ?: false
         if (savedInstanceState?.containsKey(KEY_SAVED_BRIGHTNESS) == true) {

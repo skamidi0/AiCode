@@ -119,6 +119,7 @@ class AgentOverlayService : Service() {
             return START_NOT_STICKY
         }
         if (!Settings.canDrawOverlays(this)) {
+            FileLogger.w(TAG, "Agent 悬浮窗未获得 SYSTEM_ALERT_WINDOW 权限，服务退出")
             stopSelf()
             return START_NOT_STICKY
         }
@@ -141,6 +142,10 @@ class AgentOverlayService : Service() {
             Settings.canDrawOverlays(this) &&
             (!currentSettings.backgroundOnly || !foreground)
         if (!shouldShow) {
+            FileLogger.i(
+                TAG,
+                "悬浮球暂不显示：enabled=${currentSettings.overlayEnabled}, overlayPermission=${Settings.canDrawOverlays(this)}, backgroundOnly=${currentSettings.backgroundOnly}, foreground=$foreground"
+            )
             removeViews()
             handler.postDelayed({ if (!hasViews()) stopSelf() }, EMPTY_STOP_DELAY_MS)
             return
