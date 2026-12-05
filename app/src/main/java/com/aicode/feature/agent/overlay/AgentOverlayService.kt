@@ -7,6 +7,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.graphics.PixelFormat
+import android.view.MotionEvent
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -26,6 +27,7 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import com.aicode.MainActivity
 import com.aicode.R
 import com.aicode.core.util.FileLogger
+import com.aicode.feature.agent.presentation.notification.AgentApprovalActionReceiver
 import com.aicode.feature.phonecontrol.data.PhoneControlSettings
 import com.aicode.feature.phonecontrol.data.PhoneControlSettingsRepository
 import com.aicode.feature.phonecontrol.domain.PhoneControlStatus
@@ -66,6 +68,15 @@ class AgentOverlayService : Service() {
     private var panelStatus: TextView? = null
     private var panelPending: TextView? = null
     private var panelPhone: TextView? = null
+    private var panelApprovalRow: LinearLayout? = null
+    private var panelAllowButton: Button? = null
+    private var panelRejectButton: Button? = null
+    private var touchStartX = 0f
+    private var touchStartY = 0f
+    private var initialX = 0
+    private var initialY = 0
+    private var dragging = false
+    private var lastDragUpTime = 0L
     private var expanded = false
     private var foreground = true
     private var currentSettings = PhoneControlSettings()
@@ -148,8 +159,11 @@ class AgentOverlayService : Service() {
             setTextColor(0xFFFFFFFF.toInt())
             setBackgroundResource(android.R.drawable.dialog_holo_dark_frame)
             alpha = currentSettings.opacity
-            setOnClickListener { toggle() }
-            contentDescription = "Agent 悬浮窗，点击展开或收起"
+            setOnClickListener {
+                if (System.currentTimeMillis() - lastDragUpTime > DRAG_CLICK_THRESHOLD_MS) toggle()
+            }
+            setOnTouchListener { _, event -> handleBallTouch(event); false }
+            contentDescription = "Agent 悬浮窗，拖动移动位置，点击展开或收起"
         }
         val size = dp(currentSettings.ballSizeDp)
         val params = WindowManager.LayoutParams(
@@ -159,14 +173,44 @@ class AgentOverlayService : Service() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.END
-            x = dp(12)
-            y = dp(120)
+            gravity = Gravity.TOP or Gravity.START
+            x = if (currentSettings.overlayX >= 0) currentSettings.overlayX else dp(12)
+            y = if (currentSettings.overlayY >= 0) currentSettings.overlayY else dp(120)
         }
         runCatching { windowManager.addView(ball, params) }
             .onFailure { FileLogger.w(TAG, "添加悬浮球失败", it); stopSelf() }
         ballView = ball
         expanded = false
+    }
+
+    private fun handleBallTouch(event: MotionEvent) {
+        val ball = ballView ?: return
+        val params = ball.layoutParams as? WindowManager.LayoutParams ?: return
+        when (event.action) {
+            MotionEvent.ACTION_DOWN -> {
+                touchStartX = event.rawX
+                touchStartY = event.rawY
+                initialX = params.x
+                initialY = params.y
+                dragging = false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = (event.rawX - touchStartX).toInt()
+                val dy = (event.rawY - touchStartY).toInt()
+                if (!dragging && (Math.abs(dx) + Math.abs(dy)) > dp(8)) dragging = true
+                if (dragging) {
+                    params.x = initialX + dx
+                    params.y = initialY + dy
+                    runCatching { windowManager.updateViewLayout(ball, params) }
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                if (dragging) {
+                    lastDragUpTime = System.currentTimeMillis()
+                    scope.launch { settingsRepository.setOverlayPosition(params.x, params.y) }
+                }
+            }
+        }
     }
 
     private fun toggle() {
@@ -209,6 +253,12 @@ class AgentOverlayService : Service() {
             textSize = 13f
             setPadding(0, dp(6), 0, 0)
         }
+        val approvalRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(8), 0, 0)
+        }
+        val allowButton = Button(this).apply { text = "允许" }
+        val rejectButton = Button(this).apply { text = "拒绝" }
         val openApp = Button(this).apply {
             text = "打开应用处理"
             setOnClickListener { openMainApp() }
@@ -217,7 +267,10 @@ class AgentOverlayService : Service() {
         panel.addView(status)
         panel.addView(pending)
         panel.addView(phone)
+        panel.addView(approvalRow)
         panel.addView(openApp)
+        approvalRow.addView(allowButton)
+        approvalRow.addView(rejectButton)
 
         val params = WindowManager.LayoutParams(
             resources.displayMetrics.widthPixels - dp(32),
@@ -236,6 +289,9 @@ class AgentOverlayService : Service() {
         panelStatus = status
         panelPending = pending
         panelPhone = phone
+        panelApprovalRow = approvalRow
+        panelAllowButton = allowButton
+        panelRejectButton = rejectButton
         expanded = true
         renderAgent(agentStatus.state.value)
         renderPhone(phoneStatus.state.value)
@@ -262,6 +318,46 @@ class AgentOverlayService : Service() {
         } else {
             "等待审批：\n" + state.pending.joinToString("\n") { "${it.title} · ${it.label}" }
         }
+        renderApproval(state.pending.firstOrNull())
+    }
+
+    private fun renderApproval(pending: AgentOverlayStatus.PendingView?) {
+        val row = panelApprovalRow ?: return
+        if (pending == null || pending.kind == "QUESTION" || pending.requestId == null) {
+            row.visibility = View.GONE
+            return
+        }
+        row.visibility = View.VISIBLE
+        val allowChoice: String
+        val rejectChoice: String
+        when (pending.kind) {
+            "PLAN" -> {
+                panelAllowButton?.text = "批准计划"
+                panelRejectButton?.text = "继续完善"
+                allowChoice = "APPROVE"
+                rejectChoice = "REFINE"
+            }
+            else -> {
+                panelAllowButton?.text = "允许一次"
+                panelRejectButton?.text = "拒绝"
+                allowChoice = "ONCE"
+                rejectChoice = "REJECT"
+            }
+        }
+        panelAllowButton?.setOnClickListener { sendApproval(pending, allowChoice) }
+        panelRejectButton?.setOnClickListener { sendApproval(pending, rejectChoice) }
+    }
+
+    private fun sendApproval(pending: AgentOverlayStatus.PendingView, choice: String) {
+        val requestId = pending.requestId ?: return
+        val intent = Intent(this, AgentApprovalActionReceiver::class.java).apply {
+            action = AgentApprovalActionReceiver.ACTION
+            putExtra(AgentApprovalActionReceiver.EXTRA_REQUEST_ID, requestId)
+            putExtra(AgentApprovalActionReceiver.EXTRA_KIND, pending.kind)
+            putExtra(AgentApprovalActionReceiver.EXTRA_CHOICE, choice)
+        }
+        runCatching { sendBroadcast(intent) }
+            .onFailure { FileLogger.w(TAG, "悬浮窗审批广播发送失败", it) }
     }
 
     private fun renderPhone(state: PhoneControlStatus.State) {
@@ -292,6 +388,9 @@ class AgentOverlayService : Service() {
         panelStatus = null
         panelPending = null
         panelPhone = null
+        panelApprovalRow = null
+        panelAllowButton = null
+        panelRejectButton = null
     }
 
     private fun hasViews(): Boolean = ballView != null || panelView != null
@@ -336,6 +435,7 @@ class AgentOverlayService : Service() {
         private const val CHANNEL_ID = "agent_overlay"
         private const val NOTIFICATION_ID = 1010
         private const val EMPTY_STOP_DELAY_MS = 1_500L
+        private const val DRAG_CLICK_THRESHOLD_MS = 250L
         const val ACTION_HIDE = "com.aicode.action.HIDE_AGENT_OVERLAY"
 
         fun show(context: Context) {

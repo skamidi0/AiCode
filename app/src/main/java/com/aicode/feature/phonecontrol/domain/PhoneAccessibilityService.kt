@@ -78,13 +78,53 @@ class PhoneAccessibilityService : AccessibilityService() {
         rebuildIfStale()
         val hit = PhoneScreenSnapshot.nodes().getOrNull(id - 1) ?: return false
         if (!hit.clickable) return false
-        return tap(hit.bounds.centerX().toFloat(), hit.bounds.centerY().toFloat())
+        if (tap(hit.bounds.centerX().toFloat(), hit.bounds.centerY().toFloat())) return true
+        return clickNodeById(id)
     }
 
     suspend fun clickByText(text: String?, contentDescription: String?): Boolean {
         rebuildIfStale()
         val hit = PhoneScreenSnapshot.find(text, contentDescription) ?: return false
-        return tap(hit.bounds.centerX().toFloat(), hit.bounds.centerY().toFloat())
+        if (tap(hit.bounds.centerX().toFloat(), hit.bounds.centerY().toFloat())) return true
+        return clickNodeByText(text, contentDescription)
+    }
+
+    private fun clickNodeById(targetId: Int): Boolean {
+        val root = rootInActiveWindow ?: return false
+        var index = 0
+        val stack = ArrayDeque<AccessibilityNodeInfo>().apply { add(root) }
+        while (stack.isNotEmpty()) {
+            val node = stack.removeLast()
+            val text = node.text?.toString().orEmpty()
+            val desc = node.contentDescription?.toString().orEmpty()
+            if ((text.isNotBlank() || desc.isNotBlank() || node.isClickable || node.isEditable) &&
+                node.isVisibleToUser
+            ) {
+                index++
+                if (index == targetId && node.isClickable) {
+                    return node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                }
+            }
+            for (i in 0 until node.childCount) node.getChild(i)?.let { stack.add(it) }
+        }
+        return false
+    }
+
+    private fun clickNodeByText(text: String?, contentDescription: String?): Boolean {
+        val query = text?.takeIf { it.isNotBlank() } ?: contentDescription?.takeIf { it.isNotBlank() }
+            ?: return false
+        val root = rootInActiveWindow ?: return false
+        val stack = ArrayDeque<AccessibilityNodeInfo>().apply { add(root) }
+        while (stack.isNotEmpty()) {
+            val node = stack.removeLast()
+            val matches = node.text?.toString()?.contains(query, ignoreCase = true) == true ||
+                node.contentDescription?.toString()?.contains(query, ignoreCase = true) == true
+            if (matches && node.isClickable && node.isVisibleToUser) {
+                return node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            }
+            for (i in 0 until node.childCount) node.getChild(i)?.let { stack.add(it) }
+        }
+        return false
     }
 
     suspend fun tap(x: Float, y: Float): Boolean {

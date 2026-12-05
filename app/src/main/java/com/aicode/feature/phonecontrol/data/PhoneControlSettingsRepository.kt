@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.aicode.core.datastore.preferencesCorruptionHandler
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -35,7 +36,11 @@ data class PhoneControlSettings(
     val ballSizeDp: Int = DEFAULT_BALL_SIZE_DP,
     val opacity: Float = DEFAULT_OPACITY,
     val autoCollapse: Boolean = true,
-    val backgroundOnly: Boolean = false
+    val backgroundOnly: Boolean = false,
+    val overlayX: Int = -1,
+    val overlayY: Int = -1,
+    val denyPackages: Set<String> = emptySet(),
+    val allowPackages: Set<String> = emptySet()
 ) {
     companion object {
         const val MIN_BALL_SIZE_DP = 40
@@ -81,7 +86,11 @@ class PhoneControlSettingsRepository @Inject constructor(
             opacity = (prefs[OPACITY] ?: PhoneControlSettings.DEFAULT_OPACITY)
                 .coerceIn(PhoneControlSettings.MIN_OPACITY, PhoneControlSettings.MAX_OPACITY),
             autoCollapse = prefs[AUTO_COLLAPSE] ?: true,
-            backgroundOnly = prefs[BACKGROUND_ONLY] ?: false
+            backgroundOnly = prefs[BACKGROUND_ONLY] ?: false,
+            overlayX = prefs[OVERLAY_X] ?: -1,
+            overlayY = prefs[OVERLAY_Y] ?: -1,
+            denyPackages = prefs[DENY_PACKAGES] ?: emptySet(),
+            allowPackages = prefs[ALLOW_PACKAGES] ?: emptySet()
         )
     }
 
@@ -124,6 +133,52 @@ class PhoneControlSettingsRepository @Inject constructor(
         context.phoneControlDataStore.edit { it[BACKGROUND_ONLY] = enabled }
     }
 
+    suspend fun setOverlayPosition(x: Int, y: Int) {
+        context.phoneControlDataStore.edit {
+            it[OVERLAY_X] = x
+            it[OVERLAY_Y] = y
+        }
+    }
+
+    suspend fun addDenyPackage(packageName: String) {
+        val pkg = packageName.trim().lowercase()
+        if (pkg.isBlank()) return
+        context.phoneControlDataStore.edit { prefs ->
+            prefs[DENY_PACKAGES] = (prefs[DENY_PACKAGES].orEmpty() + pkg).toSet()
+            prefs[ALLOW_PACKAGES] = prefs[ALLOW_PACKAGES].orEmpty() - pkg
+        }
+    }
+
+    suspend fun removeDenyPackage(packageName: String) {
+        context.phoneControlDataStore.edit { prefs ->
+            prefs[DENY_PACKAGES] = prefs[DENY_PACKAGES].orEmpty() - packageName
+        }
+    }
+
+    suspend fun addAllowPackage(packageName: String) {
+        val pkg = packageName.trim().lowercase()
+        if (pkg.isBlank()) return
+        context.phoneControlDataStore.edit { prefs ->
+            prefs[ALLOW_PACKAGES] = (prefs[ALLOW_PACKAGES].orEmpty() + pkg).toSet()
+            prefs[DENY_PACKAGES] = prefs[DENY_PACKAGES].orEmpty() - pkg
+        }
+    }
+
+    suspend fun removeAllowPackage(packageName: String) {
+        context.phoneControlDataStore.edit { prefs ->
+            prefs[ALLOW_PACKAGES] = prefs[ALLOW_PACKAGES].orEmpty() - packageName
+        }
+    }
+
+    /** 默认支付/银行/券商名单始终禁止；用户允许规则只能覆盖自定义禁止规则。 */
+    fun isPackageDenied(packageName: String?): Boolean {
+        if (packageName.isNullOrBlank()) return false
+        val pkg = packageName.lowercase()
+        if (PhoneControlSettings.DEFAULT_DENY_PACKAGES.any { it.equals(pkg, ignoreCase = true) }) return true
+        if (pkg in snapshot.allowPackages) return false
+        return pkg in snapshot.denyPackages
+    }
+
     private companion object {
         val OVERLAY_ENABLED = booleanPreferencesKey("agent_overlay_enabled")
         val PHONE_CONTROL_ENABLED = booleanPreferencesKey("phone_control_enabled")
@@ -131,5 +186,9 @@ class PhoneControlSettingsRepository @Inject constructor(
         val OPACITY = floatPreferencesKey("phone_overlay_opacity")
         val AUTO_COLLAPSE = booleanPreferencesKey("phone_overlay_auto_collapse")
         val BACKGROUND_ONLY = booleanPreferencesKey("phone_overlay_background_only")
+        val OVERLAY_X = intPreferencesKey("phone_overlay_x")
+        val OVERLAY_Y = intPreferencesKey("phone_overlay_y")
+        val DENY_PACKAGES = stringSetPreferencesKey("phone_deny_packages")
+        val ALLOW_PACKAGES = stringSetPreferencesKey("phone_allow_packages")
     }
 }

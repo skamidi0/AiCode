@@ -12,8 +12,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -23,6 +25,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import com.aicode.core.ui.AdaptiveModalBottomSheet
 import com.aicode.core.ui.AppSwitch
+import com.aicode.core.ui.AppTextField
+import com.aicode.core.ui.dialogTextFieldColors
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.aicode.R
@@ -243,13 +248,19 @@ internal fun BackgroundRunSection(
     onBallSizeChange: (Int) -> Unit,
     onOpacityChange: (Float) -> Unit,
     onToggleAutoCollapse: (Boolean) -> Unit,
-    onToggleBackgroundOnly: (Boolean) -> Unit
+    onToggleBackgroundOnly: (Boolean) -> Unit,
+    onAddDenyPackage: (String) -> Unit,
+    onRemoveDenyPackage: (String) -> Unit,
+    onAddAllowPackage: (String) -> Unit,
+    onRemoveAllowPackage: (String) -> Unit
 ) {
     val context = LocalContext.current
     var showNotificationDeniedDialog by remember { mutableStateOf(false) }
     // 通知权限申请成功后要打开的目标开关回调。
     var pendingNotificationToggle by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
     var showNetworkGuide by remember { mutableStateOf(false) }
+    var showDenyPackageDialog by remember { mutableStateOf(false) }
+    var showAllowPackageDialog by remember { mutableStateOf(false) }
 
     // targetSdk 28 在 Android 13+ 上申请通知权限系统不弹框、直接回调 denied，
     // 此时只能引导用户去系统设置手动开启。
@@ -429,12 +440,52 @@ internal fun BackgroundRunSection(
             )
             SettingsDivider()
             SettingsRow(
+                icon = FeatherIcons.Shield,
+                title = "禁止应用规则",
+                subtitle = "自定义禁止包名：${phoneControlSettings.denyPackages.size} 个；支付/银行/券商默认禁止且不可覆盖",
+                onClick = { showDenyPackageDialog = true }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Shield,
+                title = "允许应用规则",
+                subtitle = "自定义允许包名：${phoneControlSettings.allowPackages.size} 个；仅覆盖自定义禁止规则",
+                onClick = { showAllowPackageDialog = true }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Power,
+                title = "无障碍保活与厂商自启动",
+                subtitle = "保持后台运行和无障碍服务不被系统回收",
+                onClick = { OemAutoStartGuide.openAutoStartSettings(context) }
+            )
+            SettingsDivider()
+            SettingsRow(
                 icon = FeatherIcons.Zap,
                 title = stringResource(R.string.settings_network_guide_title),
                 subtitle = stringResource(R.string.settings_network_guide_subtitle),
                 onClick = { showNetworkGuide = true }
             )
         }
+    }
+
+    if (showDenyPackageDialog) {
+        PackageRuleDialog(
+            title = "禁止应用规则",
+            packages = phoneControlSettings.denyPackages,
+            onAdd = onAddDenyPackage,
+            onRemove = onRemoveDenyPackage,
+            onDismiss = { showDenyPackageDialog = false }
+        )
+    }
+    if (showAllowPackageDialog) {
+        PackageRuleDialog(
+            title = "允许应用规则",
+            packages = phoneControlSettings.allowPackages,
+            onAdd = onAddAllowPackage,
+            onRemove = onRemoveAllowPackage,
+            onDismiss = { showAllowPackageDialog = false }
+        )
     }
 
     if (showNetworkGuide) {
@@ -467,6 +518,60 @@ private fun ShizukuState.hintRes(): Int = when (this) {
     ShizukuState.NOT_RUNNING -> R.string.settings_shizuku_hint_not_running
     ShizukuState.PERMISSION_DENIED -> R.string.settings_shizuku_hint_denied
     ShizukuState.READY -> R.string.settings_shizuku_hint_ready
+}
+
+@Composable
+private fun PackageRuleDialog(
+    title: String,
+    packages: Set<String>,
+    onAdd: (String) -> Unit,
+    onRemove: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var packageName by remember { mutableStateOf("") }
+    val validPackage = packageName.trim().matches(Regex("^[A-Za-z0-9_][A-Za-z0-9_.]*$"))
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                AppTextField(
+                    value = packageName,
+                    onValueChange = { packageName = it },
+                    placeholder = "输入应用包名，如 com.example.app",
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = dialogTextFieldColors()
+                )
+                Spacer(modifier = Modifier.height(Spacing.sm))
+                packages.sorted().forEach { pkg ->
+                    androidx.compose.foundation.layout.Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = pkg,
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        TextButton(onClick = { onRemove(pkg) }) { Text("移除") }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onAdd(packageName.trim())
+                    packageName = ""
+                },
+                enabled = validPackage
+            ) { Text("添加") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
+        }
+    )
 }
 
 /** 权限无法通过系统弹框授予时，提醒用户去系统设置手动开启。 */

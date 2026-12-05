@@ -2642,6 +2642,22 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { phoneControlSettingsRepository.setBackgroundOnly(enabled) }
     }
 
+    fun addPhoneDenyPackage(packageName: String) {
+        viewModelScope.launch { phoneControlSettingsRepository.addDenyPackage(packageName) }
+    }
+
+    fun removePhoneDenyPackage(packageName: String) {
+        viewModelScope.launch { phoneControlSettingsRepository.removeDenyPackage(packageName) }
+    }
+
+    fun addPhoneAllowPackage(packageName: String) {
+        viewModelScope.launch { phoneControlSettingsRepository.addAllowPackage(packageName) }
+    }
+
+    fun removePhoneAllowPackage(packageName: String) {
+        viewModelScope.launch { phoneControlSettingsRepository.removeAllowPackage(packageName) }
+    }
+
     /** 拉取模型成功后是否自动移除远端已不存在的本地模型。 */
     fun setAutoRemoveStaleModels(enabled: Boolean) {
         viewModelScope.launch {

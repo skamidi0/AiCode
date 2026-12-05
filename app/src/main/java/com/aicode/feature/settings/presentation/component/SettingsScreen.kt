@@ -1763,7 +1763,11 @@ fun SettingsScreen(
                     onBallSizeChange = { viewModel.setOverlayBallSizeDp(it) },
                     onOpacityChange = { viewModel.setOverlayOpacity(it) },
                     onToggleAutoCollapse = { viewModel.setOverlayAutoCollapse(it) },
-                    onToggleBackgroundOnly = { viewModel.setOverlayBackgroundOnly(it) }
+                    onToggleBackgroundOnly = { viewModel.setOverlayBackgroundOnly(it) },
+                    onAddDenyPackage = viewModel::addPhoneDenyPackage,
+                    onRemoveDenyPackage = viewModel::removePhoneDenyPackage,
+                    onAddAllowPackage = viewModel::addPhoneAllowPackage,
+                    onRemoveAllowPackage = viewModel::removePhoneAllowPackage
                 )
                 SettingsSection.TokenStats -> TokenStatsSection(
                     state = tokenStats,

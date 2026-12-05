@@ -10,7 +10,6 @@ import com.aicode.feature.agent.domain.tool.ToolCapability
 import com.aicode.feature.agent.domain.tool.ToolParameter
 import com.aicode.feature.agent.domain.tool.ToolPermissionPolicy
 import com.aicode.feature.agent.domain.tool.ToolResult
-import com.aicode.feature.phonecontrol.data.PhoneControlSettings
 import com.aicode.feature.phonecontrol.data.PhoneControlSettingsRepository
 import com.aicode.feature.phonecontrol.domain.PhoneAccessibilityService
 import com.aicode.feature.phonecontrol.domain.PhoneControlStatus
@@ -127,7 +126,7 @@ class PhoneControlTool @Inject constructor(
 
     private fun blockedForeground(): ToolResult? {
         val pkg = PhoneAccessibilityService.foregroundPackage ?: return null
-        return if (pkg in PhoneControlSettings.DEFAULT_DENY_PACKAGES) {
+        return if (settingsRepository.isPackageDenied(pkg)) {
             ToolResult.Error("当前应用在禁止操作名单内：$pkg", code = "PACKAGE_DENIED")
         } else {
             null
@@ -138,7 +137,7 @@ class PhoneControlTool @Inject constructor(
         val pkg = args["package_name"]?.jsonPrimitive?.contentOrNull
             ?: return ToolResult.Error("缺少必需参数：package_name")
         if (!PACKAGE_NAME_REGEX.matches(pkg)) return ToolResult.Error("非法包名：$pkg")
-        if (pkg in PhoneControlSettings.DEFAULT_DENY_PACKAGES) {
+        if (settingsRepository.isPackageDenied(pkg)) {
             return ToolResult.Error("目标应用在禁止操作名单内：$pkg", code = "PACKAGE_DENIED")
         }
         status.begin("打开应用 $pkg")
