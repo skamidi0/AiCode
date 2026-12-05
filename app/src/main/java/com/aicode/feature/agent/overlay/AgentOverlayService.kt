@@ -448,9 +448,9 @@ class AgentOverlayService : Service() {
     }
 
     private fun addDetailRow(container: LinearLayout, entry: AgentOverlayStatus.DetailEntry) {
-        val expanded = entry.id in expandedEntryIds
+        val isExpanded = entry.id in expandedEntryIds
         val header = TextView(this).apply {
-            text = (if (expanded) "▾ " else "▸ ") + entry.title
+            text = (if (isExpanded) "▾ " else "▸ ") + entry.title
             setTextColor(if (entry.kind == "THINKING") 0xFFBFDBFE.toInt() else 0xFFD1D5DB.toInt())
             textSize = 13f
             maxLines = 1
@@ -461,16 +461,14 @@ class AgentOverlayService : Service() {
             }
         }
         container.addView(header)
-        if (expanded) {
-            val detail = TextView(this).apply {
-                text = entry.detail
-                setTextColor(0xFF9CA3AF.toInt())
-                textSize = 12f
-                maxLines = Int.MAX_VALUE
-                setPadding(dp(12), 0, 0, dp(6))
-            }
-            container.addView(detail)
+        val body = TextView(this).apply {
+            text = if (isExpanded) entry.detail else entry.detail.take(160)
+            setTextColor(0xFF9CA3AF.toInt())
+            textSize = 12f
+            maxLines = if (isExpanded) Int.MAX_VALUE else 3
+            setPadding(dp(12), 0, 0, dp(6))
         }
+        container.addView(body)
     }
 
     private fun renderApproval(pending: AgentOverlayStatus.PendingView?) {

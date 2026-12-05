@@ -407,12 +407,16 @@ class AgentRunManager @Inject constructor(
                             val toolEntries = toolMap[session.sessionId].orEmpty().values.mapIndexedNotNull { index, output ->
                                 val name = output.toolName.trim()
                                 if (name.isBlank()) return@mapIndexedNotNull null
-                                val args = output.toolArgs.replace(Regex("\\s+"), " ").trim().take(480)
+                                val args = output.toolArgs.replace(Regex("\\s+"), " ").trim().take(360)
+                                val progress = output.text.replace(Regex("\\s+"), " ").trim().take(240)
+                                val detail = listOfNotNull(args.ifBlank { null }, progress.ifBlank { null })
+                                    .joinToString("\n")
+                                    .ifBlank { "工具执行中" }
                                 AgentOverlayStatus.DetailEntry(
                                     id = "${session.sessionId}-tool-${output.messageId}-$index",
                                     kind = "TOOL",
-                                    title = name,
-                                    detail = args.ifBlank { "工具执行中" }
+                                    title = context.getString(toolRunningLabelRes(name)),
+                                    detail = detail
                                 )
                             }.take(5)
                             AgentOverlayStatus.RunningView(
