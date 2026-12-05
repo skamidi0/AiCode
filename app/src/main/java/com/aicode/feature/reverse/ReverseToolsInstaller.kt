@@ -293,7 +293,9 @@ class ReverseToolsInstaller @Inject constructor(
                     "echo \"OS: \${PRETTY_NAME:-unknown}\"; " +
                     "echo \"ARCH: \$(uname -m)\"; " +
                     "if [ -f /root/.aicode/lib/env-common.sh ]; then . /root/.aicode/lib/env-common.sh; detect_pmgr; pick_mirror; setup_mirror || true; fi; " +
+                    "DEBIAN_FRONTEND=noninteractive dpkg --configure -a --force-confdef --force-confold || exit 9; " +
                     "apt-get update -y || exit 6; " +
+                    "DEBIAN_FRONTEND=noninteractive apt-get -f install -y --no-install-recommends -qq || exit 10; " +
                     "DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends -qq " +
                     "python3-pyelftools python3-requests git cmake ninja-build build-essential pkg-config libicu-dev libcapstone-dev || exit 7; " +
                     "if ! command -v g++ >/dev/null 2>&1; then echo '缺少 g++ 编译器'; exit 8; fi; " +
