@@ -318,6 +318,8 @@ class AgentOverlayService : Service() {
         val status = TextView(this).apply {
             setTextColor(0xFFD1D5DB.toInt())
             textSize = 13f
+            maxLines = Int.MAX_VALUE
+            setLineSpacing(dp(4).toFloat(), 1f)
             setPadding(0, dp(8), 0, 0)
         }
         val pending = TextView(this).apply {
@@ -408,10 +410,17 @@ class AgentOverlayService : Service() {
             state.active -> "${state.running.size} 个会话运行中"
             else -> "暂无待审批"
         }
+        val statusLines = buildList {
+            state.running.forEach { running ->
+                add("${running.title}：${running.label}")
+                addAll(running.recentTools.map { "· $it" })
+            }
+        }
+        panelStatus?.maxLines = Int.MAX_VALUE
         panelStatus?.text = if (state.running.isEmpty() && state.pending.isEmpty()) {
             "暂无待审批请求\n有新的授权请求时会自动展开。"
         } else {
-            state.running.joinToString("\n") { "${it.title}：${it.label}" }
+            statusLines.take(7).joinToString("\n")
         }
         panelPending?.text = if (state.pending.isEmpty()) {
             ""
@@ -468,7 +477,7 @@ class AgentOverlayService : Service() {
         panelPhone?.text = buildList {
             state.currentAction?.let { add(it) }
             state.resultSummary?.let { add("结果：$it") }
-            addAll(state.recentSteps.drop(1).take(3))
+            addAll(state.recentSteps.drop(1).take(5))
         }.distinct().joinToString("\n").ifBlank { "手机控制已结束" }
     }
 

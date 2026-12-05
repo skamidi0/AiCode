@@ -393,10 +393,17 @@ class AgentRunManager @Inject constructor(
                     agentLiveNotificationManager.update(running)
                     overlayStatus.updateRunning(
                         running.map { session ->
+                            val recentTools = tools[session.sessionId].orEmpty().values.mapNotNull { output ->
+                                val name = output.toolName.trim()
+                                if (name.isBlank()) return@mapNotNull null
+                                val args = output.toolArgs.replace(Regex("\\s+"), " ").trim().take(48)
+                                if (args.isBlank()) name else "$name $args"
+                            }.take(5)
                             AgentOverlayStatus.RunningView(
                                 sessionId = session.sessionId,
                                 title = session.title,
-                                label = session.statusLabel
+                                label = session.statusLabel,
+                                recentTools = recentTools
                             )
                         }
                     )

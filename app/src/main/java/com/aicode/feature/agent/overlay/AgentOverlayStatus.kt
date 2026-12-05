@@ -16,7 +16,8 @@ class AgentOverlayStatus @Inject constructor() {
     data class RunningView(
         val sessionId: String,
         val title: String,
-        val label: String
+        val label: String,
+        val recentTools: List<String> = emptyList()
     )
 
     data class PendingView(
