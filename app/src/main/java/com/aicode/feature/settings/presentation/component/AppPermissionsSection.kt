@@ -45,7 +45,7 @@ import com.aicode.core.theme.Spacing
 import com.aicode.feature.agent.domain.shizuku.ShizukuState
 import com.aicode.feature.agent.overlay.AgentOverlayService
 import com.aicode.feature.phonecontrol.data.PhoneControlSettings
-import com.aicode.feature.phonecontrol.data.PhoneControlSettingsRepository
+import com.aicode.feature.phonecontrol.domain.VendorSettings
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Activity
 import compose.icons.feathericons.Bell
@@ -253,7 +253,14 @@ internal fun BackgroundRunSection(
     onAddDenyPackage: (String) -> Unit,
     onRemoveDenyPackage: (String) -> Unit,
     onAddAllowPackage: (String) -> Unit,
-    onRemoveAllowPackage: (String) -> Unit
+    onRemoveAllowPackage: (String) -> Unit,
+    shizukuState: ShizukuState,
+    accessibilityEnabled: Boolean,
+    onRefreshPhoneControlPermissions: () -> Unit,
+    onRequestShizukuPermission: () -> Unit,
+    onOpenShizuku: () -> Unit,
+    onGrantShizuku: () -> Unit,
+    onGrantRoot: () -> Unit
 ) {
     val context = LocalContext.current
     var showNotificationDeniedDialog by remember { mutableStateOf(false) }
@@ -266,6 +273,7 @@ internal fun BackgroundRunSection(
 
     LifecycleResumeEffect(Unit) {
         overlayAllowed = Settings.canDrawOverlays(context)
+        onRefreshPhoneControlPermissions()
         if (phoneControlSettings.overlayEnabled && overlayAllowed) {
             AgentOverlayService.show(context)
         }
@@ -409,7 +417,11 @@ internal fun BackgroundRunSection(
             SettingsRow(
                 icon = FeatherIcons.Activity,
                 title = stringResource(R.string.settings_phone_control_enabled),
-                subtitle = stringResource(R.string.phone_accessibility_description),
+                subtitle = if (accessibilityEnabled) {
+                    "无障碍服务已开启"
+                } else {
+                    "无障碍未开启；可进入系统设置，或用下方 Shizuku/Root 一键授权"
+                },
                 onClick = {
                     runCatching {
                         context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -421,6 +433,31 @@ internal fun BackgroundRunSection(
                         onCheckedChange = onTogglePhoneControlEnabled
                     )
                 }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Terminal,
+                title = "Shizuku 一键授权",
+                subtitle = when (shizukuState) {
+                    ShizukuState.NOT_INSTALLED -> "未安装 Shizuku，点击前往安装"
+                    ShizukuState.NOT_RUNNING -> "Shizuku 服务未运行，点击打开 Shizuku 启动"
+                    ShizukuState.PERMISSION_DENIED -> "点击申请 Shizuku 授权"
+                    ShizukuState.READY -> "已就绪：授权系统写入并开启无障碍服务"
+                },
+                onClick = {
+                    when (shizukuState) {
+                        ShizukuState.READY -> onGrantShizuku()
+                        ShizukuState.PERMISSION_DENIED -> onRequestShizukuPermission()
+                        else -> onOpenShizuku()
+                    }
+                }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Power,
+                title = "Root 一键授权",
+                subtitle = "需要设备已 root 并授予 su；授权系统写入并开启无障碍服务",
+                onClick = onGrantRoot
             )
             SettingsDivider()
             SettingsRow(
@@ -489,9 +526,9 @@ internal fun BackgroundRunSection(
             SettingsDivider()
             SettingsRow(
                 icon = FeatherIcons.Power,
-                title = "无障碍保活与厂商自启动",
-                subtitle = "保持后台运行和无障碍服务不被系统回收",
-                onClick = { OemAutoStartGuide.openAutoStartSettings(context) }
+                title = "厂商省电策略与自启动",
+                subtitle = "对齐 AiVerse：按厂商跳转省电策略/后台限制页，失败回退应用详情",
+                onClick = { VendorSettings.openVendorBatterySettings(context) }
             )
             SettingsDivider()
             SettingsRow(

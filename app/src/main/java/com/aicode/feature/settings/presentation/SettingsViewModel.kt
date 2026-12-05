@@ -89,8 +89,12 @@ import com.aicode.feature.settings.data.repository.KeepaliveSettingsRepository
 import com.aicode.feature.settings.data.repository.LiveNotificationSettingsRepository
 import com.aicode.feature.settings.data.repository.ApprovalNotificationSettingsRepository
 import com.aicode.feature.agent.overlay.AgentOverlayService
+import com.aicode.feature.agent.domain.shizuku.ShizukuManager
+import com.aicode.feature.agent.domain.shizuku.ShizukuState
 import com.aicode.feature.phonecontrol.data.PhoneControlSettings
 import com.aicode.feature.phonecontrol.data.PhoneControlSettingsRepository
+import com.aicode.feature.phonecontrol.domain.A11yKeeper
+import com.aicode.feature.phonecontrol.domain.PermissionGranter
 import com.aicode.feature.settings.data.repository.LanguageSettingsRepository
 import com.aicode.feature.settings.data.repository.LogSettingsRepository
 import com.aicode.feature.settings.data.repository.ProxyConfig
@@ -385,6 +389,7 @@ class SettingsViewModel @Inject constructor(
     private val liveNotificationSettingsRepository: LiveNotificationSettingsRepository,
     private val approvalNotificationSettingsRepository: ApprovalNotificationSettingsRepository,
     private val phoneControlSettingsRepository: PhoneControlSettingsRepository,
+    private val shizukuManager: ShizukuManager,
     private val generalSettingsRepository: GeneralSettingsRepository,
     private val languageSettingsRepository: LanguageSettingsRepository,
     private val mcpConfigRepository: McpConfigRepository,
@@ -600,6 +605,11 @@ class SettingsViewModel @Inject constructor(
     private val _phoneControlSettings = MutableStateFlow(PhoneControlSettings())
     val phoneControlSettings: StateFlow<PhoneControlSettings> =
         _phoneControlSettings.asStateFlow()
+
+    val shizukuState: StateFlow<ShizukuState> = shizukuManager.state
+
+    private val _accessibilityEnabled = MutableStateFlow(A11yKeeper.isServiceEnabled(context))
+    val accessibilityEnabled: StateFlow<Boolean> = _accessibilityEnabled.asStateFlow()
 
     private val _autoRemoveStaleModels = MutableStateFlow(true)
     val autoRemoveStaleModels: StateFlow<Boolean> = _autoRemoveStaleModels.asStateFlow()
@@ -866,6 +876,8 @@ class SettingsViewModel @Inject constructor(
         .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, emptyList())
 
     init {
+        shizukuManager.refreshState()
+        _accessibilityEnabled.value = A11yKeeper.isServiceEnabled(context)
         // 先同步拿本地目录（内存 → 磁盘缓存 → 内置 assets），保证首帧就有列表、断网也不为空
         containerImageCatalog.load()
         // 目录快照变化时同步刷新列表与源选项：启动预热从仓库拉到最新版本号后会在这里反映出来
@@ -2656,6 +2668,42 @@ class SettingsViewModel @Inject constructor(
 
     fun removePhoneAllowPackage(packageName: String) {
         viewModelScope.launch { phoneControlSettingsRepository.removeAllowPackage(packageName) }
+    }
+
+    fun refreshPhoneControlPermissions() {
+        _accessibilityEnabled.value = A11yKeeper.isServiceEnabled(context)
+    }
+
+    fun requestShizukuPermission() {
+        shizukuManager.requestPermission()
+    }
+
+    fun openShizukuApp() {
+        shizukuManager.openShizukuApp()
+    }
+
+    fun grantPhoneControlViaShizuku() = viewModelScope.launch {
+        val granted = PermissionGranter.grantViaShizuku(shizukuManager, context.packageName)
+            .getOrDefault(false)
+        if (granted) {
+            A11yKeeper.enable(context)
+            restartOverlayIfEnabled()
+        }
+        refreshPhoneControlPermissions()
+    }
+
+    fun grantPhoneControlViaRoot() = viewModelScope.launch {
+        val granted = PermissionGranter.grantViaRoot(context, context.packageName)
+            .getOrDefault(false)
+        if (granted) {
+            A11yKeeper.enable(context)
+            restartOverlayIfEnabled()
+        }
+        refreshPhoneControlPermissions()
+    }
+
+    private fun restartOverlayIfEnabled() {
+        if (_phoneControlSettings.value.overlayEnabled) AgentOverlayService.show(context)
     }
 
     /** 拉取模型成功后是否自动移除远端已不存在的本地模型。 */

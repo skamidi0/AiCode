@@ -301,6 +301,8 @@ fun SettingsScreen(
     val liveNotificationEnabled by viewModel.liveNotificationEnabled.collectAsStateWithLifecycle()
     val approvalNotificationEnabled by viewModel.approvalNotificationEnabled.collectAsStateWithLifecycle()
     val phoneControlSettings by viewModel.phoneControlSettings.collectAsStateWithLifecycle()
+    val phoneControlShizukuState by viewModel.shizukuState.collectAsStateWithLifecycle()
+    val phoneAccessibilityEnabled by viewModel.accessibilityEnabled.collectAsStateWithLifecycle()
     val autoRemoveStaleModels by viewModel.autoRemoveStaleModels.collectAsStateWithLifecycle()
     val startupSessionMode by viewModel.startupSessionMode.collectAsStateWithLifecycle()
     val firstByteTimeoutSec by viewModel.firstByteTimeoutSec.collectAsStateWithLifecycle()
@@ -1767,7 +1769,14 @@ fun SettingsScreen(
                     onAddDenyPackage = viewModel::addPhoneDenyPackage,
                     onRemoveDenyPackage = viewModel::removePhoneDenyPackage,
                     onAddAllowPackage = viewModel::addPhoneAllowPackage,
-                    onRemoveAllowPackage = viewModel::removePhoneAllowPackage
+                    onRemoveAllowPackage = viewModel::removePhoneAllowPackage,
+                    shizukuState = phoneControlShizukuState,
+                    accessibilityEnabled = phoneAccessibilityEnabled,
+                    onRefreshPhoneControlPermissions = viewModel::refreshPhoneControlPermissions,
+                    onRequestShizukuPermission = viewModel::requestShizukuPermission,
+                    onOpenShizuku = viewModel::openShizukuApp,
+                    onGrantShizuku = viewModel::grantPhoneControlViaShizuku,
+                    onGrantRoot = viewModel::grantPhoneControlViaRoot
                 )
                 SettingsSection.TokenStats -> TokenStatsSection(
                     state = tokenStats,
