@@ -27,6 +27,16 @@ private fun resolveReverseTarget(mapper: WorkspacePathMapper, path: String): Fil
     return if (raw.exists()) raw else mapped ?: raw
 }
 
+private fun missingReverseFile(path: String): ToolResult.Error = ToolResult.Error(
+    "文件不存在，或当前应用在无特权状态下无权读取：$path。公共目录中可读样本可直接传路径；受保护的已安装应用请先导出 APK 副本，或用 Shizuku 在系统允许范围内辅助查询/导出。工具内部会自动暂存可读样本，不需要手动 Root 复制整包。",
+    code = "FILE_NOT_FOUND"
+)
+
+private fun unreadableReverseFile(path: String): ToolResult.Error = ToolResult.Error(
+    "文件存在但当前应用不可读：$path。请确认公共存储访问授权，或通过系统文件选择器提供可访问副本；其他应用私有目录需要 Shizuku/Root 在系统允许范围内辅助读取。逆向工具会自动把可读样本暂存到私有工作区，无需 Agent 手动复制。",
+    code = "PERMISSION_DENIED"
+)
+
 /** radare2 命令执行（在 Linux 容器里跑官方 arm64 Debian 版）。 */
 class R2Tool @Inject constructor(
     private val installer: ReverseToolsInstaller,
@@ -42,7 +52,7 @@ class R2Tool @Inject constructor(
     override val isAvailable: Boolean
         get() = installer.isContainerReady() && installer.isR2Ready()
     override val parameters: Map<String, ToolParameter> = mapOf(
-        "filePath" to ToolParameter("filePath", ParameterType.STRING, "目标文件绝对路径（apk/dex/so）"),
+        "filePath" to ToolParameter("filePath", ParameterType.STRING, "当前 App 可读的目标文件宿主绝对路径或已授权工作区路径（apk/dex/so）；工具自动暂存，无需手动复制"),
         "commands" to ToolParameter(
             "commands", ParameterType.STRING,
             "r2 命令，分号分隔；默认 'aaa; afl'", required = false
@@ -56,8 +66,8 @@ class R2Tool @Inject constructor(
         val path = args["filePath"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
         if (path.isBlank()) return ToolResult.Error("缺少参数：filePath", code = "BAD_ARGS")
         val file = resolveReverseTarget(pathMapper, path)
-        if (!file.exists()) return ToolResult.Error("文件不存在：$path（容器内看不到宿主 /storage 路径；请先把样本复制到工作区 ~/workspace）", code = "FILE_NOT_FOUND")
-        if (!file.canRead()) return ToolResult.Error("文件不可读：$path（宿主存储目录未授权给应用，或被 SELinux 限制；请先把样本复制到工作区）", code = "PERMISSION_DENIED")
+        if (!file.exists()) return missingReverseFile(path)
+        if (!file.canRead()) return unreadableReverseFile(path)
         if (!installer.isR2Ready()) return ToolResult.Error(
             "radare2 未安装：先到「设置 → 逆向分析」点安装", code = "TOOL_NOT_INSTALLED"
         )
@@ -92,7 +102,7 @@ class DexSqlTool @Inject constructor(
     override val isAvailable: Boolean
         get() = installer.isContainerReady() && installer.isDexSqlReady()
     override val parameters: Map<String, ToolParameter> = mapOf(
-        "filePath" to ToolParameter("filePath", ParameterType.STRING, "APK 或 DEX 绝对路径"),
+        "filePath" to ToolParameter("filePath", ParameterType.STRING, "当前 App 可读的 APK/DEX 宿主绝对路径或已授权工作区路径；工具自动暂存，无需手动复制"),
         "sql" to ToolParameter("sql", ParameterType.STRING, "SQL 查询语句"),
         "timeoutSeconds" to ToolParameter(
             "timeoutSeconds", ParameterType.INTEGER, "超时秒数，默认 120", required = false
@@ -104,8 +114,8 @@ class DexSqlTool @Inject constructor(
         val sql = args["sql"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
         if (path.isBlank() || sql.isBlank()) return ToolResult.Error("缺少参数：filePath / sql", code = "BAD_ARGS")
         val file = resolveReverseTarget(pathMapper, path)
-        if (!file.exists()) return ToolResult.Error("文件不存在：$path（容器内看不到宿主 /storage 路径；请先把样本复制到工作区 ~/workspace）", code = "FILE_NOT_FOUND")
-        if (!file.canRead()) return ToolResult.Error("文件不可读：$path（宿主存储目录未授权给应用，或被 SELinux 限制；请先把样本复制到工作区）", code = "PERMISSION_DENIED")
+        if (!file.exists()) return missingReverseFile(path)
+        if (!file.canRead()) return unreadableReverseFile(path)
         if (!installer.isDexSqlReady()) return ToolResult.Error(
             "DexSQL 未安装：先到「设置 → 逆向分析」点安装", code = "TOOL_NOT_INSTALLED"
         )
@@ -140,7 +150,7 @@ class DdcTool @Inject constructor(
     override val isAvailable: Boolean
         get() = installer.isContainerReady() && installer.isDdcReady()
     override val parameters: Map<String, ToolParameter> = mapOf(
-        "filePath" to ToolParameter("filePath", ParameterType.STRING, "APK 或 DEX 绝对路径"),
+        "filePath" to ToolParameter("filePath", ParameterType.STRING, "当前 App 可读的 APK/DEX 宿主绝对路径或已授权工作区路径；工具自动暂存，无需手动复制"),
         "template" to ToolParameter(
             "template", ParameterType.STRING, "ddc 参数模板（{file} 占位），默认 'info {file}'", required = false
         ),
@@ -151,8 +161,8 @@ class DdcTool @Inject constructor(
         val path = args["filePath"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
         if (path.isBlank()) return ToolResult.Error("缺少参数：filePath", code = "BAD_ARGS")
         val file = resolveReverseTarget(pathMapper, path)
-        if (!file.exists()) return ToolResult.Error("文件不存在：$path（容器内看不到宿主 /storage 路径；请先把样本复制到工作区 ~/workspace）", code = "FILE_NOT_FOUND")
-        if (!file.canRead()) return ToolResult.Error("文件不可读：$path（宿主存储目录未授权给应用，或被 SELinux 限制；请先把样本复制到工作区）", code = "PERMISSION_DENIED")
+        if (!file.exists()) return missingReverseFile(path)
+        if (!file.canRead()) return unreadableReverseFile(path)
         if (!installer.isDdcReady()) return ToolResult.Error("ddc 未安装：先到「设置 → 逆向分析」安装", code = "TOOL_NOT_INSTALLED")
         if (!installer.isContainerReady()) return ToolResult.Error("容器未就绪", code = "CONTAINER_NOT_READY")
         val tpl = args["template"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().ifBlank { "info {file}" }
@@ -183,7 +193,7 @@ class DaeTool @Inject constructor(
     override val isAvailable: Boolean
         get() = installer.isContainerReady() && installer.isDaeReady()
     override val parameters: Map<String, ToolParameter> = mapOf(
-        "filePath" to ToolParameter("filePath", ParameterType.STRING, "libapp.so 绝对路径"),
+        "filePath" to ToolParameter("filePath", ParameterType.STRING, "当前 App 可读的 libapp.so 宿主绝对路径或已授权工作区路径；工具自动暂存，无需手动复制"),
         "template" to ToolParameter(
             "template", ParameterType.STRING, "dae 参数模板（{file} 占位），默认 'info {file}'", required = false
         ),
@@ -194,8 +204,8 @@ class DaeTool @Inject constructor(
         val path = args["filePath"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
         if (path.isBlank()) return ToolResult.Error("缺少参数：filePath", code = "BAD_ARGS")
         val file = resolveReverseTarget(pathMapper, path)
-        if (!file.exists()) return ToolResult.Error("文件不存在：$path（容器内看不到宿主 /storage 路径；请先把样本复制到工作区 ~/workspace）", code = "FILE_NOT_FOUND")
-        if (!file.canRead()) return ToolResult.Error("文件不可读：$path（宿主存储目录未授权给应用，或被 SELinux 限制；请先把样本复制到工作区）", code = "PERMISSION_DENIED")
+        if (!file.exists()) return missingReverseFile(path)
+        if (!file.canRead()) return unreadableReverseFile(path)
         if (!installer.isDaeReady()) return ToolResult.Error("Dae 未安装：先到「设置 → 逆向分析」安装", code = "TOOL_NOT_INSTALLED")
         if (!installer.isContainerReady()) return ToolResult.Error("容器未就绪", code = "CONTAINER_NOT_READY")
         val tpl = args["template"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().ifBlank { "info {file}" }
@@ -224,7 +234,7 @@ class DexFinderTool @Inject constructor(
     override val isAvailable: Boolean
         get() = installer.isContainerReady() && installer.isDexFinderReady()
     override val parameters: Map<String, ToolParameter> = mapOf(
-        "filePath" to ToolParameter("filePath", ParameterType.STRING, "APK 或 DEX 绝对路径"),
+        "filePath" to ToolParameter("filePath", ParameterType.STRING, "当前 App 可读的 APK/DEX 宿主绝对路径或已授权工作区路径；工具自动暂存，无需手动复制"),
         "query" to ToolParameter("query", ParameterType.STRING, "类名、方法名、字段名、签名或字符串关键字"),
         "mappingPath" to ToolParameter(
             "mappingPath", ParameterType.STRING, "ProGuard/R8 mapping.txt 路径，可选", required = false
@@ -242,8 +252,8 @@ class DexFinderTool @Inject constructor(
         val query = args["query"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
         if (path.isBlank() || query.isBlank()) return ToolResult.Error("缺少参数：filePath / query", code = "BAD_ARGS")
         val file = resolveReverseTarget(pathMapper, path)
-        if (!file.exists()) return ToolResult.Error("文件不存在：$path（容器内看不到宿主 /storage 路径；请先把样本复制到工作区 ~/workspace）", code = "FILE_NOT_FOUND")
-        if (!file.canRead()) return ToolResult.Error("文件不可读：$path（宿主存储目录未授权给应用，或被 SELinux 限制；请先把样本复制到工作区）", code = "PERMISSION_DENIED")
+        if (!file.exists()) return missingReverseFile(path)
+        if (!file.canRead()) return unreadableReverseFile(path)
 
         val mappingPath = args["mappingPath"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
         val mappingFile = mappingPath.takeIf { it.isNotBlank() }?.let { mapping ->

@@ -34,9 +34,9 @@ class UnpackApkTool @Inject constructor(
     override val name = "UnpackApk"
 
     override val description =
-        "脱壳 APK：按包名取包并提取 dex。mode=memory 时用 root 扫描目标进程内存（能拿到加固包解密后的业务 dex，" +
-            "需 root 已开启；目标未运行会自动拉起）；mode=static 只做静态提取（免 root，加固包无效）；" +
-            "默认 auto 有 root 走内存、否则走静态。返回输出目录与 dex 文件清单。"
+        "脱壳 APK：按包名或可读 APK 路径提取 dex。mode=memory 时用 root 扫描目标进程内存（能拿到加固包解密后的业务 dex，" +
+            "需 root 已开启；Shizuku 不能替代 Root 读内存；目标未运行会自动拉起）；mode=static 只做静态提取（免 root，加固包无效）；" +
+            "默认 auto 有 root 走内存、否则走静态。可读样本由工具自动暂存到私有产物目录，不需要手动 Root 复制整包。返回输出目录与 dex 文件清单。"
 
     override val capabilities = setOf(ToolCapability.EXECUTE_COMMANDS)
     override val permissionPolicy = ToolPermissionPolicy.ASK
@@ -51,7 +51,7 @@ class UnpackApkTool @Inject constructor(
         "apkPath" to ToolParameter(
             name = "apkPath",
             type = ParameterType.STRING,
-            description = "本地 APK 文件绝对路径；与 package 二选一",
+            description = "当前 App 可读的 APK 宿主绝对路径或已授权工作区路径；与 package 二选一，工具自动暂存可读样本",
             required = false
         ),
         "seconds" to ToolParameter(
@@ -104,13 +104,13 @@ class UnpackApkTool @Inject constructor(
                 val file = mapped?.takeIf { it.exists() } ?: File(apkPath)
                 if (!file.exists()) {
                     return ToolResult.Error(
-                        "文件不存在：$apkPath（容器内看不到宿主 /storage 路径；请先把样本复制到工作区 ~/workspace）",
+                        "文件不存在，或当前应用在无特权状态下无权读取：$apkPath。公共存储中可读 APK 可直接传路径；受保护安装包请先导出可访问副本，或用 Shizuku 在系统允许范围内辅助查询/导出；工具会自动暂存可读样本，不需要手动 Root 复制整包。",
                         code = "FILE_NOT_FOUND"
                     )
                 }
                 if (!file.canRead()) {
                     return ToolResult.Error(
-                        "文件不可读：$apkPath（宿主存储目录未授权给应用，或被 SELinux 限制；请先把样本复制到工作区）",
+                        "文件存在但当前应用不可读：$apkPath。请确认公共存储访问授权，或通过系统文件选择器提供副本；其他应用私有目录需要 Shizuku/Root 在系统允许范围内辅助读取。",
                         code = "PERMISSION_DENIED"
                     )
                 }
@@ -121,7 +121,7 @@ class UnpackApkTool @Inject constructor(
         }
         if (apks.isEmpty()) {
             return ToolResult.Error(
-                "取不到 APK：包不存在，或系统限制了读取他人 APK（可改用 mode=memory + package）",
+                "取不到 APK：包不存在，或系统限制读取他人 APK。无 Root/Shizuku 时请先导出可读 APK 副本并传 apkPath；Shizuku 只能辅助系统允许范围内的查询/导出，不能替代 Root 读取进程内存。",
                 code = "APK_NOT_FOUND"
             )
         }

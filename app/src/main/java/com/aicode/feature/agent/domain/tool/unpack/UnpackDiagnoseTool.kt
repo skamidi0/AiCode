@@ -27,6 +27,7 @@ class UnpackDiagnoseTool @Inject constructor(
     override val name = "UnpackDiagnose"
     override val description =
         "脱壳前预检目标应用：检查 Root、包是否安装、进程是否运行、内存 maps 是否可读、eBPF 资产是否存在、输出目录是否有 DEX；" +
+            "内存读取依赖 Root，Shizuku 不能替代 Root 读其他进程内存。" +
             "同时汇总非 Frida 动态观察通道（eBPF 采样、内存扫描、LSPosed 产物、网络/Binder/JNI trace）的可用性和阻塞项。" +
             "返回状态码和逐项明细，便于区分 ROOT_NOT_READY、PACKAGE_NOT_FOUND、NO_PID、MEMORY_READ_DENIED、NO_DEX_OUTPUT。"
     override val capabilities = setOf(ToolCapability.EXECUTE_COMMANDS)
