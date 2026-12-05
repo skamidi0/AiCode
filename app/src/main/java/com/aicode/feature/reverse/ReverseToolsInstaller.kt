@@ -64,7 +64,9 @@ class ReverseToolsInstaller @Inject constructor(
     fun isDaeReady(): Boolean = daeBin.exists()
     fun isDdcReady(): Boolean = ddcBin.exists()
     fun isDexFinderReady(): Boolean = dexfinderBin.exists()
-    fun isBlutterReady(): Boolean = blutterScript.exists() && File(blutterDir, ".git").isDirectory
+    // 运行 Blutter 只需要入口脚本；.git 用于判断下一次是 pull 还是 reclone，宿主侧偶发看不到
+    // 浅克隆元数据时不应把已经可用的工具误判成未安装。
+    fun isBlutterReady(): Boolean = blutterScript.exists()
 
     fun isReady(toolId: String): Boolean = when (toolId) {
         ReverseToolCatalog.R2 -> isR2Ready()
@@ -313,14 +315,14 @@ class ReverseToolsInstaller @Inject constructor(
                 error("Blutter 环境准备失败（退出码 ${depsResult.exitCode ?: "未知"}）：${detail.takeLast(1_000)}")
             }
 
-            val existingRepo = File(blutterDir, ".git").isDirectory
+            val existingRepo = shWithExit("test -d '$blutterContainer/.git'").exitCode == 0
             if (existingRepo) {
                 onLog("从上游 main 拉取 Blutter 更新…")
             } else {
                 blutterDir.deleteRecursively()
                 onLog("克隆 worawit/blutter main 分支…")
             }
-            val clone = sh(
+            val cloneResult = shWithExit(
                 if (existingRepo) {
                     "git -C '$blutterContainer' pull --ff-only origin main && git -C '$blutterContainer' rev-parse --short=12 HEAD"
                 } else {
@@ -329,8 +331,20 @@ class ReverseToolsInstaller @Inject constructor(
                 },
                 600_000L
             )
+            val clone = cloneResult.output
             onLog(clone.take(300))
-            if (!blutterScript.exists()) error("Blutter 克隆成功但缺少 blutter.py")
+            if (cloneResult.exitCode != 0) {
+                error("Blutter 克隆/拉取失败（退出码 ${cloneResult.exitCode ?: "未知"}）：${clone.takeLast(1_000)}")
+            }
+            val repoReady = shWithExit(
+                "test -f '$blutterContainer/blutter.py' && test -d '$blutterContainer/.git' && echo __AICODE_EXIT__:0"
+            )
+            if (!repoReady.output.contains("__AICODE_EXIT__:0")) {
+                error("容器内 Blutter 目录校验失败（退出码 ${repoReady.exitCode ?: "未知"}）：${repoReady.output.takeLast(1_000)}")
+            }
+            if (!blutterScript.exists()) {
+                error("宿主侧看不到 Blutter 入口脚本：宿主=${blutterScript.absolutePath}，容器=$blutterContainer/blutter.py")
+            }
             val version = Regex("\\b[0-9a-f]{12}\\b").find(clone)?.value ?: ReverseToolCatalog.BLUTTER_VERSION
             markInstalled(ReverseToolCatalog.BLUTTER, version)
             isBlutterReady()
