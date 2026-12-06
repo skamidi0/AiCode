@@ -523,8 +523,8 @@ fun SettingsScreen(
             }
     }
     var activePluginPage by remember { mutableStateOf<PluginPage?>(null) }
-    val pluginZipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) pluginsViewModel.import(uri)
+    val pluginZipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        if (uris.isNotEmpty()) pluginsViewModel.import(uris)
     }
     // 进入设置后预热最近打开的插件页：提前创建 WebView，打开入口时直接 attach。
     // 设置页首帧之后再执行，避免 Chromium 拉起阻塞进入动画。

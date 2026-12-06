@@ -217,6 +217,9 @@ class PluginsViewModel @Inject constructor(
     private val _importState = MutableStateFlow<PluginImportState>(PluginImportState.Idle)
     val importState: StateFlow<PluginImportState> = _importState.asStateFlow()
 
+    /** 批量选择的本地插件包；当前预览/失败项关闭后再逐个处理。 */
+    private val pendingImportUris = ArrayDeque<Uri>()
+
     private val _dependencyStates = MutableStateFlow<Map<String, PluginDependencyUiState>>(emptyMap())
     val dependencyStates: StateFlow<Map<String, PluginDependencyUiState>> = _dependencyStates.asStateFlow()
 
@@ -276,7 +279,17 @@ class PluginsViewModel @Inject constructor(
     }
 
     fun import(uri: Uri) {
+        import(listOf(uri))
+    }
+
+    fun import(uris: List<Uri>) {
+        pendingImportUris.addAll(uris)
+        startPendingImportIfIdle()
+    }
+
+    private fun startPendingImportIfIdle() {
         if (_importState.value !is PluginImportState.Idle && _importState.value !is PluginImportState.Failed) return
+        val uri = pendingImportUris.removeFirstOrNull() ?: return
         _importState.value = PluginImportState.Reading
         viewModelScope.launch(Dispatchers.IO) {
             val result = try {
@@ -324,6 +337,7 @@ class PluginsViewModel @Inject constructor(
                         refreshDevProjects()
                     }
                     _importState.value = PluginImportState.Idle
+                    startPendingImportIfIdle()
                 }
                 is PluginInstallResult.Failed -> _importState.update { current ->
                     (current as? PluginImportState.Preview)?.copy(installing = false, error = result.error) ?: current
@@ -373,6 +387,7 @@ class PluginsViewModel @Inject constructor(
         if (state is PluginImportState.Preview) {
             viewModelScope.launch { manager.discard(state.preview.token) }
         }
+        startPendingImportIfIdle()
     }
 
     fun setDevMode(enabled: Boolean) {
