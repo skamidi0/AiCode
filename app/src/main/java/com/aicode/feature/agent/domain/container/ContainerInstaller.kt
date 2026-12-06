@@ -117,14 +117,16 @@ class ContainerInstaller @Inject constructor(
          * 解压内置 REA MCP 运行时到 ~/.aicode/rea，并把自带技能复制到全局技能目录。
          * 版本标记不一致时整目录重建，避免旧脚本与 node_modules 残留成混合版本。
          */
-        fun extractReaIfNeeded(context: Context) {
+        /** @return true 表示本次新解压完成，调用方应刷新 MCP；false 表示已存在或解压失败。 */
+        fun extractReaIfNeeded(context: Context): Boolean {
             val aicodeDir = File(context.filesDir, "aicode")
             val reaDir = File(aicodeDir, "rea")
             val marker = File(aicodeDir, ".rea-runtime-version")
             if (marker.isFile && marker.readText().trim() == REA_RUNTIME_VERSION &&
                 File(reaDir, "package.json").isFile
-            ) return
+            ) return false
 
+            var ready = false
             runCatching {
                 reaDir.deleteRecursively()
                 reaDir.mkdirs()
@@ -140,10 +142,12 @@ class ContainerInstaller @Inject constructor(
                     skillSrc.copyRecursively(skillDst, overwrite = true)
                 }
                 marker.writeText(REA_RUNTIME_VERSION)
+                ready = true
                 FileLogger.i(TAG, "内置 REA 运行时已解压: ${reaDir.absolutePath}")
             }.onFailure {
                 FileLogger.w(TAG, "解压内置 REA 运行时失败: ${it.message}", it)
             }
+            return ready
         }
 
         /**
