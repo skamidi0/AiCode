@@ -11,7 +11,7 @@
 # 内置 rootfs 为 Ubuntu 24.04（apt 系）；Alpine 分支逻辑仅用于用户自定义镜像。
 # ContainerInstaller.INSTALL_VERSION 是「是否需要重装」的标记，刻意与 assets 的发行版版本解耦。
 
-PROVISION_VERSION="provision-script-v11"
+PROVISION_VERSION="provision-script-v10"
 PROVISION_SKIPPED="provision-script-skipped"
 MARKER="/.provisioned"
 
@@ -49,8 +49,6 @@ list_installed() {
         fi
     done
     [ -x "$HOME/android/sdk/cmdline-tools/latest/bin/sdkmanager" ] && echo "  · Android SDK：$HOME/android/sdk"
-    [ -x /usr/local/bin/apktool ] && echo "  · Apktool：$(apktool --version 2>/dev/null | head -1)"
-    [ -x /usr/local/bin/apk-editor ] && echo "  · APKEditor：$(apk-editor -version 2>/dev/null | head -1)"
     [ -x "$HOME/.local/flutter-$FLUTTER_VERSION/bin/flutter" ] && echo "  · Flutter SDK：$HOME/.local/flutter-$FLUTTER_VERSION"
 }
 
