@@ -314,7 +314,7 @@ internal fun SubAgentEditorScreen(
 
             SettingsGroupHeader(text = stringResource(R.string.subagent_inject))
             SettingsGroup {
-                InjectPart.entries.forEachIndexed { index, part ->
+                InjectPart.entries.filterNot { it == InjectPart.MEMORY }.forEachIndexed { index, part ->
                     if (index > 0) SettingsDivider()
                     Row(
                         modifier = Modifier

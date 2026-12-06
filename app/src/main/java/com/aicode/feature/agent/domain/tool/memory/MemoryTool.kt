@@ -15,6 +15,7 @@ import com.aicode.feature.agent.domain.tool.ToolCapability
 import com.aicode.feature.agent.domain.tool.ToolParameter
 import com.aicode.feature.agent.domain.tool.ToolPermissionPolicy
 import com.aicode.feature.agent.domain.tool.ToolResult
+import com.aicode.feature.settings.data.repository.MemoryToggleRepository
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -26,10 +27,14 @@ import javax.inject.Inject
 
 class MemoryTool @Inject constructor(
     private val memoryRepository: MemoryRepository,
+    private val memoryToggleRepository: MemoryToggleRepository,
     @param:ApplicationContext private val appContext: Context
 ) : AbstractContextualTool() {
     private companion object {
         const val TAG = "MemoryTool"
+        const val MAX_MEMORY_CHARS = 12_000
+        const val MAX_READ_CHARS = 16_000
+        const val MAX_DESCRIPTION_CHARS = 300
     }
 
     override val name = "memory"
@@ -43,7 +48,7 @@ class MemoryTool @Inject constructor(
         }
     }
     override val description =
-        "管理 AI 的长期记忆（读取/保存/局部编辑/删除/列表）。发现新的用户偏好、项目约定或架构决策时主动记录。"
+        "管理会话外的长期记忆（list/read/save/edit/delete）。记忆不会自动进入会话上下文；只有当前任务确实涉及相关偏好或项目约定时，才先 list 再 read。"
 
     /** edits 数组单个元素的结构，供 function-calling 的 items schema，语义与 editFile 一致。 */
     private val editItemSchema: Map<String, Any> = mapOf(
@@ -82,7 +87,7 @@ class MemoryTool @Inject constructor(
         "description" to ToolParameter(
             name = "description",
             type = ParameterType.STRING,
-            description = "一句话摘要（save 必填），用于系统提示词中的记忆清单；需要正文时用 read 加载。",
+            description = "一句话摘要（save 必填）；仅在 list 返回，不写入系统提示词。需要正文时用 read 加载。",
             required = false
         ),
         "content" to ToolParameter(
@@ -114,7 +119,11 @@ class MemoryTool @Inject constructor(
     ): ToolResult {
         val action = args["action"]?.jsonPrimitive?.contentOrNull?.trim()
             ?: return ToolResult.Error("缺少必需参数：action", "MISSING_ACTION")
-        
+
+        if (!memoryToggleRepository.isEnabled()) {
+            return ToolResult.Error(appContext.getString(R.string.memory_disabled_error), "MEMORY_DISABLED")
+        }
+
         val memoryName = args["name"]?.jsonPrimitive?.contentOrNull?.trim()
         val scopeStr = args["scope"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase()
         val scope = if (scopeStr == "global") MemoryScope.GLOBAL else MemoryScope.PROJECT
@@ -146,7 +155,9 @@ class MemoryTool @Inject constructor(
         if (name.isNullOrEmpty()) return ToolResult.Error("read 操作缺少必需参数：name", "MISSING_NAME")
         val content = memoryRepository.loadContent(name, projectRoot)
             ?: return ToolResult.Error("未找到记忆「$name」", "MEMORY_NOT_FOUND")
-        return ToolResult.Success(JsonPrimitive(content))
+        val truncated = content.take(MAX_READ_CHARS)
+        val note = if (content.length > MAX_READ_CHARS) "\n\n[内容过长，已截取前 $MAX_READ_CHARS 字符；请在记忆中拆分多条或精简正文。]" else ""
+        return ToolResult.Success(JsonPrimitive(truncated + note))
     }
 
     private fun handleSave(args: Map<String, JsonElement>, name: String?, scope: MemoryScope, projectRoot: String?): ToolResult {
@@ -155,6 +166,13 @@ class MemoryTool @Inject constructor(
             ?: return ToolResult.Error("save 操作缺少必需参数：description", "MISSING_DESCRIPTION")
         val content = args["content"]?.jsonPrimitive?.contentOrNull?.trim()
             ?: return ToolResult.Error("save 操作缺少必需参数：content", "MISSING_CONTENT")
+
+        if (description.length > MAX_DESCRIPTION_CHARS) {
+            return ToolResult.Error("描述过长，请控制在 $MAX_DESCRIPTION_CHARS 字符以内", "DESCRIPTION_TOO_LONG")
+        }
+        if (content.length > MAX_MEMORY_CHARS) {
+            return ToolResult.Error("记忆正文过长，请控制在 $MAX_MEMORY_CHARS 字符以内，或拆成多条记忆", "CONTENT_TOO_LONG")
+        }
 
         if (scope == MemoryScope.PROJECT && projectRoot.isNullOrBlank()) {
             return ToolResult.Error("当前未选择工作区，无法保存项目级记忆，请改用 scope=global", "NO_WORKSPACE")

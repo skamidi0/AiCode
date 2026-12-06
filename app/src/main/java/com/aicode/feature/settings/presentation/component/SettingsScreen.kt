@@ -71,6 +71,7 @@ import com.aicode.core.theme.AppThemePreset
 import com.aicode.core.theme.Spacing
 import com.aicode.core.theme.isDynamicColorSupported
 import com.aicode.core.theme.semanticColors
+import com.aicode.core.ui.AppSwitch
 import com.aicode.core.ui.ListSelectionState
 import com.aicode.core.ui.SelectionToggleAction
 import com.aicode.core.ui.pageEnter
@@ -91,6 +92,8 @@ import com.aicode.feature.settings.data.repository.BackgroundSettingsRepository
 import com.aicode.feature.settings.domain.model.AIProviderConfig
 import com.aicode.feature.settings.domain.model.ModelMetadata
 import com.aicode.feature.settings.presentation.SettingsViewModel
+import com.aicode.feature.settings.presentation.MemoryViewModel
+import androidx.hilt.navigation.compose.hiltViewModel
 import com.aicode.feature.settings.presentation.ShizukuViewModel
 import com.aicode.feature.settings.presentation.CharactersViewModel
 import com.aicode.feature.settings.presentation.RootViewModel
@@ -133,6 +136,7 @@ import compose.icons.feathericons.BarChart2
 import compose.icons.feathericons.Book
 import compose.icons.feathericons.BookOpen
 import compose.icons.feathericons.Box
+import compose.icons.feathericons.Database
 import compose.icons.feathericons.Cloud
 import compose.icons.feathericons.Download
 import compose.icons.feathericons.FileText
@@ -194,6 +198,7 @@ internal enum class SettingsSection(@param:StringRes val titleRes: Int) {
     DefaultModels(R.string.settings_default_models),
     Mcp(R.string.settings_mcp),
     Skills(R.string.settings_skills),
+    Memory(R.string.settings_memory),
     Prompts(R.string.prompts_title),
     Characters(R.string.settings_characters),
     PromptDetail(R.string.prompts_title),
@@ -459,6 +464,8 @@ fun SettingsScreen(
     var skillEditorReturn by remember { mutableStateOf(SettingsSection.Skills) }
     // 保存后要在详情页展示的技能名：列表刷新是异步的，先记名字等刷新完再换快照。
     var pendingSkillName by remember { mutableStateOf<String?>(null) }
+    // 记忆新建弹窗：由记忆页顶栏「＋」触发；弹窗状态由本层持有，与多选状态同生命周期。
+    var showMemoryEditor by remember { mutableStateOf(false) }
     // 「添加技能」底部弹层：选择作用域后走手动新建 / 文件导入 / 压缩包导入。
     var showSkillAddSheet by remember { mutableStateOf(false) }
     var skillImportScope by remember { mutableStateOf(SkillScope.GLOBAL) }
@@ -469,6 +476,10 @@ fun SettingsScreen(
     val skillZipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) viewModel.importSkillsFromZip(uri, skillImportScope)
     }
+    val memoryViewModel: MemoryViewModel = hiltViewModel()
+    val memoryEnabled by memoryViewModel.memoryEnabled.collectAsStateWithLifecycle()
+    val memoryState by memoryViewModel.state.collectAsStateWithLifecycle()
+
     // 插件的导入流程状态都在 PluginsViewModel 里；这里只记当前打开详情的插件。
     val pluginsViewModel: PluginsViewModel = androidx.hilt.navigation.compose.hiltViewModel()
     val plugins by pluginsViewModel.plugins.collectAsStateWithLifecycle()
@@ -716,6 +727,8 @@ fun SettingsScreen(
             themePresetId = themePresetId,
             dynamicColorEnabled = dynamicColorEnabled,
             terminalSettings = terminalSettings,
+            memoryEnabled = memoryEnabled,
+            onToggleMemory = memoryViewModel::setMemoryEnabled,
             currentLanguageDisplayName = currentLanguageDisplayName,
             backgroundImagePath = backgroundImagePath,
             backgroundAlpha = backgroundAlpha,
@@ -1065,6 +1078,19 @@ fun SettingsScreen(
                                 Icon(
                                     FeatherIcons.Plus,
                                     contentDescription = stringResource(R.string.skills_add),
+                                    tint = MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                        SettingsSection.Memory -> {
+                            if (memoryEnabled && (memoryState.global.isNotEmpty() || memoryState.project.isNotEmpty())) {
+                                SelectionToggleAction(selectionFor(SettingsSection.Memory))
+                            }
+                            IconButton(onClick = { showMemoryEditor = true }) {
+                                Icon(
+                                    FeatherIcons.Plus,
+                                    contentDescription = stringResource(R.string.memory_add),
                                     tint = MaterialTheme.colorScheme.onBackground,
                                     modifier = Modifier.size(22.dp)
                                 )
@@ -1510,6 +1536,16 @@ fun SettingsScreen(
                         onBindMemory = charactersViewModel::bindMemory,
                         onPickAvatar = charactersViewModel::setAvatar
                     )
+                }
+                SettingsSection.Memory -> {
+                    if (memoryEnabled) {
+                        MemorySection(
+                            viewModel = memoryViewModel,
+                            selection = selectionFor(SettingsSection.Memory),
+                            showMemoryEditor = showMemoryEditor,
+                            onConsumeAddNew = { showMemoryEditor = false }
+                        )
+                    }
                 }
                 SettingsSection.Prompts -> {
                     val promptsViewModel: com.aicode.feature.settings.presentation.PromptsViewModel =
@@ -2461,6 +2497,8 @@ internal fun SettingsMenu(
     themePresetId: String?,
     dynamicColorEnabled: Boolean,
     terminalSettings: TerminalSettings,
+    memoryEnabled: Boolean,
+    onToggleMemory: (Boolean) -> Unit,
     currentLanguageDisplayName: String,
     backgroundImagePath: String?,
     backgroundAlpha: Float,
@@ -2578,6 +2616,18 @@ internal fun SettingsMenu(
                 icon = FeatherIcons.Book,
                 title = stringResource(SettingsSection.Skills.titleRes),
                 onClick = { onOpen(SettingsSection.Skills) }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Database,
+                title = stringResource(SettingsSection.Memory.titleRes),
+                onClick = { onOpen(SettingsSection.Memory) },
+                trailing = {
+                    AppSwitch(
+                        checked = memoryEnabled,
+                        onCheckedChange = onToggleMemory
+                    )
+                }
             )
             SettingsDivider()
             SettingsRow(

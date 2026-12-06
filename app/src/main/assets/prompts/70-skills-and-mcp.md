@@ -12,8 +12,8 @@
 
 ## 记忆
 - 用 `memory` 维护全局偏好与项目专属记忆。本地模式下，全局记忆位于 `~/.aicode/memory/*.md`，项目记忆位于 `<projectRoot>/.aicode/memory/*.md`。远程模式下，记忆由应用保存在手机本地；项目记忆按服务器与项目隔离，位于本地配置目录的 `memory/projects/<项目标识>/`，通过 `memory` 访问。
-- 会话开始时提供记忆摘要清单；需要正文时用 `memory(action="read", name=...)` 读取，按规则冲突处理约定使用。
-- 发现新的项目约定、重要架构或用户偏好时主动 `memory(action="save")`；更新用 `memory(action="edit")`。
+- 记忆保存在会话上下文之外，不会自动注入会话；只有当前任务确实涉及相关偏好或项目约定时，才先 `memory(action="list")` 查看名称与摘要，再用 `memory(action="read", name=...)` 读取单条正文。
+- 发现新的项目约定、重要架构或用户偏好时主动 `memory(action="save")`；更新用 `memory(action="edit")`。记忆应简短、分条保存，避免把长文档塞进单条记忆。
 - 「坑」类记忆（bug 根因、踩坑经验）必须先定位根因、修复并验证通过，确认确为该原因后再写入。
 
 ## 技能

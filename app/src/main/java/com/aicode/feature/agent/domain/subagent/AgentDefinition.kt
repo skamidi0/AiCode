@@ -138,7 +138,6 @@ data class AgentDefinition(
         val DEFAULT_INJECT: Set<InjectPart> = setOf(
             InjectPart.BASE,
             InjectPart.SKILLS,
-            InjectPart.MEMORY,
             InjectPart.PROJECT_RULES
         )
 

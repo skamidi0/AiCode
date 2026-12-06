@@ -3,8 +3,6 @@ package com.aicode.feature.agent.domain.prompt
 import android.content.Context
 import com.aicode.core.util.FileLogger
 import com.aicode.feature.agent.domain.container.ContainerInstaller
-import com.aicode.feature.agent.domain.memory.MemoryRepository
-import com.aicode.feature.agent.domain.memory.MemoryScope
 import com.aicode.feature.agent.domain.model.AgentContext
 import com.aicode.feature.agent.domain.model.AgentMode
 import com.aicode.feature.agent.domain.model.GoalStatus
@@ -35,7 +33,6 @@ import javax.inject.Singleton
 class SystemPromptProvider @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val skillRepository: SkillRepository,
-    private val memoryRepository: MemoryRepository,
     private val promptFragmentCatalog: PromptFragmentCatalog,
     private val containerInstaller: ContainerInstaller,
     private val agentDefinitionRepository: AgentDefinitionRepository,
@@ -202,39 +199,8 @@ class SystemPromptProvider @Inject constructor(
             executionModeHolder.currentBackend().environmentDescription()
     }
 
-    /** 记忆清单拆分为全局/项目两组纯列表，供 `{{AICODE_MEMORY_GLOBAL}}` / `{{AICODE_MEMORY_PROJECT}}` 变量使用。 */
-    private data class MemoryLists(val global: String?, val project: String?)
-
     /** 项目规则正文拆分为全局（`~/.aicode`）与工作区两组，供 `{{AICODE_PROJECT_RULES_GLOBAL}}` / `{{AICODE_PROJECT_RULES_PROJECT}}` 变量使用。 */
     private data class ProjectRules(val global: String?, val project: String?)
-
-    private inner class MemoryListSource {
-        // 会话级缓存：同一 (sessionId, projectRoot) 内只读一次盘，保持 system prompt 稳定以命中 KV 缓存；
-        // 新开会话 / 切换工作区 / 重启 App 时缓存自然失效重建。空组用 null 字段表示。
-        private val cachedByKey = ConcurrentHashMap<SourceCacheKey, MemoryLists>()
-
-        fun build(ctx: AgentContext): MemoryLists {
-            val key = SourceCacheKey(ctx.sessionId, ctx.projectRoot, environment = cacheEnvironment())
-            cachedByKey[key]?.let { return it }
-            val memories = try { memoryRepository.listMemories(ctx.projectRoot) } catch (e: Exception) {
-                return MemoryLists(null, null)
-            }
-            val global = memories.filter { it.scope == MemoryScope.GLOBAL }
-                .takeIf { it.isNotEmpty() }
-                ?.joinToString("\n") { "- ${it.name}: ${it.description.ifBlank { "无" } }" }
-            val project = memories.filter { it.scope == MemoryScope.PROJECT }
-                .takeIf { it.isNotEmpty() }
-                ?.joinToString("\n") { "- ${it.name}: ${it.description.ifBlank { "无" } }" }
-            val result = MemoryLists(global, project)
-            cachedByKey[key] = result
-            trimIfNeeded()
-            return result
-        }
-
-        private fun trimIfNeeded() {
-            if (cachedByKey.size > SOURCE_CACHE_LIMIT) cachedByKey.clear()
-        }
-    }
 
     /**
      * 会话级缓存 key：同一会话同一工作区共享一份快照，避免每轮重扫磁盘导致 system prompt 变化。
@@ -256,7 +222,6 @@ class SystemPromptProvider @Inject constructor(
     private val staticRuleSource = StaticRuleSource()
     private val subAgentBaseSource = SubAgentBaseSource()
     private val subAgentListSource = SubAgentListSource()
-    private val memoryListSource = MemoryListSource()
 
     private val activeSkillsSource = ActiveSkillsSource()
     private val projectRuleSource = ProjectRuleSource()
@@ -282,7 +247,6 @@ class SystemPromptProvider @Inject constructor(
         val rawStatic = staticRuleSource.build(agentContext)
         val skillsContent = activeSkillsSource.build(agentContext)
         val subAgentsContent = subAgentListSource.build(agentContext)
-        val memories = memoryListSource.build(agentContext)
         val projectRules = projectRuleSource.build(agentContext)
         val workspaceContent = workspaceSource.build(agentContext)
         val environmentContent = environmentSource.build(agentContext)
@@ -291,8 +255,6 @@ class SystemPromptProvider @Inject constructor(
         val staticContent = renderVariables(
             rawStatic,
             skillsContent,
-            memories.global,
-            memories.project,
             subAgentsContent,
             projectRules?.global,
             projectRules?.project,
@@ -324,13 +286,10 @@ class SystemPromptProvider @Inject constructor(
             )
             return ""
         }
-        val memories = memoryListSource.build(ctx)
         val projectRules = projectRuleSource.build(ctx)
         return renderVariables(
             content,
             activeSkillsSource.build(ctx),
-            memories.global,
-            memories.project,
             subAgentListSource.build(ctx),
             projectRules?.global,
             projectRules?.project,
@@ -358,14 +317,11 @@ class SystemPromptProvider @Inject constructor(
             append("\n\n")
         }
 
-        val memories = memoryListSource.build(agentContext)
         val projectRules = projectRuleSource.build(agentContext)
         append(
             renderVariables(
                 definition.prompt,
                 activeSkillsSource.build(agentContext),
-                memories.global,
-                memories.project,
                 // 可用子代理清单不注入子代理（无嵌套派发），此处恒为空，防止定义正文
                 // 里写 {{AICODE_SUBAGENTS}} 把清单漏给不该看到它的子代理
                 null,
@@ -381,12 +337,6 @@ class SystemPromptProvider @Inject constructor(
             activeSkillsSource.build(agentContext)?.let {
                 append("\n\n")
                 append(it)
-            }
-        }
-        if (InjectPart.MEMORY in definition.inject) {
-            listOfNotNull(memories.global, memories.project).takeIf { it.isNotEmpty() }?.let { groups ->
-                append("\n\n")
-                append(groups.joinToString("\n\n"))
             }
         }
         if (InjectPart.PROJECT_RULES in definition.inject) {
@@ -406,7 +356,6 @@ class SystemPromptProvider @Inject constructor(
                 null,
                 null,
                 null,
-                null,
                 workspaceSource.build(agentContext),
                 environmentSource.build(agentContext),
                 currentDate(),
@@ -419,8 +368,6 @@ class SystemPromptProvider @Inject constructor(
     private fun renderVariables(
         text: String,
         skills: String?,
-        memoryGlobal: String?,
-        memoryProject: String?,
         subAgents: String?,
         projectRulesGlobal: String?,
         projectRulesProject: String?,
@@ -432,8 +379,9 @@ class SystemPromptProvider @Inject constructor(
     ): String {
         var out = text
         out = out.replace(SKILLS_VAR, skills.orEmpty())
-        out = out.replace(MEMORY_GLOBAL_VAR, memoryGlobal.orEmpty())
-        out = out.replace(MEMORY_PROJECT_VAR, memoryProject.orEmpty())
+        // 记忆不进入系统提示词；旧自定义片段里残留的记忆变量直接清空，避免空标题或占位文本。
+        out = out.replace(MEMORY_GLOBAL_VAR, "")
+        out = out.replace(MEMORY_PROJECT_VAR, "")
         out = out.replace(SUBAGENTS_VAR, subAgents.orEmpty())
         out = out.replace(PROJECT_RULES_GLOBAL_VAR, projectRulesGlobal.orEmpty())
         out = out.replace(PROJECT_RULES_PROJECT_VAR, projectRulesProject.orEmpty())
