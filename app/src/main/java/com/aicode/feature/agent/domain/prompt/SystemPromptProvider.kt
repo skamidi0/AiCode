@@ -355,7 +355,6 @@ class SystemPromptProvider @Inject constructor(
                 null,
                 null,
                 null,
-                null,
                 workspaceSource.build(agentContext),
                 environmentSource.build(agentContext),
                 currentDate(),
