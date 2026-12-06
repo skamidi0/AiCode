@@ -523,7 +523,10 @@ fun SettingsScreen(
             }
     }
     var activePluginPage by remember { mutableStateOf<PluginPage?>(null) }
-    val pluginZipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+    val pluginImportFallback = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        if (uris.isNotEmpty()) pluginsViewModel.import(uris)
+    }
+    val pluginZipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) pluginsViewModel.import(uris)
     }
     // 进入设置后预热最近打开的插件页：提前创建 WebView，打开入口时直接 attach。
@@ -1154,7 +1157,13 @@ fun SettingsScreen(
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
-                            IconButton(onClick = { pluginZipLauncher.launch("*/*") }) {
+                            IconButton(onClick = {
+                                try {
+                                    pluginZipLauncher.launch(arrayOf("*/*"))
+                                } catch (_: Exception) {
+                                    pluginImportFallback.launch("*/*")
+                                }
+                            }) {
                                 Icon(
                                     FeatherIcons.Plus,
                                     contentDescription = stringResource(R.string.plugins_import),
