@@ -367,6 +367,10 @@ class AIEditorApp : Application(), Configuration.Provider {
         appScope.launch {
             ContainerInstaller.extractAgents(this@AIEditorApp)
         }
+        // 启动即解压内置 REA MCP 运行时与技能；版本标记一致时跳过，避免每次启动重复解压 187MB 运行时。
+        appScope.launch {
+            ContainerInstaller.extractReaIfNeeded(this@AIEditorApp)
+        }
         // 启动即把旧 Room git 凭据一次性迁移到 git-credentials 文件（真源已迁到文件，删表由迁移器完成）。
         appScope.launch {
             legacyCredentialMigrator.migrateIfNeeded()

@@ -1,6 +1,7 @@
 package com.aicode.feature.agent.domain.mcp
 
 import com.aicode.core.util.FileLogger
+import com.aicode.feature.agent.domain.container.ContainerInstaller
 import com.aicode.feature.agent.domain.container.ContainerProfile
 import com.aicode.feature.agent.domain.container.ExecutionBackendRegistry
 import com.aicode.feature.agent.domain.container.LinuxContainerEngine
@@ -29,6 +30,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -52,10 +54,13 @@ class McpManager @Inject constructor(
     private val containerSettingsRepository: ContainerSettingsRepository,
     private val executionModeHolder: ExecutionModeHolder,
     private val oauthManager: McpOAuthManager,
-    private val pluginManager: PluginManager
+    private val pluginManager: PluginManager,
+    private val containerInstaller: ContainerInstaller
 ) {
     private companion object {
         const val TAG = "McpManager"
+        const val REA_SERVER_NAME = "rea"
+        const val REA_RUNTIME_VERSION = "6.10.1"
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -330,16 +335,36 @@ class McpManager @Inject constructor(
         oauthManager.cancel(name)
     }
 
-    /** 用户配置 + 生效插件贡献；同名时用户配置优先，插件 server 使用 `plugin__` 命名空间。 */
+    /** 用户配置 + 内置 REA + 生效插件贡献；同名时用户配置优先，内置优先于插件。 */
     private suspend fun effectiveServers(): List<McpServerConfig> {
         val userServers = configRepository.getEffectiveServers()
         val userNames = userServers.map { it.name }.toSet()
+        val builtInServers = listOfNotNull(builtInReaServer())
+        val reservedNames = userNames + builtInServers.map { it.name }
         val pluginServers = pluginManager.activeMcpServers().map { it.config }
-        val conflicts = pluginServers.filter { it.name in userNames }
+        val conflicts = pluginServers.filter { it.name in reservedNames }
         if (conflicts.isNotEmpty()) {
-            FileLogger.w(TAG, "插件 MCP server 与用户配置同名，跳过插件项: ${conflicts.joinToString { it.name }}")
+            FileLogger.w(TAG, "插件 MCP server 与用户/内置配置同名，跳过插件项: ${conflicts.joinToString { it.name }}")
         }
-        return userServers + pluginServers.filter { it.name !in userNames }
+        return userServers + builtInServers.filter { it.name !in userNames } +
+            pluginServers.filter { it.name !in reservedNames }
+    }
+
+    /** 内置 REA stdio server；运行时尚未解压完成时不注册，避免设置页先显示一个必失败的 server。 */
+    private fun builtInReaServer(): McpServerConfig? {
+        val runtimeDir = File(containerInstaller.aicodeDir, "rea")
+        val launcher = File(runtimeDir, "scripts/plugin-mcp-launcher.mjs")
+        if (!launcher.isFile) return null
+        return McpServerConfig(
+            name = REA_SERVER_NAME,
+            command = "node",
+            args = listOf(
+                "/root/.aicode/rea/scripts/plugin-mcp-launcher.mjs",
+                REA_RUNTIME_VERSION
+            ),
+            env = mapOf("NODE_ENV" to "production"),
+            enabled = true
+        )
     }
 
     private fun teardownServer(name: String) {

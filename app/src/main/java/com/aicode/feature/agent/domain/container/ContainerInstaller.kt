@@ -34,6 +34,8 @@ class ContainerInstaller @Inject constructor(
 ) {
     companion object {
         private const val TAG = "ContainerInstaller"
+        private const val REA_RUNTIME_VERSION = "6.10.1"
+        private const val REA_ASSET = "rea/rea-runtime-6.10.1.bin"
         @Volatile private var docsExtractedSession = false
 
         /**
@@ -108,6 +110,39 @@ class ContainerInstaller @Inject constructor(
                 }
             }.onFailure {
                 FileLogger.w(TAG, "提取内置子代理定义失败: ${it.message}", it)
+            }
+        }
+
+        /**
+         * 解压内置 REA MCP 运行时到 ~/.aicode/rea，并把自带技能复制到全局技能目录。
+         * 版本标记不一致时整目录重建，避免旧脚本与 node_modules 残留成混合版本。
+         */
+        fun extractReaIfNeeded(context: Context) {
+            val aicodeDir = File(context.filesDir, "aicode")
+            val reaDir = File(aicodeDir, "rea")
+            val marker = File(aicodeDir, ".rea-runtime-version")
+            if (marker.isFile && marker.readText().trim() == REA_RUNTIME_VERSION &&
+                File(reaDir, "package.json").isFile
+            ) return
+
+            runCatching {
+                reaDir.deleteRecursively()
+                reaDir.mkdirs()
+                val installer = ContainerInstaller(context, ContainerOsDetector(context))
+                context.assets.open(REA_ASSET).use { input ->
+                    installer.extractRootfsTo(reaDir, input, CompressedFormat.XZ)
+                }
+
+                val skillSrc = File(reaDir, "skills/reverse-engineer-anything")
+                val skillDst = File(aicodeDir, "skills/reverse-engineer-anything")
+                if (skillSrc.isDirectory) {
+                    skillDst.deleteRecursively()
+                    skillSrc.copyRecursively(skillDst, overwrite = true)
+                }
+                marker.writeText(REA_RUNTIME_VERSION)
+                FileLogger.i(TAG, "内置 REA 运行时已解压: ${reaDir.absolutePath}")
+            }.onFailure {
+                FileLogger.w(TAG, "解压内置 REA 运行时失败: ${it.message}", it)
             }
         }
 
