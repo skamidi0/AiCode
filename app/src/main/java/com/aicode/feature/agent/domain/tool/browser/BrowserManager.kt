@@ -1006,6 +1006,26 @@ class BrowserManager @Inject constructor(
         ensureActiveTab()
         updateContainerView()
         publishState()
+        // Compose 容器完成下一帧布局后再强制把当前 WebView 挂回新容器，避免全屏浏览器切到悬浮窗时
+        // 旧父视图先被移除、硬件图层仍保留离屏 1×1 尺寸而出现白屏。
+        mainHandler.post {
+            val active = findTab(activeTabId) ?: return@post
+            active.webView.apply {
+                if (parent !== container) {
+                    container.removeAllViews()
+                    (parent as? ViewGroup)?.removeView(this)
+                    container.addView(
+                        this,
+                        ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    )
+                }
+                setLayerType(View.LAYER_TYPE_NONE, null)
+                setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                onResume()
+                requestLayout()
+                invalidate()
+            }
+        }
     }
 
     /**
