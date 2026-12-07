@@ -58,7 +58,7 @@ import kotlin.math.min
 /**
  * 插件唤起的内置浏览器悬浮宿主。
  *
- * 展开窗口可拖动标题栏移动；四个角使用原生 View 拖拽缩放，避免 WebView 抢占触摸事件。
+ * 展开窗口后由四个角原生 View 拖拽缩放；标题栏只保留标题和按钮，不接管窗口拖动。
  * 最小化/关闭窗口都只收起为小图标，不销毁 WebView、不关闭浏览器标签页。
  */
 @Composable
@@ -312,22 +312,7 @@ fun BrowserFloatingHost(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .pointerInput(Unit) {
-                            detectDragGestures(
-                                onDrag = { change, amount ->
-                                    change.consume()
-                                    val dx = with(density) { amount.x.toDp() }
-                                    val dy = with(density) { amount.y.toDp() }
-                                    clampWindowGeometry(
-                                        latestOffsetX.value + dx,
-                                        latestOffsetY.value + dy,
-                                        latestWidth.value,
-                                        latestHeight.value
-                                    )
-                                }
-                            )
-                        },
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Start
                 ) {
