@@ -220,17 +220,14 @@ fun BrowserFloatingHost(
     SideEffect {
         val lp = windowFrame.layoutParams as FrameLayout.LayoutParams
         lp.gravity = Gravity.TOP or Gravity.START
-        if (fullscreen) {
-            lp.width = FrameLayout.LayoutParams.MATCH_PARENT
-            lp.height = FrameLayout.LayoutParams.MATCH_PARENT
-            lp.leftMargin = 0
-            lp.topMargin = 0
-        } else {
-            lp.width = with(density) { windowWidth.toPx() }.toInt()
-            lp.height = with(density) { windowHeight.toPx() }.toInt()
-            lp.leftMargin = with(density) { offsetX.toPx() }.toInt()
-            lp.topMargin = with(density) { offsetY.toPx() }.toInt()
-        }
+        // Compose Surface 已经负责悬浮窗的偏移和尺寸；原生 windowFrame 只填满该 Surface，
+        // 不能再叠加 offsetX/offsetY，否则 WebView 会在标题栏下方被二次向下、向右偏移。
+        lp.width = FrameLayout.LayoutParams.MATCH_PARENT
+        lp.height = FrameLayout.LayoutParams.MATCH_PARENT
+        lp.leftMargin = 0
+        lp.topMargin = 0
+        lp.rightMargin = 0
+        lp.bottomMargin = 0
         windowFrame.layoutParams = lp
         resizeHandles.forEach { it.visibility = if (fullscreen) View.GONE else View.VISIBLE }
     }
