@@ -87,6 +87,7 @@ import com.aicode.feature.agent.domain.tool.ToolPermissionManager
 import com.aicode.feature.agent.domain.tool.ToolRegistry
 import com.aicode.feature.agent.domain.tool.mode.PlanApprovalChoice
 import com.aicode.feature.agent.presentation.component.PendingUploadAttachment
+import com.aicode.feature.agent.presentation.component.copyUriToWorkspace
 import com.aicode.feature.agent.presentation.component.toAgentAttachments
 import com.aicode.feature.agent.presentation.component.toPendingAttachment
 import com.aicode.feature.agent.domain.tool.mode.PlanApprovalManager
@@ -103,6 +104,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.combine
 import com.aicode.feature.backup.domain.BackupManager
 import com.aicode.feature.agent.domain.command.SlashCommand
 import com.aicode.feature.agent.domain.command.SlashCommandContext
@@ -324,6 +326,15 @@ class AIAgentViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    /** 从外部文件管理器分享进来、等待复制进当前工作区的文件 URI。 */
+    private val pendingSharedUris = MutableStateFlow<List<Uri>>(emptyList())
+
+    fun enqueueSharedUris(uris: List<Uri>) {
+        val distinct = uris.distinct()
+        if (distinct.isEmpty()) return
+        pendingSharedUris.update { current -> (current + distinct).distinct() }
+    }
+
     init {
         viewModelScope.launch(Dispatchers.IO) {
             val restored = attachmentDraftPrefs.all.mapNotNull { (k, v) ->
@@ -335,6 +346,28 @@ class AIAgentViewModel @Inject constructor(
             }.toMap()
             if (restored.isNotEmpty()) {
                 _attachmentDrafts.update { current -> restored + current }
+            }
+        }
+
+        viewModelScope.launch {
+            combine(_currentWorkspace, _currentSessionId, pendingSharedUris) { workspace, sessionId, pending ->
+                Triple(workspace, sessionId, pending)
+            }.filter { (workspace, sessionId, pending) ->
+                pending.isNotEmpty() && workspace.isNotBlank() && sessionId != null
+            }.collect { (workspace, sessionId, pending) ->
+                pendingSharedUris.update { emptyList() }
+                val sid = sessionId ?: return@collect
+                viewModelScope.launch(Dispatchers.IO) {
+                    pending.forEach { uri ->
+                        runCatching {
+                            copyUriToWorkspace(context, uri, fileAccess)
+                        }.onSuccess { uploaded ->
+                            addAttachmentDraft(uploaded.toPendingAttachment(), sid)
+                        }.onFailure { error ->
+                            FileLogger.w("SharedImport", "Failed to import shared file: ${uri.lastPathSegment}", error)
+                        }
+                    }
+                }
             }
         }
     }

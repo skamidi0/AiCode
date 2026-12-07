@@ -1,5 +1,7 @@
 package com.aicode
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -219,6 +221,36 @@ class MainActivity : ComponentActivity() {
     lateinit var browserFloatingWindowRepository: BrowserFloatingWindowRepository
 
     private var lastStoppedElapsedMs: Long = 0L
+    private var pendingSharedUris: List<Uri> = emptyList()
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        pendingSharedUris = sharedUrisFromIntent(intent)
+        setIntent(intent)
+    }
+
+    private fun sharedUrisFromIntent(intent: Intent?): List<Uri> {
+        intent ?: return emptyList()
+        if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) return emptyList()
+        val uris = LinkedHashSet<Uri>()
+        when (intent.action) {
+            Intent.ACTION_SEND_MULTIPLE -> {
+                intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+                    .orEmpty()
+                    .forEach { uri -> uri?.let(uris::add) }
+            }
+            Intent.ACTION_SEND -> {
+                intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)?.let(uris::add)
+            }
+        }
+        intent.clipData?.let { clipData ->
+            for (index in 0 until clipData.itemCount) {
+                clipData.getItemAt(index).uri?.let(uris::add)
+            }
+        }
+        intent.data?.let(uris::add)
+        return uris.toList()
+    }
 
     private companion object {
         const val KEY_PROCESS_INSTANCE_ID = "process_instance_id"
@@ -250,6 +282,7 @@ class MainActivity : ComponentActivity() {
         // 绘制到系统状态栏/导航栏之下，让应用背景与系统栏融为一体（消除割裂的色块）。
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        pendingSharedUris = sharedUrisFromIntent(intent)
 
         lifecycleScope.launch {
             val overlaySettings = phoneControlSettings.settingsFlow.first()
@@ -301,6 +334,7 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 30) {
             window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
         }
+
         setContent {
             val themeMode by themeSettings.themeModeFlow.collectAsStateWithLifecycle(initialValue = AppThemeMode.AUTO)
             val themePresetId by themeSettings.themePresetIdFlow.collectAsStateWithLifecycle(initialValue = null)
@@ -344,7 +378,8 @@ class MainActivity : ComponentActivity() {
                                 restoreSavedSession = savedInstanceState?.getLong(KEY_PROCESS_INSTANCE_ID) == AIEditorApp.processInstanceId,
                                 browserManager = browserManager,
                                 browserOpenBus = browserOpenBus,
-                                browserFloatingWindowRepository = browserFloatingWindowRepository
+                                browserFloatingWindowRepository = browserFloatingWindowRepository,
+                                sharedUris = pendingSharedUris
                             )
                             // 全局凭据弹窗：覆盖所有页面，命令行 git 缺凭据在任意页面都能弹。
                             com.aicode.feature.credentials.presentation.component.GlobalCredentialDialogHost(
@@ -456,7 +491,8 @@ fun AppNavigation(
     restoreSavedSession: Boolean,
     browserManager: com.aicode.feature.agent.domain.tool.browser.BrowserManager,
     browserOpenBus: com.aicode.feature.browser.domain.BrowserOpenRequestBus,
-    browserFloatingWindowRepository: BrowserFloatingWindowRepository
+    browserFloatingWindowRepository: BrowserFloatingWindowRepository,
+    sharedUris: List<Uri> = emptyList()
 ) {
     val navController = rememberNavController()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -482,6 +518,9 @@ fun AppNavigation(
     // Activity 级别的 ViewModel——Drawer 和 AIChatPanel 共享同一个实例。
     val agentViewModel: AIAgentViewModel = hiltViewModel()
     SideEffect { agentViewModel.configureSavedSessionRestore(restoreSavedSession) }
+    LaunchedEffect(sharedUris) {
+        if (sharedUris.isNotEmpty()) agentViewModel.enqueueSharedUris(sharedUris)
+    }
     val settingsViewModel: SettingsViewModel = hiltViewModel()
     val workspaceViewModel: WorkspaceViewModel = hiltViewModel()
     val projectToolsViewModel: ProjectToolsViewModel = hiltViewModel()
