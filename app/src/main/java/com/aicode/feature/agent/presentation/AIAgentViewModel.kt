@@ -105,6 +105,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filter
 import com.aicode.feature.backup.domain.BackupManager
 import com.aicode.feature.agent.domain.command.SlashCommand
 import com.aicode.feature.agent.domain.command.SlashCommandContext
@@ -354,7 +355,7 @@ class AIAgentViewModel @Inject constructor(
                 Triple(workspace, sessionId, pending)
             }.filter { (workspace, sessionId, pending) ->
                 pending.isNotEmpty() && workspace.isNotBlank() && sessionId != null
-            }.collect { (workspace, sessionId, pending) ->
+            }.collect { (_, sessionId, pending) ->
                 pendingSharedUris.update { emptyList() }
                 val sid = sessionId ?: return@collect
                 viewModelScope.launch(Dispatchers.IO) {
@@ -364,7 +365,8 @@ class AIAgentViewModel @Inject constructor(
                         }.onSuccess { uploaded ->
                             addAttachmentDraft(uploaded.toPendingAttachment(), sid)
                         }.onFailure { error ->
-                            FileLogger.w("SharedImport", "Failed to import shared file: ${uri.lastPathSegment}", error)
+                            val fileName = uri.path?.substringAfterLast('/').orEmpty()
+                            FileLogger.w("SharedImport", "Failed to import shared file: $fileName", error)
                         }
                     }
                 }
