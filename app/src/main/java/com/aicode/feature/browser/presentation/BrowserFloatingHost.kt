@@ -9,10 +9,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,7 +56,7 @@ import kotlin.math.min
 /**
  * 插件唤起的内置浏览器悬浮宿主。
  *
- * 展开窗口可拖动标题栏移动；四个角任意一个角都可拖拽缩放。最小化/关闭窗口都只收起为小图标，
+ * 展开窗口可拖动标题栏移动；四条边与四个角都可拖拽缩放。最小化/关闭窗口都只收起为小图标，
  * 不销毁 WebView、不关闭浏览器标签页。图标视觉尺寸固定 24dp，触摸热区放大到 36dp。
  */
 @Composable
@@ -83,11 +87,15 @@ fun BrowserFloatingHost(
     val latestHeight = rememberUpdatedState(windowHeight)
 
     DisposableEffect(container) {
+        container.layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        )
         browserManager.attachContainerView(container)
         onDispose { browserManager.detachContainerView(container) }
     }
 
-    fun clampGeometry(x: Dp, y: Dp, width: Dp, height: Dp) {
+    fun clampWindowGeometry(x: Dp, y: Dp, width: Dp, height: Dp) {
         val widthPx = with(density) { width.toPx() }
         val heightPx = with(density) { height.toPx() }
         val maxX = (parentWidthPx - widthPx).coerceAtLeast(0f)
@@ -98,43 +106,67 @@ fun BrowserFloatingHost(
         onSizeChange(width, height)
     }
 
+    fun clampIconGeometry(x: Dp, y: Dp) {
+        val iconPx = with(density) { ICON_TOUCH_TARGET.toPx() }
+        val maxX = (parentWidthPx - iconPx).coerceAtLeast(0f)
+        val maxY = (parentHeightPx - iconPx).coerceAtLeast(0f)
+        val nextX = with(density) { max(0f, min(x.toPx(), maxX)).toDp() }
+        val nextY = with(density) { max(0f, min(y.toPx(), maxY)).toDp() }
+        onOffsetChange(nextX, nextY)
+        onSizeChange(latestWidth.value, latestHeight.value)
+    }
+
     fun dragOffset(amount: Offset): Pair<Dp, Dp> = with(density) {
         amount.x.toDp() to amount.y.toDp()
     }
 
-    fun resizeCorner(corner: ResizeCorner, amount: Offset) {
+    fun resizeAnchor(anchor: ResizeAnchor, amount: Offset) {
         val (dx, dy) = dragOffset(amount)
         var x = latestOffsetX.value
         var y = latestOffsetY.value
         var width = latestWidth.value
         var height = latestHeight.value
 
-        when (corner) {
-            ResizeCorner.TopStart -> {
+        when (anchor) {
+            ResizeAnchor.TopStart -> {
                 width -= dx
                 height -= dy
                 x += dx
                 y += dy
             }
-            ResizeCorner.TopEnd -> {
+            ResizeAnchor.TopEnd -> {
                 width += dx
                 height -= dy
                 y += dy
             }
-            ResizeCorner.BottomStart -> {
+            ResizeAnchor.BottomStart -> {
                 width -= dx
                 height += dy
                 x += dx
             }
-            ResizeCorner.BottomEnd -> {
+            ResizeAnchor.BottomEnd -> {
                 width += dx
                 height += dy
+            }
+            ResizeAnchor.Top -> {
+                height -= dy
+                y += dy
+            }
+            ResizeAnchor.Bottom -> {
+                height += dy
+            }
+            ResizeAnchor.Start -> {
+                width -= dx
+                x += dx
+            }
+            ResizeAnchor.End -> {
+                width += dx
             }
         }
 
         width = width.coerceIn(MIN_WINDOW_WIDTH, MAX_WINDOW_WIDTH)
         height = height.coerceIn(MIN_WINDOW_HEIGHT, MAX_WINDOW_HEIGHT)
-        clampGeometry(x, y, width, height)
+        clampWindowGeometry(x, y, width, height)
     }
 
     Box(
@@ -156,11 +188,9 @@ fun BrowserFloatingHost(
                             onDrag = { change, amount ->
                                 change.consume()
                                 val (dx, dy) = dragOffset(amount)
-                                clampGeometry(
+                                clampIconGeometry(
                                     latestOffsetX.value + dx,
-                                    latestOffsetY.value + dy,
-                                    latestWidth.value,
-                                    latestHeight.value
+                                    latestOffsetY.value + dy
                                 )
                             }
                         )
@@ -197,7 +227,9 @@ fun BrowserFloatingHost(
                 .align(Alignment.TopStart)
                 .then(
                     if (fullscreen) {
-                        Modifier.fillMaxSize()
+                        Modifier
+                            .fillMaxSize()
+                            .statusBarsPadding()
                     } else {
                         Modifier
                             .padding(start = offsetX, top = offsetY)
@@ -218,7 +250,7 @@ fun BrowserFloatingHost(
                                 onDrag = { change, amount ->
                                     change.consume()
                                     val (dx, dy) = dragOffset(amount)
-                                    clampGeometry(
+                                    clampWindowGeometry(
                                         latestOffsetX.value + dx,
                                         latestOffsetY.value + dy,
                                         latestWidth.value,
@@ -263,20 +295,58 @@ fun BrowserFloatingHost(
         }
 
         if (!fullscreen) {
-            ResizeHandle(Alignment.TopStart) { resizeCorner(ResizeCorner.TopStart, it) }
-            ResizeHandle(Alignment.TopEnd) { resizeCorner(ResizeCorner.TopEnd, it) }
-            ResizeHandle(Alignment.BottomStart) { resizeCorner(ResizeCorner.BottomStart, it) }
-            ResizeHandle(Alignment.BottomEnd) { resizeCorner(ResizeCorner.BottomEnd, it) }
+            ResizeHandle(
+                Alignment.TopStart,
+                Modifier.fillMaxWidth().height(RESIZE_THICKNESS),
+                showDot = false
+            ) { resizeAnchor(ResizeAnchor.Top, it) }
+            ResizeHandle(
+                Alignment.BottomStart,
+                Modifier.fillMaxWidth().height(RESIZE_THICKNESS),
+                showDot = false
+            ) { resizeAnchor(ResizeAnchor.Bottom, it) }
+            ResizeHandle(
+                Alignment.TopStart,
+                Modifier.fillMaxHeight().width(RESIZE_THICKNESS),
+                showDot = false
+            ) { resizeAnchor(ResizeAnchor.Start, it) }
+            ResizeHandle(
+                Alignment.TopEnd,
+                Modifier.fillMaxHeight().width(RESIZE_THICKNESS),
+                showDot = false
+            ) { resizeAnchor(ResizeAnchor.End, it) }
+
+            ResizeHandle(
+                Alignment.TopStart,
+                Modifier.size(RESIZE_CORNER_SIZE)
+            ) { resizeAnchor(ResizeAnchor.TopStart, it) }
+            ResizeHandle(
+                Alignment.TopEnd,
+                Modifier.size(RESIZE_CORNER_SIZE)
+            ) { resizeAnchor(ResizeAnchor.TopEnd, it) }
+            ResizeHandle(
+                Alignment.BottomStart,
+                Modifier.size(RESIZE_CORNER_SIZE)
+            ) { resizeAnchor(ResizeAnchor.BottomStart, it) }
+            ResizeHandle(
+                Alignment.BottomEnd,
+                Modifier.size(RESIZE_CORNER_SIZE)
+            ) { resizeAnchor(ResizeAnchor.BottomEnd, it) }
         }
     }
 }
 
 @Composable
-private fun BoxScope.ResizeHandle(alignment: Alignment, onDrag: (Offset) -> Unit) {
+private fun BoxScope.ResizeHandle(
+    alignment: Alignment,
+    modifier: Modifier = Modifier,
+    showDot: Boolean = true,
+    onDrag: (Offset) -> Unit
+) {
     Box(
         modifier = Modifier
             .align(alignment)
-            .size(RESIZE_HANDLE)
+            .then(modifier)
             .pointerInput(Unit) {
                 detectDragGestures(
                     onDrag = { change, amount ->
@@ -287,22 +357,25 @@ private fun BoxScope.ResizeHandle(alignment: Alignment, onDrag: (Offset) -> Unit
             },
         contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = Modifier
-                .size(12.dp)
-                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f))
-                .clip(CircleShape)
-        )
+        if (showDot) {
+            Box(
+                modifier = Modifier
+                    .size(12.dp)
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f))
+                    .clip(CircleShape)
+            )
+        }
     }
 }
 
-private enum class ResizeCorner {
-    TopStart, TopEnd, BottomStart, BottomEnd
+private enum class ResizeAnchor {
+    TopStart, TopEnd, BottomStart, BottomEnd, Top, Bottom, Start, End
 }
 
 private val ICON_SIZE = 24.dp
 private val ICON_TOUCH_TARGET = 36.dp
-private val RESIZE_HANDLE = 28.dp
+private val RESIZE_CORNER_SIZE = 48.dp
+private val RESIZE_THICKNESS = 24.dp
 private val MIN_WINDOW_WIDTH = 260.dp
 private val MAX_WINDOW_WIDTH = 520.dp
 private val MIN_WINDOW_HEIGHT = 320.dp
