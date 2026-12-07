@@ -2536,9 +2536,9 @@
     <string name="card_form_param_placeholder">参数</string>
     <string name="card_form_add_param">添加参数</string>
 
-    <string name="chat_touch_lock">防误触</string>
     <string name="chat_menu_mcp">MCP 管理</string>
     <string name="chat_menu_usage">用量</string>
+    <string name="chat_menu_plugins">插件</string>
     <string name="usage_dialog_title">当前用量</string>
     <string name="usage_row_session_input">当前会话输入</string>
     <string name="usage_row_session_output">当前会话输出</string>
@@ -2546,10 +2546,6 @@
     <string name="usage_row_cached">当前会话缓存读取</string>
     <string name="usage_row_errors">当前会话失败次数</string>
     <string name="usage_empty">暂无当前会话用量</string>
-    <string name="touch_lock_active_title">防误触模式已开启</string>
-    <string name="touch_lock_hold_hint">长按 %1$d 秒退出</string>
-    <string name="touch_lock_holding_countdown">继续按住（%1$d 秒）</string>
-    <string name="touch_lock_unlock_cd">长按 3 秒退出防误触模式</string>
     <string name="plugin_text_action_desc">插件动作</string>
     <string name="project_tools_all_settings">全部配置</string>
     <string name="phone_accessibility_description">允许 SKML 通过无障碍服务读取当前屏幕并在用户每次确认后模拟点击、滑动和输入，用于 AI 手机控制。不会自动解锁、填写支付码或读取密码。</string>

@@ -279,7 +279,11 @@ fun SettingsScreen(
     openProvidersInitially: Boolean = false,
     openCharactersInitially: Boolean = false,
     /** 进入时直接落在「MCP 服务器」分区：聊天页菜单跳转用。 */
-    openMcpInitially: Boolean = false
+    openMcpInitially: Boolean = false,
+    /** 进入时直接落在「插件」分区：聊天页菜单跳转用。 */
+    openPluginsInitially: Boolean = false,
+    /** 从聊天页直达一级分区时，返回直接退出设置页，不先回到设置首页菜单。 */
+    directSectionBack: Boolean = false
 ) {
     val providers by viewModel.providers.collectAsStateWithLifecycle()
     val logLevel by viewModel.logLevel.collectAsStateWithLifecycle()
@@ -378,6 +382,7 @@ fun SettingsScreen(
         mutableStateOf(
             when {
                 openMcpInitially -> SettingsSection.Mcp
+                openPluginsInitially -> SettingsSection.Plugins
                 openProvidersInitially -> SettingsSection.Providers
                 openCharactersInitially -> SettingsSection.Characters
                 else -> SettingsSection.Menu
@@ -615,10 +620,14 @@ fun SettingsScreen(
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
     val expanded = maxWidth >= SettingsTwoPaneMinWidth
 
+    // 聊天页直达的 MCP / 插件一级分区：返回直接退出设置页，不再先回设置首页菜单。
+    val directTopLevelSection = directSectionBack &&
+        (section == SettingsSection.Mcp || section == SettingsSection.Plugins)
+
     // 返回目标：null 表示没有上一层，返回动作交还上层导航（退出设置页）。
     // 大屏左菜单常驻，一级分区页没有「上一层」——回菜单只会得到一个空占位。
     // 返回键与顶栏返回箭头共用这一份判定，不再各写一套（之前两处不一致，镜像下载页返回会直接跳回菜单）。
-    val parentSection: SettingsSection? = when (section) {
+    val parentSection: SettingsSection? = if (directTopLevelSection) null else when (section) {
         SettingsSection.Menu -> null
         SettingsSection.ProviderEditor -> SettingsSection.Providers
         SettingsSection.Log -> logReturnSection.takeUnless { expanded && it == SettingsSection.Menu }
