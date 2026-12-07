@@ -209,6 +209,9 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var browserManager: com.aicode.feature.agent.domain.tool.browser.BrowserManager
 
+    @Inject
+    lateinit var browserOpenBus: com.aicode.feature.browser.domain.BrowserOpenRequestBus
+
     private var lastStoppedElapsedMs: Long = 0L
 
     private companion object {
@@ -719,6 +722,26 @@ fun AppNavigation(
                 else -> "chat"
             }
             navController.navigate(route)
+        }
+    }
+
+    // 插件请求打开内置浏览器：消费总线后切右栏浏览器面板，窄窗则跳全屏浏览器页。
+    LaunchedEffect(Unit) {
+        browserOpenBus.attach("MainActivity")
+        try {
+            while (true) {
+                val request = browserOpenBus.receive()
+                if (request is com.aicode.feature.browser.domain.BrowserOpenRequest.Open) {
+                    if (expanded) {
+                        paneKind = WorkbenchPaneKind.BROWSER
+                    } else if (navController.currentDestination?.route != "browser") {
+                        navController.navigate("browser")
+                    }
+                    browserManager.navigate(request.url)
+                }
+            }
+        } finally {
+            browserOpenBus.detach("MainActivity")
         }
     }
 

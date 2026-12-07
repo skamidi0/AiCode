@@ -8,7 +8,11 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.webkit.CookieManager
 import com.aicode.core.util.FileLogger
+import com.aicode.feature.agent.domain.tool.browser.BrowserManager
+import com.aicode.feature.browser.domain.BrowserOpenRequest
+import com.aicode.feature.browser.domain.BrowserOpenRequestBus
 import com.aicode.feature.plugin.domain.PluginHostException
 import com.aicode.feature.plugin.domain.PluginManager
 import com.aicode.feature.plugin.overlay.AppForegroundMonitor
@@ -37,7 +41,9 @@ import kotlinx.serialization.json.put
 class PluginSystemService @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val pluginManager: PluginManager,
-    private val foreground: AppForegroundMonitor
+    private val foreground: AppForegroundMonitor,
+    private val browserOpenBus: BrowserOpenRequestBus,
+    private val browserManager: BrowserManager
 ) {
 
     /** 读取剪贴板第一条文本；剪贴板为空（或内容不是文本）时返回空串。 */
@@ -109,6 +115,86 @@ class PluginSystemService @Inject constructor(
             }
         }
         return ok()
+    }
+
+    /** 在 App 内置浏览器中打开 [url]，并由 MainActivity 把浏览器面板切到前台。 */
+    suspend fun openBrowser(pluginId: String, url: String): JsonElement {
+        ensureActive(pluginId)
+        val target = requireHttpUrl(url)
+        if (!browserOpenBus.isAttached) {
+            throw PluginHostException(
+                "BROWSER_UI_UNAVAILABLE",
+                "browser panel UI is not attached; open the chat page first"
+            )
+        }
+
+        val tabId = withContext(Dispatchers.Main) {
+            browserManager.navigate(target)
+            browserManager.getActiveTabId()
+        }
+
+        val accepted = browserOpenBus.submit(BrowserOpenRequest.Open(url = target))
+        if (!accepted) {
+            throw PluginHostException("BROWSER_UI_UNAVAILABLE", "browser panel rejected the request")
+        }
+
+        FileLogger.i("plugin:$pluginId", "opened built-in browser tab=$tabId url=$target")
+        return buildJsonObject {
+            put("ok", true)
+            put("tabId", tabId)
+            put("url", target)
+        }
+    }
+
+    /** 读取内置浏览器当前标签页对应域名的 Cookie，并可选读取登录相关 Storage。 */
+    suspend fun browserCookies(
+        pluginId: String,
+        url: String,
+        includeLocalStorage: Boolean = true,
+        tabId: String? = null
+    ): JsonElement {
+        ensureActive(pluginId)
+        val target = requireHttpUrl(url)
+        val cookieManager = CookieManager.getInstance()
+
+        val cookie = withContext(Dispatchers.IO) {
+            cookieManager.flush()
+            cookieManager.getCookie(target).orEmpty()
+        }
+
+        val storage = if (includeLocalStorage) {
+            withContext(Dispatchers.Main) {
+                val script = """
+                    (function(){
+                      try {
+                        var out = { ls: {}, ss: {} };
+                        for (var i = 0; i < localStorage.length; i++) {
+                          var k = localStorage.key(i);
+                          if (/token|session|auth|login|passport|uid|user|ticket|sid/i.test(k)) {
+                            out.ls[k] = (localStorage.getItem(k) || '').slice(0, 600);
+                          }
+                        }
+                        for (var j = 0; j < sessionStorage.length; j++) {
+                          var k2 = sessionStorage.key(j);
+                          if (/token|session|auth|login|uid|ticket/i.test(k2)) {
+                            out.ss[k2] = (sessionStorage.getItem(k2) || '').slice(0, 600);
+                          }
+                        }
+                        return JSON.stringify(out);
+                      } catch (e) { return '{}'; }
+                    })()
+                """.trimIndent()
+                browserManager.evaluateJavaScript(script, tabId)
+            }
+        } else null
+
+        FileLogger.i("plugin:$pluginId", "read browser cookies url=$target storage=$includeLocalStorage")
+        return buildJsonObject {
+            put("ok", true)
+            put("url", target)
+            put("cookie", cookie)
+            if (storage != null) put("storage", storage)
+        }
     }
 
     /** 宿主 App 的包名、版本、系统 API 级别、界面语言与前后台状态。 */
