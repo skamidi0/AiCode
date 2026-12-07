@@ -1174,6 +1174,14 @@ export interface HostMethodMap {
   'host.clipboard.write': { params: { text: string }; result: OkResult };
   'host.share.text': { params: { text: string; title?: string }; result: OkResult };
   'host.ui.openUrl': { params: { url: string }; result: OkResult };
+  'host.ui.openBrowser': {
+    params: { url: string };
+    result: { ok: boolean; tabId: string; url: string };
+  };
+  'host.ui.browserCookies': {
+    params: { url: string; includeLocalStorage?: boolean; tabId?: string };
+    result: { ok: boolean; url: string; cookie: string; storage?: string };
+  };
 
   // 日志
   'host.log': {

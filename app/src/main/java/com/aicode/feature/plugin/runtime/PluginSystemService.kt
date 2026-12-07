@@ -25,7 +25,11 @@ import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
 /**
@@ -117,10 +121,10 @@ class PluginSystemService @Inject constructor(
         return ok()
     }
 
-    /** 在 App 内置浏览器中打开 [url]，并由 MainActivity 把浏览器面板切到前台。 */
-    suspend fun openBrowser(pluginId: String, url: String): JsonElement {
+    /** 在 App 内置浏览器中打开参数里的登录页，并由 MainActivity 展示悬浮浏览器窗口。 */
+    suspend fun openBrowser(pluginId: String, params: JsonObject): JsonElement {
         ensureActive(pluginId)
-        val target = requireHttpUrl(url)
+        val target = requireHttpUrl(readBrowserUrl(params))
         if (!browserOpenBus.isAttached) {
             throw PluginHostException(
                 "BROWSER_UI_UNAVAILABLE",
@@ -149,12 +153,12 @@ class PluginSystemService @Inject constructor(
     /** 读取内置浏览器当前标签页对应域名的 Cookie，并可选读取登录相关 Storage。 */
     suspend fun browserCookies(
         pluginId: String,
-        url: String,
-        includeLocalStorage: Boolean = true,
-        tabId: String? = null
+        params: JsonObject
     ): JsonElement {
         ensureActive(pluginId)
-        val target = requireHttpUrl(url)
+        val target = requireHttpUrl(readBrowserUrl(params))
+        val includeLocalStorage = (params["includeLocalStorage"] as? JsonPrimitive)?.booleanOrNull ?: true
+        val tabId = (params["tabId"] as? JsonPrimitive)?.contentOrNull
         val cookieManager = CookieManager.getInstance()
 
         val cookie = withContext(Dispatchers.IO) {
@@ -195,6 +199,15 @@ class PluginSystemService @Inject constructor(
             put("cookie", cookie)
             if (storage != null) put("storage", storage)
         }
+    }
+
+    private fun readBrowserUrl(params: JsonObject): String {
+        val keys = listOf("url", "targetUrl", "loginUrl", "link", "href", "target")
+        for (key in keys) {
+            val raw = (params[key] as? JsonPrimitive)?.contentOrNull
+            if (!raw.isNullOrBlank()) return raw.trim()
+        }
+        throw PluginHostException("PARAM_INVALID", "browser url parameter missing")
     }
 
     /** 宿主 App 的包名、版本、系统 API 级别、界面语言与前后台状态。 */

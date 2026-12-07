@@ -103,6 +103,9 @@ import com.aicode.feature.agent.presentation.component.openSentAttachment
 import com.aicode.feature.agreement.presentation.AgreementGate
 import com.aicode.feature.editor.presentation.CodeEditorScreen
 import com.aicode.feature.editor.presentation.EditorLeaveGuard
+import com.aicode.feature.browser.data.BrowserFloatingWindowGeometry
+import com.aicode.feature.browser.data.BrowserFloatingWindowRepository
+import com.aicode.feature.browser.presentation.BrowserFloatingHost
 import com.aicode.feature.browser.presentation.BrowserScreen
 import com.aicode.feature.git.presentation.GitViewModel
 import com.aicode.feature.credentials.presentation.component.CredentialScreen
@@ -211,6 +214,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var browserOpenBus: com.aicode.feature.browser.domain.BrowserOpenRequestBus
+
+    @Inject
+    lateinit var browserFloatingWindowRepository: BrowserFloatingWindowRepository
 
     private var lastStoppedElapsedMs: Long = 0L
 
@@ -640,6 +646,30 @@ fun AppNavigation(
     // 需要确认的动作入口：确认后再交给插件 runtime。
     var pendingPluginAction by remember { mutableStateOf<Pair<PluginUiEntry, PluginEntryContext>?>(null) }
     var paneSplit by rememberSaveable { mutableFloatStateOf(DEFAULT_PANE_SPLIT) }
+    // 插件唤起的浏览器悬浮窗：展开窗口、最小化图标与最后一次几何位置独立保存。
+    var browserFloatingActive by rememberSaveable { mutableStateOf(false) }
+    var browserFloatingExpanded by rememberSaveable { mutableStateOf(true) }
+    var browserOffsetXDp by rememberSaveable { mutableFloatStateOf(BrowserFloatingWindowGeometry.Default.x) }
+    var browserOffsetYDp by rememberSaveable { mutableFloatStateOf(BrowserFloatingWindowGeometry.Default.y) }
+    var browserWindowWidthDp by rememberSaveable { mutableFloatStateOf(BrowserFloatingWindowGeometry.Default.width) }
+    var browserWindowHeightDp by rememberSaveable { mutableFloatStateOf(BrowserFloatingWindowGeometry.Default.height) }
+    LaunchedEffect(Unit) {
+        val geometry = browserFloatingWindowRepository.get()
+        browserOffsetXDp = geometry.x
+        browserOffsetYDp = geometry.y
+        browserWindowWidthDp = geometry.width
+        browserWindowHeightDp = geometry.height
+    }
+    LaunchedEffect(browserOffsetXDp, browserOffsetYDp, browserWindowWidthDp, browserWindowHeightDp) {
+        browserFloatingWindowRepository.save(
+            BrowserFloatingWindowGeometry(
+                x = browserOffsetXDp,
+                y = browserOffsetYDp,
+                width = browserWindowWidthDp,
+                height = browserWindowHeightDp
+            )
+        )
+    }
     // 右栏编辑器有未保存修改时，换文件前先弹保存提示（窄窗全屏编辑器由返回键拦截，不经过这里）。
     val editorLeaveGuard = remember { EditorLeaveGuard() }
 
@@ -729,18 +759,15 @@ fun AppNavigation(
         }
     }
 
-    // 插件请求打开内置浏览器：消费总线后切右栏浏览器面板，窄窗则跳全屏浏览器页。
+    // 插件请求打开内置浏览器：消费总线后展示 App 内悬浮浏览器窗口，不切右栏、不跳全屏路由。
     LaunchedEffect(Unit) {
         browserOpenBus.attach("MainActivity")
         try {
             while (true) {
                 val request = browserOpenBus.receive()
                 if (request is com.aicode.feature.browser.domain.BrowserOpenRequest.Open) {
-                    if (expanded) {
-                        paneKind = WorkbenchPaneKind.BROWSER
-                    } else if (navController.currentDestination?.route != "browser") {
-                        navController.navigate("browser")
-                    }
+                    browserFloatingActive = true
+                    browserFloatingExpanded = true
                     browserManager.navigate(request.url)
                 }
             }
@@ -1399,6 +1426,27 @@ fun AppNavigation(
                     activeSlotContext
                 }
             }
+        )
+    }
+
+    if (browserFloatingActive) {
+        BrowserFloatingHost(
+            browserManager = browserManager,
+            expanded = browserFloatingExpanded,
+            offsetX = browserOffsetXDp.dp,
+            offsetY = browserOffsetYDp.dp,
+            windowWidth = browserWindowWidthDp.dp,
+            windowHeight = browserWindowHeightDp.dp,
+            onOffsetChange = { x, y ->
+                browserOffsetXDp = x.value
+                browserOffsetYDp = y.value
+            },
+            onSizeChange = { width, height ->
+                browserWindowWidthDp = width.value
+                browserWindowHeightDp = height.value
+            },
+            onExpand = { browserFloatingExpanded = true },
+            onCollapse = { browserFloatingExpanded = false }
         )
     }
 

@@ -199,16 +199,8 @@ class PluginHostApiDispatcher @Inject constructor(
                 pluginId,
                 PluginHostPaths.requireString(params, "url")
             )
-            "ui.openBrowser" -> systemService.openBrowser(
-                pluginId,
-                PluginHostPaths.requireString(params, "url")
-            )
-            "ui.browserCookies" -> systemService.browserCookies(
-                pluginId,
-                PluginHostPaths.requireString(params, "url"),
-                (params["includeLocalStorage"] as? JsonPrimitive)?.booleanOrNull ?: true,
-                (params["tabId"] as? JsonPrimitive)?.contentOrNull
-            )
+            "ui.openBrowser" -> systemService.openBrowser(pluginId, params)
+            "ui.browserCookies" -> systemService.browserCookies(pluginId, params)
             "log", "log.write" -> systemService.log(
                 pluginId,
                 PluginHostPaths.requireString(params, "level"),

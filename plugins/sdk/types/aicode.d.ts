@@ -754,6 +754,10 @@ export interface AicodeBridge {
     close(): Promise<{ ok: boolean }>;
     /** 用系统浏览器打开 http/https 链接。 */
     openUrl(url: string): Promise<{ ok: boolean }>;
+    /** 在 App 内置浏览器中打开 http/https 链接。 */
+    openBrowser(url: string): Promise<{ ok: boolean; tabId: string; url: string }>;
+    /** 读取内置浏览器当前页面的 Cookie 与登录相关 Storage。 */
+    browserCookies(url: string, includeLocalStorage?: boolean): Promise<{ ok: boolean; url: string; cookie: string; storage?: string }>;
     /** 打开或关闭页面内全屏弹层，并上报挖孔矩形。 */
     setOverlay(visible: boolean, rect?: OverlayRect): Promise<{ ok: boolean }>;
     /**
