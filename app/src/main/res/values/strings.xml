@@ -2198,6 +2198,8 @@
     <string name="browser_menu">更多设置</string>
     <string name="browser_menu_title">浏览器设置与工具</string>
     <string name="browser_menu_general_section">页面与工具</string>
+    <string name="browser_floating_window_title">悬浮窗</string>
+    <string name="browser_floating_window_desc">以悬浮窗口打开浏览器</string>
     <string name="browser_night_mode_title">夜间模式</string>
     <string name="browser_night_mode_desc">降低页面亮度并启用深色偏好</string>
     <string name="browser_devtools_title">开发者工具</string>

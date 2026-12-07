@@ -98,6 +98,7 @@ import compose.icons.feathericons.ChevronRight
 import compose.icons.feathericons.Code
 import compose.icons.feathericons.Globe
 import compose.icons.feathericons.Menu
+import compose.icons.feathericons.Minimize2
 import compose.icons.feathericons.Monitor
 import compose.icons.feathericons.Moon
 import compose.icons.feathericons.Plus
@@ -134,7 +135,9 @@ private fun CoroutineScope.launchBrowserOp(block: suspend () -> Unit) {
 fun BrowserScreen(
     browserManager: BrowserManager,
     onNavigateBack: () -> Unit,
-    embedded: Boolean = false
+    embedded: Boolean = false,
+    floatingWindowActive: Boolean = false,
+    onToggleFloatingWindow: () -> Unit = {}
 ) {
     val state by browserManager.state.collectAsStateWithLifecycle()
     val activeTab = state.activeTab
@@ -201,7 +204,7 @@ fun BrowserScreen(
                 canGoBack = activeTab?.loading == false,
                 canGoForward = activeTab?.loading == false,
                 tabsCount = state.tabs.size,
-                hasActiveSettings = state.nightMode || state.devToolsOpen || state.userAgentPreset != BrowserUserAgentPreset.DEFAULT,
+                hasActiveSettings = floatingWindowActive || state.nightMode || state.devToolsOpen || state.userAgentPreset != BrowserUserAgentPreset.DEFAULT,
                 embedded = embedded,
                 onGoBack = { scope.launchBrowserOp { browserManager.goBack() } },
                 onGoForward = { scope.launchBrowserOp { browserManager.goForward() } },
@@ -372,9 +375,11 @@ fun BrowserScreen(
             sheetState = menuSheetState,
             nightMode = state.nightMode,
             devToolsOpen = state.devToolsOpen,
+            floatingWindowActive = floatingWindowActive,
             userAgentPreset = state.userAgentPreset,
             customUserAgent = state.customUserAgent,
             onDismiss = { showMenuSheet = false },
+            onToggleFloatingWindow = onToggleFloatingWindow,
             onToggleNightMode = { browserManager.toggleNightMode() },
             onToggleDevTools = {
                 scope.launchBrowserOp {
@@ -761,9 +766,11 @@ private fun BrowserMenuSheet(
     sheetState: androidx.compose.material3.SheetState,
     nightMode: Boolean,
     devToolsOpen: Boolean,
+    floatingWindowActive: Boolean,
     userAgentPreset: BrowserUserAgentPreset,
     customUserAgent: String,
     onDismiss: () -> Unit,
+    onToggleFloatingWindow: () -> Unit,
     onToggleNightMode: () -> Unit,
     onToggleDevTools: () -> Unit,
     onSelectUaPreset: (BrowserUserAgentPreset) -> Unit
@@ -830,7 +837,21 @@ private fun BrowserMenuSheet(
                 }
 
                 SettingsGroup {
-                    // 1. 夜间模式
+                    // 1. 悬浮窗
+                    SettingsRow(
+                        icon = FeatherIcons.Minimize2,
+                        title = stringResource(R.string.browser_floating_window_title),
+                        trailing = {
+                            AppSwitch(
+                                checked = floatingWindowActive,
+                                onCheckedChange = { onToggleFloatingWindow() }
+                            )
+                        }
+                    )
+
+                    SettingsDivider()
+
+                    // 2. 夜间模式
                     SettingsRow(
                         icon = if (nightMode) FeatherIcons.Moon else FeatherIcons.Sun,
                         title = stringResource(R.string.browser_night_mode_title),
@@ -844,7 +865,7 @@ private fun BrowserMenuSheet(
 
                     SettingsDivider()
 
-                    // 2. 开发者工具
+                    // 3. 开发者工具
                     SettingsRow(
                         icon = FeatherIcons.Code,
                         title = stringResource(R.string.browser_devtools_title),
@@ -858,7 +879,7 @@ private fun BrowserMenuSheet(
 
                     SettingsDivider()
 
-                    // 3. 浏览器标识 (UA) - 单行按钮，点击展开二级菜单
+                    // 4. 浏览器标识 (UA) - 单行按钮，点击展开二级菜单
                     SettingsRow(
                         icon = uaIcon,
                         title = stringResource(R.string.browser_ua_section),

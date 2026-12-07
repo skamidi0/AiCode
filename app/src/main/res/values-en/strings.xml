@@ -2171,6 +2171,8 @@
     <string name="browser_menu">More options</string>
     <string name="browser_menu_title">Browser Options</string>
     <string name="browser_menu_general_section">Display &amp; Tools</string>
+    <string name="browser_floating_window_title">Floating window</string>
+    <string name="browser_floating_window_desc">Open the browser in a floating window</string>
     <string name="browser_night_mode_title">Night mode</string>
     <string name="browser_night_mode_desc">Dim page brightness and enable dark mode preference</string>
     <string name="browser_devtools_title">Developer tools</string>

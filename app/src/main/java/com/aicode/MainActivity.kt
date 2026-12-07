@@ -1232,6 +1232,14 @@ fun AppNavigation(
                 val browserViewModel: com.aicode.feature.browser.presentation.BrowserViewModel = hiltViewModel()
                 BrowserScreen(
                     browserManager = browserViewModel.browserManager,
+                    floatingWindowActive = browserFloatingActive,
+                    onToggleFloatingWindow = {
+                        browserFloatingActive = !browserFloatingActive
+                        browserFloatingExpanded = true
+                        if (browserFloatingActive) {
+                            navController.popBackStack()
+                        }
+                    },
                     onNavigateBack = { navController.popBackStack() }
                 )
             }
