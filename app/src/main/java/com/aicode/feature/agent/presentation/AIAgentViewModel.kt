@@ -349,29 +349,6 @@ class AIAgentViewModel @Inject constructor(
                 _attachmentDrafts.update { current -> restored + current }
             }
         }
-
-        viewModelScope.launch {
-            combine(_currentWorkspace, _currentSessionId, pendingSharedUris) { workspace, sessionId, pending ->
-                Triple(workspace, sessionId, pending)
-            }.filter { (workspace, sessionId, pending) ->
-                pending.isNotEmpty() && workspace.isNotBlank() && sessionId != null
-            }.collect { (_, sessionId, pending) ->
-                pendingSharedUris.update { emptyList() }
-                val sid = sessionId ?: return@collect
-                viewModelScope.launch(Dispatchers.IO) {
-                    pending.forEach { uri ->
-                        runCatching {
-                            copyUriToWorkspace(context, uri, fileAccess)
-                        }.onSuccess { uploaded ->
-                            addAttachmentDraft(uploaded.toPendingAttachment(), sid)
-                        }.onFailure { error ->
-                            val fileName = uri.path?.substringAfterLast('/').orEmpty()
-                            FileLogger.w("SharedImport", "Failed to import shared file: $fileName", error)
-                        }
-                    }
-                }
-            }
-        }
     }
 
     internal fun updateAttachmentDraft(
@@ -520,6 +497,31 @@ class AIAgentViewModel @Inject constructor(
         // 展开状态、目录缓存与整树重读由 browseScopeFlow 的收集方按新工作区统一重置（见 init）。
         // 搜索限定当前工作区，切区后旧结果无意义，一并清空。
         _chatSearchQuery.value = ""
+    }
+
+    init {
+        viewModelScope.launch {
+            combine(_currentWorkspace, _currentSessionId, pendingSharedUris) { workspace, sessionId, pending ->
+                Triple(workspace, sessionId, pending)
+            }.filter { (workspace, sessionId, pending) ->
+                pending.isNotEmpty() && workspace.isNotBlank() && sessionId != null
+            }.collect { (_, sessionId, pending) ->
+                pendingSharedUris.update { emptyList() }
+                val sid = sessionId ?: return@collect
+                viewModelScope.launch(Dispatchers.IO) {
+                    pending.forEach { uri ->
+                        runCatching {
+                            copyUriToWorkspace(context, uri, fileAccess)
+                        }.onSuccess { uploaded ->
+                            addAttachmentDraft(uploaded.toPendingAttachment(), sid)
+                        }.onFailure { error ->
+                            val fileName = uri.path?.substringAfterLast('/').orEmpty()
+                            FileLogger.w("SharedImport", "Failed to import shared file: $fileName", error)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     val sessions: StateFlow<List<ChatSession>> = _currentWorkspace
