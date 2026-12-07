@@ -343,7 +343,8 @@ class MainActivity : ComponentActivity() {
                                 agreementAccepted = agreementAccepted,
                                 restoreSavedSession = savedInstanceState?.getLong(KEY_PROCESS_INSTANCE_ID) == AIEditorApp.processInstanceId,
                                 browserManager = browserManager,
-                                browserOpenBus = browserOpenBus
+                                browserOpenBus = browserOpenBus,
+                                browserFloatingWindowRepository = browserFloatingWindowRepository
                             )
                             // 全局凭据弹窗：覆盖所有页面，命令行 git 缺凭据在任意页面都能弹。
                             com.aicode.feature.credentials.presentation.component.GlobalCredentialDialogHost(
@@ -454,7 +455,8 @@ fun AppNavigation(
     agreementAccepted: Boolean,
     restoreSavedSession: Boolean,
     browserManager: com.aicode.feature.agent.domain.tool.browser.BrowserManager,
-    browserOpenBus: com.aicode.feature.browser.domain.BrowserOpenRequestBus
+    browserOpenBus: com.aicode.feature.browser.domain.BrowserOpenRequestBus,
+    browserFloatingWindowRepository: BrowserFloatingWindowRepository
 ) {
     val navController = rememberNavController()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
