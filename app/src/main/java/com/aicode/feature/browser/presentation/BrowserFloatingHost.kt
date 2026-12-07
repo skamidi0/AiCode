@@ -85,6 +85,7 @@ fun BrowserFloatingHost(
     val latestOffsetY = rememberUpdatedState(offsetY)
     val latestWidth = rememberUpdatedState(windowWidth)
     val latestHeight = rememberUpdatedState(windowHeight)
+    val colorScheme = MaterialTheme.colorScheme
 
     fun clampWindowGeometry(x: Dp, y: Dp, width: Dp, height: Dp) {
         val widthPx = with(density) { width.toPx() }
@@ -160,8 +161,8 @@ fun BrowserFloatingHost(
         browserManager.attachContainerView(webContainer)
 
         val handleSizePx = with(density) { RESIZE_CORNER_SIZE.toPx() }.toInt()
-        val handleColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f).toArgb()
-            listOf(
+        val handleColor = colorScheme.primary.copy(alpha = 0.18f).toArgb()
+        listOf(
                 ResizeAnchor.TopStart,
                 ResizeAnchor.TopEnd,
                 ResizeAnchor.BottomStart,
@@ -177,7 +178,7 @@ fun BrowserFloatingHost(
                 handle.layoutParams = FrameLayout.LayoutParams(handleSizePx, handleSizePx, gravity)
                 handle.setBackgroundColor(handleColor)
                 handle.setOnTouchListener(
-                    CornerResizeListener(anchor) { resizeAnchor(anchor, it) }
+                    CornerResizeListener(anchor) { a, o -> resizeAnchor(a, o) }
                 )
                 container.addView(handle)
             }
