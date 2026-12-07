@@ -249,11 +249,18 @@
         return call('overlay.postMessage', { payload: payload === undefined ? null : payload });
       }
     },
-    // 调用同一插件的常驻进程 handler；ui.* / host.* 是宿主桥方法，直接转发，避免误走插件进程。
+    // 调用同一插件的常驻进程 handler；只有明确属于宿主桥的 UI 方法才直连宿主，
+    // 其余 ui.*（例如插件进程自定义的 ui.status）必须继续走 plugin.invoke。
     invoke: function (handler, args) {
       var method = String(handler);
-      if (method.indexOf('ui.') === 0 || method.indexOf('host.') === 0) {
-        return call(method, args || {});
+      var hostMethod = method.indexOf('host.') === 0 ? method.substring(5) : method;
+      var hostUiMethods = {
+        'ui.openUrl': true,
+        'ui.openBrowser': true,
+        'ui.browserCookies': true
+      };
+      if (hostUiMethods[hostMethod]) {
+        return call(hostMethod, args || {});
       }
       return call('plugin.invoke', { handler: method, args: args || {} });
     },
