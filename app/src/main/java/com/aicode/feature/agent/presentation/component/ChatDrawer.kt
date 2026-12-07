@@ -54,6 +54,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProgressIndicatorDefaults
+import com.aicode.core.util.MultipleGetContentContract
 import com.aicode.core.ui.AdaptiveModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -1194,7 +1195,7 @@ private fun FileBrowserTab(
         uploadTarget = null
         if (target != null && uris.isNotEmpty()) onUploadFiles(target, uris)
     }
-    val uploadFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+    val uploadFilePicker = rememberLauncherForActivityResult(MultipleGetContentContract()) { uris ->
         uploadFiles(uris)
     }
     val uploadFileFallback = rememberLauncherForActivityResult(

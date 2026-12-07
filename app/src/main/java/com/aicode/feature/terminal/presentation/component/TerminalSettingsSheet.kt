@@ -30,6 +30,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import com.aicode.core.util.MultipleGetContentContract
 import com.aicode.core.ui.AdaptiveModalBottomSheet
 import com.aicode.core.ui.AppSwitch
 import androidx.compose.material3.Slider
@@ -263,7 +264,7 @@ private fun TerminalFontSection(
             }
         }
     }
-    val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+    val importPicker = rememberLauncherForActivityResult(MultipleGetContentContract()) { uris ->
         importFonts(uris)
     }
     val importFallback = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->

@@ -56,6 +56,7 @@ import compose.icons.feathericons.User
 import compose.icons.feathericons.Trash2
 import compose.icons.feathericons.Upload
 import com.aicode.R
+import com.aicode.core.util.MultipleGetContentContract
 import com.aicode.core.theme.Spacing
 import com.aicode.core.ui.AdaptiveModalBottomSheet
 import com.aicode.core.ui.AppTextField
@@ -104,7 +105,7 @@ internal fun CharactersSection(
     var bindingCard by remember { mutableStateOf<CharacterCard?>(null) }
     var memoryCard by remember { mutableStateOf<CharacterCard?>(null) }
 
-    val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+    val importPicker = rememberLauncherForActivityResult(MultipleGetContentContract()) { uris ->
         if (uris.isNotEmpty()) onImport(uris)
     }
     val importFallback = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -566,7 +567,7 @@ internal fun CharacterEditorSheet(
             }
         }
     }
-    val mdPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+    val mdPicker = rememberLauncherForActivityResult(MultipleGetContentContract()) { uris ->
         uris.firstOrNull()?.let(::fillIdentityPrompt)
     }
     val mdFallback = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->

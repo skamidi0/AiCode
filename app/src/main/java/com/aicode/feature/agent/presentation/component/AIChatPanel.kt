@@ -82,6 +82,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aicode.R
+import com.aicode.core.util.MultipleGetContentContract
 import com.aicode.core.theme.Spacing
 import com.aicode.core.ui.ImageViewerHost
 import com.aicode.core.ui.LocalImageViewer
@@ -1218,7 +1219,7 @@ fun AIChatPanel(
     val filePickerFallback = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         handlePickedAttachments(uris, images = false)
     }
-    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+    val filePicker = rememberLauncherForActivityResult(MultipleGetContentContract()) { uris ->
         handlePickedAttachments(uris, images = false)
     }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->

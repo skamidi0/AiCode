@@ -67,6 +67,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aicode.core.util.MultipleGetContentContract
 import com.aicode.core.theme.AppThemePreset
 import com.aicode.core.theme.Spacing
 import com.aicode.core.theme.isDynamicColorSupported
@@ -476,13 +477,13 @@ fun SettingsScreen(
     var skillImportScope by remember { mutableStateOf(SkillScope.GLOBAL) }
     // 技能文件 / 压缩包选择器：主路径 ACTION_GET_CONTENT（MT 等第三方管理器可出现在来源列表），
     // 启动失败回退 SAF；结果交给 ViewModel 批量读取并落盘到所选作用域。
-    val skillFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+    val skillFilePicker = rememberLauncherForActivityResult(MultipleGetContentContract()) { uris ->
         if (uris.isNotEmpty()) viewModel.importSkillFromMarkdown(uris, skillImportScope)
     }
     val skillFileFallback = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) viewModel.importSkillFromMarkdown(uris, skillImportScope)
     }
-    val skillZipPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+    val skillZipPicker = rememberLauncherForActivityResult(MultipleGetContentContract()) { uris ->
         if (uris.isNotEmpty()) viewModel.importSkillsFromZip(uris, skillImportScope)
     }
     val skillZipFallback = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -535,7 +536,7 @@ fun SettingsScreen(
             }
     }
     var activePluginPage by remember { mutableStateOf<PluginPage?>(null) }
-    val pluginImportPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+    val pluginImportPicker = rememberLauncherForActivityResult(MultipleGetContentContract()) { uris ->
         if (uris.isNotEmpty()) pluginsViewModel.import(uris)
     }
     val pluginImportFallback = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
