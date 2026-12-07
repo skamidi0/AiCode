@@ -195,17 +195,13 @@ fun BrowserFloatingHost(
                 ResizeAnchor.BottomStart -> Gravity.BOTTOM or Gravity.START
                 ResizeAnchor.BottomEnd -> Gravity.BOTTOM or Gravity.END
             }
-            val handle = View(context).apply {
-                layoutParams = FrameLayout.LayoutParams(handleSizePx, handleSizePx, gravity)
-                setBackgroundColor(handleColor)
-                isClickable = true
-                isFocusable = true
-                setOnTouchListener(
-                    CornerResizeListener(anchor) { a, o -> resizeAnchor(a, o) }
-                )
-            }
+            val handle = View(context)
+            handle.layoutParams = FrameLayout.LayoutParams(handleSizePx, handleSizePx, gravity)
+            handle.setBackgroundColor(handleColor)
+            handle.setOnTouchListener(
+                CornerResizeListener(anchor) { a, o -> resizeAnchor(a, o) }
+            )
             windowFrame.addView(handle)
-            handle.bringToFront()
             resizeHandles.add(handle)
         }
 
@@ -377,25 +373,22 @@ private class CornerResizeListener(
     private var lastRawY = 0f
 
     override fun onTouch(view: View, event: MotionEvent): Boolean {
-        when (event.actionMasked) {
+        return when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                view.parent?.requestDisallowInterceptTouchEvent(true)
                 lastRawX = event.rawX
                 lastRawY = event.rawY
-                return true
+                true
             }
             MotionEvent.ACTION_MOVE -> {
-                view.parent?.requestDisallowInterceptTouchEvent(true)
                 val rawDx = event.rawX - lastRawX
                 val rawDy = event.rawY - lastRawY
                 lastRawX = event.rawX
                 lastRawY = event.rawY
                 onResize(anchor, Offset(rawDx, rawDy))
-                return true
+                true
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> return true
+            else -> false
         }
-        return true
     }
 }
 
@@ -405,7 +398,7 @@ private enum class ResizeAnchor {
 
 private val ICON_SIZE = 24.dp
 private val ICON_TOUCH_TARGET = 36.dp
-private val RESIZE_CORNER_SIZE = 64.dp
+private val RESIZE_CORNER_SIZE = 56.dp
 private val MIN_WINDOW_WIDTH = 260.dp
 private val MAX_WINDOW_WIDTH = 520.dp
 private val MIN_WINDOW_HEIGHT = 320.dp
