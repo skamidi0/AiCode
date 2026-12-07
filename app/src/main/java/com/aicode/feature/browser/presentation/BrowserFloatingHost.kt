@@ -23,8 +23,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -75,7 +77,16 @@ fun BrowserFloatingHost(
     val density = LocalDensity.current
     val state by browserManager.state.collectAsStateWithLifecycle()
     val container = remember { FrameLayout(context) }
+    val windowFrame = remember {
+        FrameLayout(context).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+    }
     val webContainer = remember { FrameLayout(context) }
+    val resizeHandles = remember { mutableStateListOf<View>() }
 
     var parentWidthPx by remember { mutableIntStateOf(0) }
     var parentHeightPx by remember { mutableIntStateOf(0) }
@@ -144,13 +155,22 @@ fun BrowserFloatingHost(
         clampWindowGeometry(x, y, width, height)
     }
 
-    DisposableEffect(container, webContainer, density) {
+    DisposableEffect(container, windowFrame, webContainer, density) {
         container.layoutParams = FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
         )
-        if (webContainer.parent == null) {
+        if (windowFrame.parent == null) {
             container.addView(
+                windowFrame,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+        }
+        if (webContainer.parent == null) {
+            windowFrame.addView(
                 webContainer,
                 FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
@@ -163,27 +183,49 @@ fun BrowserFloatingHost(
         val handleSizePx = with(density) { RESIZE_CORNER_SIZE.toPx() }.toInt()
         val handleColor = colorScheme.primary.copy(alpha = 0.18f).toArgb()
         listOf(
-                ResizeAnchor.TopStart,
-                ResizeAnchor.TopEnd,
-                ResizeAnchor.BottomStart,
-                ResizeAnchor.BottomEnd
-            ).forEach { anchor ->
-                val gravity = when (anchor) {
-                    ResizeAnchor.TopStart -> Gravity.TOP or Gravity.START
-                    ResizeAnchor.TopEnd -> Gravity.TOP or Gravity.END
-                    ResizeAnchor.BottomStart -> Gravity.BOTTOM or Gravity.START
-                    ResizeAnchor.BottomEnd -> Gravity.BOTTOM or Gravity.END
-                }
-                val handle = View(context)
-                handle.layoutParams = FrameLayout.LayoutParams(handleSizePx, handleSizePx, gravity)
-                handle.setBackgroundColor(handleColor)
-                handle.setOnTouchListener(
-                    CornerResizeListener(anchor) { a, o -> resizeAnchor(a, o) }
-                )
-                container.addView(handle)
+            ResizeAnchor.TopStart,
+            ResizeAnchor.TopEnd,
+            ResizeAnchor.BottomStart,
+            ResizeAnchor.BottomEnd
+        ).forEach { anchor ->
+            val gravity = when (anchor) {
+                ResizeAnchor.TopStart -> Gravity.TOP or Gravity.START
+                ResizeAnchor.TopEnd -> Gravity.TOP or Gravity.END
+                ResizeAnchor.BottomStart -> Gravity.BOTTOM or Gravity.START
+                ResizeAnchor.BottomEnd -> Gravity.BOTTOM or Gravity.END
             }
+            val handle = View(context)
+            handle.layoutParams = FrameLayout.LayoutParams(handleSizePx, handleSizePx, gravity)
+            handle.setBackgroundColor(handleColor)
+            handle.setOnTouchListener(
+                CornerResizeListener(anchor) { a, o -> resizeAnchor(a, o) }
+            )
+            windowFrame.addView(handle)
+            resizeHandles.add(handle)
+        }
 
-        onDispose { browserManager.detachContainerView(webContainer) }
+        onDispose {
+            browserManager.detachContainerView(webContainer)
+            resizeHandles.clear()
+        }
+    }
+
+    SideEffect {
+        val lp = windowFrame.layoutParams as FrameLayout.LayoutParams
+        lp.gravity = Gravity.TOP or Gravity.START
+        if (fullscreen) {
+            lp.width = FrameLayout.LayoutParams.MATCH_PARENT
+            lp.height = FrameLayout.LayoutParams.MATCH_PARENT
+            lp.leftMargin = 0
+            lp.topMargin = 0
+        } else {
+            lp.width = with(density) { windowWidth.toPx() }.toInt()
+            lp.height = with(density) { windowHeight.toPx() }.toInt()
+            lp.leftMargin = with(density) { offsetX.toPx() }.toInt()
+            lp.topMargin = with(density) { offsetY.toPx() }.toInt()
+        }
+        windowFrame.layoutParams = lp
+        resizeHandles.forEach { it.visibility = if (fullscreen) View.GONE else View.VISIBLE }
     }
 
     Box(
