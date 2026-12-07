@@ -1,0 +1,91 @@
+{
+  "$schema": "../../schema/plugin.schema.json",
+  "manifestVersion": 1,
+  "id": "mapps.bridge",
+  "name": {
+    "zh-CN": "Miniapps 桥接",
+    "en": "Miniapps Bridge"
+  },
+  "version": "0.1.0",
+  "publisher": "mapps",
+  "repository": "https://gitlab.com/inspectorai-group1/miniapps-farm",
+  "description": {
+    "zh-CN": "轻量原型：在 AiCode 中注册本地 miniapps-farm OpenAI 兼容供应商，并提供桥接进程的启动、停止和状态检查；Go 二进制不打包进插件。",
+    "en": "Lightweight prototype: registers the local miniapps-farm OpenAI-compatible provider in AiCode and starts, stops, and checks the bridge process. The Go binary is not bundled."
+  },
+  "license": "MIT",
+  "engines": {
+    "pluginApi": "^1.0.0"
+  },
+  "runtime": {
+    "type": "javascript",
+    "entry": "dist/main.js",
+    "resident": true
+  },
+  "contributes": {
+    "providers": [
+      {
+        "id": "miniapps",
+        "name": {
+          "zh-CN": "Miniapps 本地桥接",
+          "en": "Local Miniapps Bridge"
+        },
+        "description": {
+          "zh-CN": "指向本机 127.0.0.1:20129 的 miniapps-farm OpenAI 兼容服务；桥接进程需要先在容器中登录并启动。",
+          "en": "Points to the miniapps-farm OpenAI-compatible service on 127.0.0.1:20129; the bridge must be logged in and started in the container first."
+        },
+        "format": "openai",
+        "baseUrl": "http://127.0.0.1:20129/v1"
+      }
+    ],
+    "hooks": [
+      {
+        "id": "app-started",
+        "event": "app.started",
+        "handler": "bridge.started"
+      }
+    ],
+    "tools": [
+      {
+        "id": "status",
+        "title": {
+          "zh-CN": "检查桥接状态",
+          "en": "Check Bridge Status"
+        },
+        "description": {
+          "zh-CN": "检查 miniapps-farm 进程、健康端点、额度端点和最近日志。",
+          "en": "Checks the miniapps-farm process, health endpoint, credits endpoint, and recent logs."
+        },
+        "inputSchema": "schemas/status.input.json",
+        "handler": "bridge.status"
+      },
+      {
+        "id": "start",
+        "title": {
+          "zh-CN": "启动桥接",
+          "en": "Start Bridge"
+        },
+        "description": {
+          "zh-CN": "启动 PATH 中的 miniapps-farm serve，并等待本地健康检查通过。",
+          "en": "Starts miniapps-farm serve from PATH and waits for the local health check."
+        },
+        "inputSchema": "schemas/start.input.json",
+        "handler": "bridge.start"
+      },
+      {
+        "id": "stop",
+        "title": {
+          "zh-CN": "停止桥接",
+          "en": "Stop Bridge"
+        },
+        "description": {
+          "zh-CN": "停止由本插件进程托管的 miniapps-farm 桥接进程。",
+          "en": "Stops the miniapps-farm bridge process managed by this plugin."
+        },
+        "inputSchema": "schemas/stop.input.json",
+        "handler": "bridge.stop"
+      }
+    ],
+    "configPage": "pages/config.html"
+  }
+}
