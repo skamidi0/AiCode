@@ -1189,12 +1189,18 @@ private fun FileBrowserTab(
             onAddLocalFolder(uri)
         }
     }
-    val uploadFileLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenMultipleDocuments()
-    ) { uris ->
+    fun uploadFiles(uris: List<Uri>) {
         val target = uploadTarget
         uploadTarget = null
         if (target != null && uris.isNotEmpty()) onUploadFiles(target, uris)
+    }
+    val uploadFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        uploadFiles(uris)
+    }
+    val uploadFileFallback = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        uploadFiles(uris)
     }
     val uploadFolderLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
@@ -1359,7 +1365,11 @@ private fun FileBrowserTab(
             {
                 menuNode = null
                 uploadTarget = node.path
-                uploadFileLauncher.launch(arrayOf("*/*"))
+                try {
+                    uploadFilePicker.launch("*/*")
+                } catch (_: Exception) {
+                    uploadFileFallback.launch(arrayOf("*/*"))
+                }
             }
         } else null
         val uploadFolderAction: (() -> Unit)? = if (node.entry.isDirectory && !isLocalFolderPath) {

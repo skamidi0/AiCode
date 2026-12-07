@@ -95,6 +95,11 @@ fun HostKeysScreen(
     }
 
     val keyFilePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) onAddLoginKey(uri)
+    }
+    val keyFileFallback = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) onAddLoginKey(uri)
@@ -281,7 +286,11 @@ fun HostKeysScreen(
             onDismiss = { showAddKeySheet = false },
             onPickFile = {
                 showAddKeySheet = false
-                keyFilePicker.launch(arrayOf("*/*"))
+                try {
+                    keyFilePicker.launch("*/*")
+                } catch (_: Exception) {
+                    keyFileFallback.launch(arrayOf("*/*"))
+                }
             },
             onPaste = {
                 showAddKeySheet = false

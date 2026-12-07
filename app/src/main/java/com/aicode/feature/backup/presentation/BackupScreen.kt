@@ -164,14 +164,19 @@ internal fun BackupScreen(
         }
     }
 
-    val importLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
+    fun pendingImport(uri: Uri?) {
         if (uri == null) {
             pendingAction = null
-            return@rememberLauncherForActivityResult
+            pendingImportUri = null
+        } else {
+            pendingImportUri = uri
         }
-        pendingImportUri = uri
+    }
+    val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        pendingImport(uri)
+    }
+    val importFallback = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        pendingImport(uri)
     }
 
     Scaffold(
@@ -215,7 +220,11 @@ internal fun BackupScreen(
                         onExport = { pendingAction = PendingAction.ExportPassword },
                         onImport = {
                             pendingAction = PendingAction.Import
-                            importLauncher.launch(arrayOf("application/octet-stream", "application/gzip", "*/*"))
+                            try {
+                                importPicker.launch("*/*")
+                            } catch (_: Exception) {
+                                importFallback.launch(arrayOf("application/octet-stream", "application/gzip", "*/*"))
+                            }
                         },
                         pluginDataEntries = pluginDataEntries,
                         backupGrantedPluginIds = backupGrantedPluginIds,

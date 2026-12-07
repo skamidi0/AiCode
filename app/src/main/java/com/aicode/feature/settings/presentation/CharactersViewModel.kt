@@ -185,18 +185,31 @@ class CharactersViewModel @Inject constructor(
     }
 
     fun importFromUri(uri: Uri) {
+        importFromUris(listOf(uri))
+    }
+
+    /** 批量导入角色卡；逐个读取校验，结束后统一刷新列表并汇总提示。 */
+    fun importFromUris(uris: List<Uri>) {
+        if (uris.isEmpty()) return
         viewModelScope.launch {
-            val outcome = withContext(Dispatchers.IO) { repository.importFromUri(uri) }
+            val outcomes = withContext(Dispatchers.IO) { uris.map { repository.importFromUri(it) } }
             refresh()
-            val card = outcome.card
-            _message.value = outcome.error ?: run {
-                val bodyLength = card?.identityPrompt?.length ?: 0
-                val descLength = card?.description?.length ?: 0
-                if (bodyLength + descLength == 0) {
-                    "已导入「${card?.name}」，但这个文件里没有正文/简介，请检查格式"
-                } else {
-                    "已导入「${card?.name}」（正文 $bodyLength 字，简介 $descLength 字）"
+            val errors = outcomes.mapNotNull { it.error }
+            val cards = outcomes.mapNotNull { it.card }
+            _message.value = when {
+                errors.isNotEmpty() -> errors.first()
+                cards.size == 1 -> {
+                    val card = cards.first()
+                    val bodyLength = card.identityPrompt.length
+                    val descLength = card.description.length
+                    if (bodyLength + descLength == 0) {
+                        "已导入「${card.name}」，但这个文件里没有正文/简介，请检查格式"
+                    } else {
+                        "已导入「${card.name}」（正文 $bodyLength 字，简介 $descLength 字）"
+                    }
                 }
+                cards.isNotEmpty() -> "已导入 ${cards.size} 张角色卡"
+                else -> "导入失败"
             }
         }
     }

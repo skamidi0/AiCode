@@ -88,7 +88,7 @@ internal fun CharactersSection(
         onDone: () -> Unit
     ) -> Unit,
     onDelete: (String) -> Unit,
-    onImport: (android.net.Uri) -> Unit,
+    onImport: (List<android.net.Uri>) -> Unit,
     onExport: (CharacterCard, (File) -> Unit) -> Unit,
     activeId: String? = null,
     modelOptions: List<CharactersViewModel.ModelOption> = emptyList(),
@@ -104,8 +104,11 @@ internal fun CharactersSection(
     var bindingCard by remember { mutableStateOf<CharacterCard?>(null) }
     var memoryCard by remember { mutableStateOf<CharacterCard?>(null) }
 
-    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) onImport(uri)
+    val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        if (uris.isNotEmpty()) onImport(uris)
+    }
+    val importFallback = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) onImport(uris)
     }
 
     var showEditorSheet by remember { mutableStateOf(false) }
@@ -199,7 +202,11 @@ internal fun CharactersSection(
                 title = stringResource(R.string.characters_import),
                 subtitle = stringResource(R.string.characters_import_desc),
                 onClick = {
-                    runCatching { importLauncher.launch("*/*") }
+                    try {
+                        importPicker.launch("*/*")
+                    } catch (_: Exception) {
+                        importFallback.launch(arrayOf("*/*"))
+                    }
                 }
             )
         }
@@ -539,27 +546,31 @@ internal fun CharacterEditorSheet(
     var error by remember { mutableStateOf<String?>(null) }
 
     // 编辑器内导入 .md / .txt：整份文件作为「身份 Prompt」，标题/头部里的名字与标签顺带填好。
-    val mdLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) {
-            val bytes = runCatching {
-                com.aicode.core.util.PickedUriReader.openInput(context, uri)?.use { it.readBytes() }
-            }.getOrNull()
-            val text = bytes?.toString(Charsets.UTF_8)
-            if (text.isNullOrBlank()) {
-                error = "无法读取该文件"
+    fun fillIdentityPrompt(uri: android.net.Uri) {
+        val bytes = runCatching {
+            com.aicode.core.util.PickedUriReader.openInput(context, uri)?.use { it.readBytes() }
+        }.getOrNull()
+        val text = bytes?.toString(Charsets.UTF_8)
+        if (text.isNullOrBlank()) {
+            error = "无法读取该文件"
+        } else {
+            val parsed = CharacterCardCodec.parseMarkdown(text, name.ifBlank { "未命名角色" })
+            if (parsed == null) {
+                error = "文件内容为空"
             } else {
-                val parsed = CharacterCardCodec.parseMarkdown(text, name.ifBlank { "未命名角色" })
-                if (parsed == null) {
-                    error = "文件内容为空"
-                } else {
-                    identityPrompt = parsed.identityPrompt
-                    if (name.isBlank()) name = parsed.name
-                    if (parsed.description.isNotBlank() && description.isBlank()) description = parsed.description
-                    if (parsed.tags.isNotBlank()) tags = parsed.tags
-                    error = null
-                }
+                identityPrompt = parsed.identityPrompt
+                if (name.isBlank()) name = parsed.name
+                if (parsed.description.isNotBlank() && description.isBlank()) description = parsed.description
+                if (parsed.tags.isNotBlank()) tags = parsed.tags
+                error = null
             }
         }
+    }
+    val mdPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        uris.firstOrNull()?.let(::fillIdentityPrompt)
+    }
+    val mdFallback = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        uris.firstOrNull()?.let(::fillIdentityPrompt)
     }
 
     AdaptiveModalBottomSheet(onDismissRequest = onDismiss) {
@@ -612,7 +623,13 @@ internal fun CharacterEditorSheet(
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f)
                 )
-                TextButton(onClick = { runCatching { mdLauncher.launch("*/*") } }) {
+                TextButton(onClick = {
+                    try {
+                        mdPicker.launch("*/*")
+                    } catch (_: Exception) {
+                        mdFallback.launch(arrayOf("*/*"))
+                    }
+                }) {
                     Icon(FeatherIcons.Upload, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.size(4.dp))
                     Text(stringResource(R.string.characters_import_md))

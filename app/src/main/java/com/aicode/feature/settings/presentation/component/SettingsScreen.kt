@@ -474,12 +474,19 @@ fun SettingsScreen(
     // 「添加技能」底部弹层：选择作用域后走手动新建 / 文件导入 / 压缩包导入。
     var showSkillAddSheet by remember { mutableStateOf(false) }
     var skillImportScope by remember { mutableStateOf(SkillScope.GLOBAL) }
-    // 技能文件 / 压缩包选择器：结果交给 ViewModel 读取并落盘到所选作用域。
-    val skillFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) viewModel.importSkillFromMarkdown(uri, skillImportScope)
+    // 技能文件 / 压缩包选择器：主路径 ACTION_GET_CONTENT（MT 等第三方管理器可出现在来源列表），
+    // 启动失败回退 SAF；结果交给 ViewModel 批量读取并落盘到所选作用域。
+    val skillFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        if (uris.isNotEmpty()) viewModel.importSkillFromMarkdown(uris, skillImportScope)
     }
-    val skillZipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) viewModel.importSkillsFromZip(uri, skillImportScope)
+    val skillFileFallback = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) viewModel.importSkillFromMarkdown(uris, skillImportScope)
+    }
+    val skillZipPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        if (uris.isNotEmpty()) viewModel.importSkillsFromZip(uris, skillImportScope)
+    }
+    val skillZipFallback = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) viewModel.importSkillsFromZip(uris, skillImportScope)
     }
     val memoryViewModel: MemoryViewModel = hiltViewModel()
     val memoryEnabled by memoryViewModel.memoryEnabled.collectAsStateWithLifecycle()
@@ -528,10 +535,10 @@ fun SettingsScreen(
             }
     }
     var activePluginPage by remember { mutableStateOf<PluginPage?>(null) }
-    val pluginImportFallback = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+    val pluginImportPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         if (uris.isNotEmpty()) pluginsViewModel.import(uris)
     }
-    val pluginZipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+    val pluginImportFallback = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) pluginsViewModel.import(uris)
     }
     // 进入设置后预热最近打开的插件页：提前创建 WebView，打开入口时直接 attach。
@@ -1168,9 +1175,9 @@ fun SettingsScreen(
                             }
                             IconButton(onClick = {
                                 try {
-                                    pluginZipLauncher.launch(arrayOf("*/*"))
+                                    pluginImportPicker.launch("*/*")
                                 } catch (_: Exception) {
-                                    pluginImportFallback.launch("*/*")
+                                    pluginImportFallback.launch(arrayOf("*/*"))
                                 }
                             }) {
                                 Icon(
@@ -1544,7 +1551,7 @@ fun SettingsScreen(
                         onRefresh = charactersViewModel::refresh,
                         onSave = charactersViewModel::saveCard,
                         onDelete = charactersViewModel::delete,
-                        onImport = charactersViewModel::importFromUri,
+                        onImport = charactersViewModel::importFromUris,
                         onExport = charactersViewModel::export,
                         activeId = charActiveId,
                         modelOptions = charModelOptions,
@@ -2070,11 +2077,19 @@ fun SettingsScreen(
             },
             onPickFile = {
                 showSkillAddSheet = false
-                skillFileLauncher.launch("*/*")
+                try {
+                    skillFilePicker.launch("*/*")
+                } catch (_: Exception) {
+                    skillFileFallback.launch(arrayOf("*/*"))
+                }
             },
             onPickZip = {
                 showSkillAddSheet = false
-                skillZipLauncher.launch("*/*")
+                try {
+                    skillZipPicker.launch("*/*")
+                } catch (_: Exception) {
+                    skillZipFallback.launch(arrayOf("*/*"))
+                }
             },
             onDismiss = { showSkillAddSheet = false }
         )

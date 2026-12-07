@@ -1,5 +1,6 @@
 package com.aicode.feature.terminal.presentation.component
 
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -248,17 +249,25 @@ private fun TerminalFontSection(
     val scope = rememberCoroutineScope()
     var fonts by remember { mutableStateOf(TerminalFontManager.listFonts(context)) }
 
-    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    fun importFonts(uris: List<Uri>) {
+        if (uris.isEmpty()) return
         scope.launch {
-            val imported = withContext(Dispatchers.IO) { TerminalFontManager.importFont(context, uri) }
-            if (imported == null) {
+            val imported = withContext(Dispatchers.IO) {
+                uris.mapNotNull { TerminalFontManager.importFont(context, it) }
+            }
+            if (imported.isEmpty()) {
                 Toast.makeText(context, R.string.terminal_font_import_failed, Toast.LENGTH_SHORT).show()
             } else {
                 fonts = TerminalFontManager.listFonts(context)
-                onChangeFontPath(imported.path)
+                onChangeFontPath(imported.last().path)
             }
         }
+    }
+    val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        importFonts(uris)
+    }
+    val importFallback = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        importFonts(uris)
     }
 
     Row(
@@ -271,7 +280,13 @@ private fun TerminalFontSection(
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface
         )
-        TextButton(onClick = { importLauncher.launch(arrayOf("*/*")) }) {
+        TextButton(onClick = {
+            try {
+                importPicker.launch("*/*")
+            } catch (_: Exception) {
+                importFallback.launch(arrayOf("*/*"))
+            }
+        }) {
             Icon(
                 imageVector = Icons.Outlined.FileUpload,
                 contentDescription = null,

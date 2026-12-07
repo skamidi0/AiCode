@@ -43,6 +43,7 @@ import com.aicode.feature.agent.domain.permission.PermissionRulesRepository
 import com.aicode.feature.agent.domain.skill.SkillConfigRepository
 import com.aicode.feature.agent.domain.skill.SkillForm
 import com.aicode.feature.agent.domain.skill.SkillImportError
+import com.aicode.feature.agent.domain.skill.SkillImportFailure
 import com.aicode.feature.agent.domain.skill.SkillImportReport
 import com.aicode.feature.agent.domain.skill.SkillRepository
 import com.aicode.feature.agent.domain.skill.SkillSaveError
@@ -1729,21 +1730,26 @@ class SettingsViewModel @Inject constructor(
      * 扩展名不在白名单内直接报「类型不支持」，不落盘。
      */
     fun importSkillFromMarkdown(uri: Uri, scope: SkillScope) {
-        if (_skillImportState.value is SkillImportState.Running) return
+        importSkillFromMarkdown(listOf(uri), scope)
+    }
+
+    /** 批量导入 Markdown 技能文件；每个文件独立校验，结果合并到同一份导入报告。 */
+    fun importSkillFromMarkdown(uris: List<Uri>, scope: SkillScope) {
+        if (_skillImportState.value is SkillImportState.Running || uris.isEmpty()) return
         _skillImportState.value = SkillImportState.Running
         viewModelScope.launch {
             val report = withContext(Dispatchers.IO) {
-                val name = queryDisplayName(uri)
-                if (!name.hasExtension(MARKDOWN_EXTENSIONS)) {
-                    SkillImportReport(emptyList(), fatal = SkillImportError.UNSUPPORTED_FILE)
-                } else {
-                    runCatching {
-                        val input = PickedUriReader.openInput(context, uri)
-                            ?: throw java.io.IOException("无法读取所选文件")
-                        input.bufferedReader().use { it.readText() }
-                            .let { text -> skillRepository.importMarkdown(text, name.substringBeforeLast('.'), scope) }
-                    }.getOrElse { SkillImportReport(emptyList(), fatal = SkillImportError.IO_FAILED) }
+                val imported = mutableListOf<String>()
+                val failures = mutableListOf<SkillImportFailure>()
+                var fatal: SkillImportError? = null
+                uris.forEach { uri ->
+                    val one = importMarkdownReport(uri, scope)
+                    imported += one.imported
+                    failures += one.failures
+                    if (fatal == null) fatal = one.fatal
                 }
+                if (imported.isNotEmpty()) fatal = null
+                SkillImportReport(imported, failures, fatal)
             }
             finishSkillImport(report)
         }
@@ -1751,23 +1757,54 @@ class SettingsViewModel @Inject constructor(
 
     /** 从所选 zip 压缩包导入技能（可含多个技能），写入指定作用域。 */
     fun importSkillsFromZip(uri: Uri, scope: SkillScope) {
-        if (_skillImportState.value is SkillImportState.Running) return
+        importSkillsFromZip(listOf(uri), scope)
+    }
+
+    /** 批量导入技能压缩包；每个压缩包独立校验，结果合并到同一份导入报告。 */
+    fun importSkillsFromZip(uris: List<Uri>, scope: SkillScope) {
+        if (_skillImportState.value is SkillImportState.Running || uris.isEmpty()) return
         _skillImportState.value = SkillImportState.Running
         viewModelScope.launch {
             val report = withContext(Dispatchers.IO) {
-                val name = queryDisplayName(uri)
-                if (!name.hasExtension(ZIP_EXTENSIONS)) {
-                    SkillImportReport(emptyList(), fatal = SkillImportError.UNSUPPORTED_FILE)
-                } else {
-                    runCatching {
-                        val input = PickedUriReader.openInput(context, uri)
-                            ?: throw java.io.IOException("无法读取所选文件")
-                        input.use { skillRepository.importZip(it, name.substringBeforeLast('.'), scope) }
-                    }.getOrElse { SkillImportReport(emptyList(), fatal = SkillImportError.INVALID_ARCHIVE) }
+                val imported = mutableListOf<String>()
+                val failures = mutableListOf<SkillImportFailure>()
+                var fatal: SkillImportError? = null
+                uris.forEach { uri ->
+                    val one = importZipReport(uri, scope)
+                    imported += one.imported
+                    failures += one.failures
+                    if (fatal == null) fatal = one.fatal
                 }
+                if (imported.isNotEmpty()) fatal = null
+                SkillImportReport(imported, failures, fatal)
             }
             finishSkillImport(report)
         }
+    }
+
+    private fun importMarkdownReport(uri: Uri, scope: SkillScope): SkillImportReport {
+        val name = queryDisplayName(uri)
+        if (!name.hasExtension(MARKDOWN_EXTENSIONS)) {
+            return SkillImportReport(emptyList(), fatal = SkillImportError.UNSUPPORTED_FILE)
+        }
+        return runCatching {
+            val input = PickedUriReader.openInput(context, uri)
+                ?: throw java.io.IOException("无法读取所选文件")
+            input.bufferedReader().use { it.readText() }
+                .let { text -> skillRepository.importMarkdown(text, name.substringBeforeLast('.'), scope) }
+        }.getOrElse { SkillImportReport(emptyList(), fatal = SkillImportError.IO_FAILED) }
+    }
+
+    private fun importZipReport(uri: Uri, scope: SkillScope): SkillImportReport {
+        val name = queryDisplayName(uri)
+        if (!name.hasExtension(ZIP_EXTENSIONS)) {
+            return SkillImportReport(emptyList(), fatal = SkillImportError.UNSUPPORTED_FILE)
+        }
+        return runCatching {
+            val input = PickedUriReader.openInput(context, uri)
+                ?: throw java.io.IOException("无法读取所选文件")
+            input.use { skillRepository.importZip(it, name.substringBeforeLast('.'), scope) }
+        }.getOrElse { SkillImportReport(emptyList(), fatal = SkillImportError.INVALID_ARCHIVE) }
     }
 
     private suspend fun finishSkillImport(report: SkillImportReport) {

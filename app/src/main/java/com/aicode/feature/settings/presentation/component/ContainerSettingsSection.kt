@@ -693,7 +693,10 @@ private fun ProfileEditSheet(
     LaunchedEffect(pickedUri) {
         pickedName = pickedUri?.let { queryImageDisplayName(context, it) }
     }
-    val pickLauncher = rememberLauncherForActivityResult(
+    val pickPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri -> if (uri != null) pickedUri = uri.toString() }
+    val pickFallback = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri -> if (uri != null) pickedUri = uri.toString() }
     // 远程 SSH 字段
@@ -823,7 +826,13 @@ private fun ProfileEditSheet(
                         if (initial?.rootfsSource !is RootfsSource.Asset) {
                             Spacer(modifier = Modifier.size(Spacing.xs))
                             Surface(
-                                onClick = { pickLauncher.launch(arrayOf("*/*")) },
+                                onClick = {
+                                    try {
+                                        pickPicker.launch("*/*")
+                                    } catch (_: Exception) {
+                                        pickFallback.launch(arrayOf("*/*"))
+                                    }
+                                },
                                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
                             ) {
                                 Row(
