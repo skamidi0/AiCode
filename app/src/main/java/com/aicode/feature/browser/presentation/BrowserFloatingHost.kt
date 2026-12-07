@@ -1,23 +1,21 @@
 package com.aicode.feature.browser.presentation
 
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
 import android.widget.FrameLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -56,8 +55,8 @@ import kotlin.math.min
 /**
  * 插件唤起的内置浏览器悬浮宿主。
  *
- * 展开窗口可拖动标题栏移动；四条边与四个角都可拖拽缩放。最小化/关闭窗口都只收起为小图标，
- * 不销毁 WebView、不关闭浏览器标签页。图标视觉尺寸固定 24dp，触摸热区放大到 36dp。
+ * 展开窗口可拖动标题栏移动；四个角使用原生 View 拖拽缩放，避免 WebView 抢占触摸事件。
+ * 最小化/关闭窗口都只收起为小图标，不销毁 WebView、不关闭浏览器标签页。
  */
 @Composable
 fun BrowserFloatingHost(
@@ -76,6 +75,7 @@ fun BrowserFloatingHost(
     val density = LocalDensity.current
     val state by browserManager.state.collectAsStateWithLifecycle()
     val container = remember { FrameLayout(context) }
+    val webContainer = remember { FrameLayout(context) }
 
     var parentWidthPx by remember { mutableIntStateOf(0) }
     var parentHeightPx by remember { mutableIntStateOf(0) }
@@ -85,15 +85,6 @@ fun BrowserFloatingHost(
     val latestOffsetY = rememberUpdatedState(offsetY)
     val latestWidth = rememberUpdatedState(windowWidth)
     val latestHeight = rememberUpdatedState(windowHeight)
-
-    DisposableEffect(container) {
-        container.layoutParams = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.MATCH_PARENT
-        )
-        browserManager.attachContainerView(container)
-        onDispose { browserManager.detachContainerView(container) }
-    }
 
     fun clampWindowGeometry(x: Dp, y: Dp, width: Dp, height: Dp) {
         val widthPx = with(density) { width.toPx() }
@@ -116,12 +107,9 @@ fun BrowserFloatingHost(
         onSizeChange(latestWidth.value, latestHeight.value)
     }
 
-    fun dragOffset(amount: Offset): Pair<Dp, Dp> = with(density) {
-        amount.x.toDp() to amount.y.toDp()
-    }
-
-    fun resizeAnchor(anchor: ResizeAnchor, amount: Offset) {
-        val (dx, dy) = dragOffset(amount)
+    fun resizeAnchor(anchor: ResizeAnchor, rawDelta: Offset) {
+        val dx = with(density) { rawDelta.x.toDp() }
+        val dy = with(density) { rawDelta.y.toDp() }
         var x = latestOffsetX.value
         var y = latestOffsetY.value
         var width = latestWidth.value
@@ -148,25 +136,53 @@ fun BrowserFloatingHost(
                 width += dx
                 height += dy
             }
-            ResizeAnchor.Top -> {
-                height -= dy
-                y += dy
-            }
-            ResizeAnchor.Bottom -> {
-                height += dy
-            }
-            ResizeAnchor.Start -> {
-                width -= dx
-                x += dx
-            }
-            ResizeAnchor.End -> {
-                width += dx
-            }
         }
 
         width = width.coerceIn(MIN_WINDOW_WIDTH, MAX_WINDOW_WIDTH)
         height = height.coerceIn(MIN_WINDOW_HEIGHT, MAX_WINDOW_HEIGHT)
         clampWindowGeometry(x, y, width, height)
+    }
+
+    DisposableEffect(container, webContainer, density) {
+        container.layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        )
+        if (webContainer.parent == null) {
+            container.addView(
+                webContainer,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+        }
+        browserManager.attachContainerView(webContainer)
+
+        val handleSizePx = with(density) { RESIZE_CORNER_SIZE.toPx() }.toInt()
+        val handleColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f).toArgb()
+            listOf(
+                ResizeAnchor.TopStart,
+                ResizeAnchor.TopEnd,
+                ResizeAnchor.BottomStart,
+                ResizeAnchor.BottomEnd
+            ).forEach { anchor ->
+                val gravity = when (anchor) {
+                    ResizeAnchor.TopStart -> Gravity.TOP or Gravity.START
+                    ResizeAnchor.TopEnd -> Gravity.TOP or Gravity.END
+                    ResizeAnchor.BottomStart -> Gravity.BOTTOM or Gravity.START
+                    ResizeAnchor.BottomEnd -> Gravity.BOTTOM or Gravity.END
+                }
+                val handle = View(context)
+                handle.layoutParams = FrameLayout.LayoutParams(handleSizePx, handleSizePx, gravity)
+                handle.setBackgroundColor(handleColor)
+                handle.setOnTouchListener(
+                    CornerResizeListener(anchor) { resizeAnchor(anchor, it) }
+                )
+                container.addView(handle)
+            }
+
+        onDispose { browserManager.detachContainerView(webContainer) }
     }
 
     Box(
@@ -181,13 +197,15 @@ fun BrowserFloatingHost(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
+                    .statusBarsPadding()
                     .padding(start = offsetX, top = offsetY)
                     .size(ICON_TOUCH_TARGET)
                     .pointerInput(Unit) {
                         detectDragGestures(
                             onDrag = { change, amount ->
                                 change.consume()
-                                val (dx, dy) = dragOffset(amount)
+                                val dx = with(density) { amount.x.toDp() }
+                                val dy = with(density) { amount.y.toDp() }
                                 clampIconGeometry(
                                     latestOffsetX.value + dx,
                                     latestOffsetY.value + dy
@@ -249,7 +267,8 @@ fun BrowserFloatingHost(
                             detectDragGestures(
                                 onDrag = { change, amount ->
                                     change.consume()
-                                    val (dx, dy) = dragOffset(amount)
+                                    val dx = with(density) { amount.x.toDp() }
+                                    val dy = with(density) { amount.y.toDp() }
                                     clampWindowGeometry(
                                         latestOffsetX.value + dx,
                                         latestOffsetY.value + dy,
@@ -293,89 +312,43 @@ fun BrowserFloatingHost(
                 )
             }
         }
-
-        if (!fullscreen) {
-            ResizeHandle(
-                Alignment.TopStart,
-                Modifier.fillMaxWidth().height(RESIZE_THICKNESS),
-                showDot = false
-            ) { resizeAnchor(ResizeAnchor.Top, it) }
-            ResizeHandle(
-                Alignment.BottomStart,
-                Modifier.fillMaxWidth().height(RESIZE_THICKNESS),
-                showDot = false
-            ) { resizeAnchor(ResizeAnchor.Bottom, it) }
-            ResizeHandle(
-                Alignment.TopStart,
-                Modifier.fillMaxHeight().width(RESIZE_THICKNESS),
-                showDot = false
-            ) { resizeAnchor(ResizeAnchor.Start, it) }
-            ResizeHandle(
-                Alignment.TopEnd,
-                Modifier.fillMaxHeight().width(RESIZE_THICKNESS),
-                showDot = false
-            ) { resizeAnchor(ResizeAnchor.End, it) }
-
-            ResizeHandle(
-                Alignment.TopStart,
-                Modifier.size(RESIZE_CORNER_SIZE)
-            ) { resizeAnchor(ResizeAnchor.TopStart, it) }
-            ResizeHandle(
-                Alignment.TopEnd,
-                Modifier.size(RESIZE_CORNER_SIZE)
-            ) { resizeAnchor(ResizeAnchor.TopEnd, it) }
-            ResizeHandle(
-                Alignment.BottomStart,
-                Modifier.size(RESIZE_CORNER_SIZE)
-            ) { resizeAnchor(ResizeAnchor.BottomStart, it) }
-            ResizeHandle(
-                Alignment.BottomEnd,
-                Modifier.size(RESIZE_CORNER_SIZE)
-            ) { resizeAnchor(ResizeAnchor.BottomEnd, it) }
-        }
     }
 }
 
-@Composable
-private fun BoxScope.ResizeHandle(
-    alignment: Alignment,
-    modifier: Modifier = Modifier,
-    showDot: Boolean = true,
-    onDrag: (Offset) -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .align(alignment)
-            .then(modifier)
-            .pointerInput(Unit) {
-                detectDragGestures(
-                    onDrag = { change, amount ->
-                        change.consume()
-                        onDrag(amount)
-                    }
-                )
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        if (showDot) {
-            Box(
-                modifier = Modifier
-                    .size(12.dp)
-                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f))
-                    .clip(CircleShape)
-            )
+private class CornerResizeListener(
+    private val anchor: ResizeAnchor,
+    private val onResize: (ResizeAnchor, Offset) -> Unit
+) : View.OnTouchListener {
+    private var lastRawX = 0f
+    private var lastRawY = 0f
+
+    override fun onTouch(view: View, event: MotionEvent): Boolean {
+        return when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                lastRawX = event.rawX
+                lastRawY = event.rawY
+                true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val rawDx = event.rawX - lastRawX
+                val rawDy = event.rawY - lastRawY
+                lastRawX = event.rawX
+                lastRawY = event.rawY
+                onResize(anchor, Offset(rawDx, rawDy))
+                true
+            }
+            else -> false
         }
     }
 }
 
 private enum class ResizeAnchor {
-    TopStart, TopEnd, BottomStart, BottomEnd, Top, Bottom, Start, End
+    TopStart, TopEnd, BottomStart, BottomEnd
 }
 
 private val ICON_SIZE = 24.dp
 private val ICON_TOUCH_TARGET = 36.dp
-private val RESIZE_CORNER_SIZE = 48.dp
-private val RESIZE_THICKNESS = 24.dp
+private val RESIZE_CORNER_SIZE = 56.dp
 private val MIN_WINDOW_WIDTH = 260.dp
 private val MAX_WINDOW_WIDTH = 520.dp
 private val MIN_WINDOW_HEIGHT = 320.dp
