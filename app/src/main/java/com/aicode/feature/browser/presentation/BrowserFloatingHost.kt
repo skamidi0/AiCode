@@ -4,7 +4,6 @@ import android.widget.FrameLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,11 +21,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.CircleShape
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -39,6 +42,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aicode.feature.agent.domain.tool.browser.BrowserManager
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Globe
+import compose.icons.feathericons.Maximize
 import compose.icons.feathericons.Minimize
 import compose.icons.feathericons.X
 import kotlin.math.max
@@ -47,8 +51,8 @@ import kotlin.math.min
 /**
  * 插件唤起的内置浏览器悬浮宿主。
  *
- * 展开时是一个可拖动、可双指缩放的浮动窗口；最小化或关闭窗口都只收起为小图标，不销毁 WebView、
- * 不关闭浏览器标签页。图标尺寸固定 24dp，小于 25dp 的上限。
+ * 展开窗口可拖动标题栏移动；四个角任意一个角都可拖拽缩放。最小化/关闭窗口都只收起为小图标，
+ * 不销毁 WebView、不关闭浏览器标签页。图标视觉尺寸固定 24dp，触摸热区放大到 36dp。
  */
 @Composable
 fun BrowserFloatingHost(
@@ -70,6 +74,12 @@ fun BrowserFloatingHost(
 
     var parentWidthPx by remember { mutableIntStateOf(0) }
     var parentHeightPx by remember { mutableIntStateOf(0) }
+    var fullscreen by remember { mutableStateOf(false) }
+
+    val latestOffsetX = rememberUpdatedState(offsetX)
+    val latestOffsetY = rememberUpdatedState(offsetY)
+    val latestWidth = rememberUpdatedState(windowWidth)
+    val latestHeight = rememberUpdatedState(windowHeight)
 
     DisposableEffect(container) {
         browserManager.attachContainerView(container)
@@ -87,6 +97,45 @@ fun BrowserFloatingHost(
         onSizeChange(width, height)
     }
 
+    fun dragOffset(amount: Offset): Pair<Dp, Dp> = with(density) {
+        amount.x.toDp() to amount.y.toDp()
+    }
+
+    fun resizeCorner(corner: ResizeCorner, amount: Offset) {
+        val (dx, dy) = dragOffset(amount)
+        var x = latestOffsetX.value
+        var y = latestOffsetY.value
+        var width = latestWidth.value
+        var height = latestHeight.value
+
+        when (corner) {
+            ResizeCorner.TopStart -> {
+                width -= dx
+                height -= dy
+                x += dx
+                y += dy
+            }
+            ResizeCorner.TopEnd -> {
+                width += dx
+                height -= dy
+                y += dy
+            }
+            ResizeCorner.BottomStart -> {
+                width -= dx
+                height += dy
+                x += dx
+            }
+            ResizeCorner.BottomEnd -> {
+                width += dx
+                height += dy
+            }
+        }
+
+        width = width.coerceIn(MIN_WINDOW_WIDTH, MAX_WINDOW_WIDTH)
+        height = height.coerceIn(MIN_WINDOW_HEIGHT, MAX_WINDOW_HEIGHT)
+        clampGeometry(x, y, width, height)
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -96,33 +145,46 @@ fun BrowserFloatingHost(
             }
     ) {
         if (!expanded) {
-            Surface(
+            Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(start = offsetX, top = offsetY)
-                    .size(ICON_SIZE)
-                    .pointerInput(parentWidthPx, parentHeightPx, offsetX, offsetY) {
+                    .size(ICON_TOUCH_TARGET)
+                    .pointerInput(Unit) {
                         detectDragGestures(
-                            onDrag = { change, dragAmount ->
+                            onDrag = { change, amount ->
                                 change.consume()
-                                val dx = with(density) { dragAmount.x.toDp() }
-                                val dy = with(density) { dragAmount.y.toDp() }
-                                clampGeometry(offsetX + dx, offsetY + dy, windowWidth, windowHeight)
+                                val (dx, dy) = dragOffset(amount)
+                                clampGeometry(
+                                    latestOffsetX.value + dx,
+                                    latestOffsetY.value + dy,
+                                    latestWidth.value,
+                                    latestHeight.value
+                                )
                             }
                         )
                     }
                     .pointerInput(Unit) {
                         detectTapGestures(onTap = { onExpand() })
-                    },
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary
+                    }
             ) {
-                Icon(
-                    imageVector = FeatherIcons.Globe,
-                    contentDescription = "展开浏览器",
-                    modifier = Modifier.size(16.dp)
-                )
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = FeatherIcons.Globe,
+                            contentDescription = "展开浏览器",
+                            modifier = Modifier.size(ICON_SIZE)
+                        )
+                    }
+                }
             }
             return@Box
         }
@@ -132,17 +194,16 @@ fun BrowserFloatingHost(
         Surface(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(start = offsetX, top = offsetY)
-                .size(windowWidth, windowHeight)
-                .clip(MaterialTheme.shapes.large)
-                .pointerInput(parentWidthPx, parentHeightPx, offsetX, offsetY, windowWidth, windowHeight) {
-                    detectTransformGestures { _, _, zoom, _ ->
-                        if (zoom == 1f) return@detectTransformGestures
-                        val nextWidth = (windowWidth * zoom).coerceIn(MIN_WINDOW_WIDTH, MAX_WINDOW_WIDTH)
-                        val nextHeight = (windowHeight * zoom).coerceIn(MIN_WINDOW_HEIGHT, MAX_WINDOW_HEIGHT)
-                        clampGeometry(offsetX, offsetY, nextWidth, nextHeight)
+                .then(
+                    if (fullscreen) {
+                        Modifier.fillMaxSize()
+                    } else {
+                        Modifier
+                            .padding(start = offsetX, top = offsetY)
+                            .size(windowWidth, windowHeight)
                     }
-                },
+                )
+                .clip(MaterialTheme.shapes.large),
             tonalElevation = 3.dp,
             color = MaterialTheme.colorScheme.surface
         ) {
@@ -151,13 +212,17 @@ fun BrowserFloatingHost(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .pointerInput(parentWidthPx, parentHeightPx, offsetX, offsetY, windowWidth, windowHeight) {
+                        .pointerInput(Unit) {
                             detectDragGestures(
-                                onDrag = { change, dragAmount ->
+                                onDrag = { change, amount ->
                                     change.consume()
-                                    val dx = with(density) { dragAmount.x.toDp() }
-                                    val dy = with(density) { dragAmount.y.toDp() }
-                                    clampGeometry(offsetX + dx, offsetY + dy, windowWidth, windowHeight)
+                                    val (dx, dy) = dragOffset(amount)
+                                    clampGeometry(
+                                        latestOffsetX.value + dx,
+                                        latestOffsetY.value + dy,
+                                        latestWidth.value,
+                                        latestHeight.value
+                                    )
                                 }
                             )
                         },
@@ -178,11 +243,14 @@ fun BrowserFloatingHost(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    IconButton(onClick = onCollapse) {
-                        Icon(FeatherIcons.Minimize, contentDescription = "最小化浏览器")
+                    IconButton(onClick = { fullscreen = !fullscreen }) {
+                        Icon(
+                            imageVector = if (fullscreen) FeatherIcons.Minimize else FeatherIcons.Maximize,
+                            contentDescription = if (fullscreen) "退出全屏浏览器" else "全屏浏览器"
+                        )
                     }
                     IconButton(onClick = onCollapse) {
-                        Icon(FeatherIcons.X, contentDescription = "关闭浏览器窗口")
+                        Icon(FeatherIcons.X, contentDescription = "关闭浏览器窗口并收起为图标")
                     }
                 }
 
@@ -192,10 +260,48 @@ fun BrowserFloatingHost(
                 )
             }
         }
+
+        if (!fullscreen) {
+            ResizeHandle(Alignment.TopStart) { resizeCorner(ResizeCorner.TopStart, it) }
+            ResizeHandle(Alignment.TopEnd) { resizeCorner(ResizeCorner.TopEnd, it) }
+            ResizeHandle(Alignment.BottomStart) { resizeCorner(ResizeCorner.BottomStart, it) }
+            ResizeHandle(Alignment.BottomEnd) { resizeCorner(ResizeCorner.BottomEnd, it) }
+        }
     }
 }
 
+@Composable
+private fun ResizeHandle(alignment: Alignment, onDrag: (Offset) -> Unit) {
+    Box(
+        modifier = Modifier
+            .align(alignment)
+            .size(RESIZE_HANDLE)
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDrag = { change, amount ->
+                        change.consume()
+                        onDrag(amount)
+                    }
+                )
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(12.dp)
+                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f))
+                .clip(CircleShape)
+        )
+    }
+}
+
+private enum class ResizeCorner {
+    TopStart, TopEnd, BottomStart, BottomEnd
+}
+
 private val ICON_SIZE = 24.dp
+private val ICON_TOUCH_TARGET = 36.dp
+private val RESIZE_HANDLE = 28.dp
 private val MIN_WINDOW_WIDTH = 260.dp
 private val MAX_WINDOW_WIDTH = 520.dp
 private val MIN_WINDOW_HEIGHT = 320.dp
