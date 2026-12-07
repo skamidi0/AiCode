@@ -140,6 +140,17 @@
       openUrl: function (url) {
         return call('ui.openUrl', { url: String(url) });
       },
+      // 在 App 内置浏览器中打开登录页。
+      openBrowser: function (url) {
+        return call('ui.openBrowser', { url: String(url) });
+      },
+      // 读取内置浏览器当前页面的 Cookie 与登录相关 Storage。
+      browserCookies: function (url, includeLocalStorage) {
+        return call('ui.browserCookies', {
+          url: String(url),
+          includeLocalStorage: includeLocalStorage !== false
+        });
+      },
       // 页面内全屏弹层开关：打开时宿主按矩形在全局背景图上挖洞，关闭后恢复。
       setOverlay: function (visible, rect) {
         var params = { visible: visible !== false };
@@ -238,9 +249,13 @@
         return call('overlay.postMessage', { payload: payload === undefined ? null : payload });
       }
     },
-    // 调用同一插件的常驻进程 handler，返回 handler 的 result；不支持跨插件调用。
+    // 调用同一插件的常驻进程 handler；ui.* / host.* 是宿主桥方法，直接转发，避免误走插件进程。
     invoke: function (handler, args) {
-      return call('plugin.invoke', { handler: String(handler), args: args || {} });
+      var method = String(handler);
+      if (method.indexOf('ui.') === 0 || method.indexOf('host.') === 0) {
+        return call(method, args || {});
+      }
+      return call('plugin.invoke', { handler: method, args: args || {} });
     },
     // 在当前工作区执行一次性 Shell 命令，返回 { output, exitCode, truncated }。
     // 适合环境检测等短命令，不适合常驻进程。
