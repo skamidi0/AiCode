@@ -80,6 +80,11 @@ class AgentOverlayService : Service() {
     private var initialX = 0
     private var initialY = 0
     private var dragging = false
+    private var panelTouchStartX = 0f
+    private var panelTouchStartY = 0f
+    private var panelInitialX = 0
+    private var panelInitialY = 0
+    private var panelDragging = false
     private var lastDragUpTime = 0L
     private var expanded = false
     private var foreground = true
@@ -209,6 +214,7 @@ class AgentOverlayService : Service() {
             setOnTouchListener { _, event -> handleBallTouch(event); false }
             contentDescription = "Agent 悬浮窗，拖动移动位置，点击展开或收起，长按关闭"
         }
+        val minTop = statusBarHeightPx() + dp(12)
         val params = WindowManager.LayoutParams(
             size,
             size,
@@ -218,11 +224,13 @@ class AgentOverlayService : Service() {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = if (currentSettings.overlayX >= 0) currentSettings.overlayX else dp(12)
-            y = if (currentSettings.overlayY >= 0) currentSettings.overlayY else dp(120)
+            y = if (currentSettings.overlayY >= 0) currentSettings.overlayY else minTop
         }
         runCatching { windowManager.addView(ball, params) }
             .onFailure { FileLogger.w(TAG, "添加悬浮球失败", it); stopSelf() }
         ballView = ball
+        clampOverlayPosition(params, ball, minTop)
+        runCatching { windowManager.updateViewLayout(ball, params) }
         expanded = false
     }
 
@@ -249,6 +257,38 @@ class AgentOverlayService : Service() {
             }
             MotionEvent.ACTION_UP -> {
                 if (dragging) {
+                    lastDragUpTime = System.currentTimeMillis()
+                    scope.launch { settingsRepository.setOverlayPosition(params.x, params.y) }
+                }
+            }
+        }
+    }
+
+    private fun handlePanelTouch(event: MotionEvent) {
+        val panel = panelView ?: return
+        val params = panel.layoutParams as? WindowManager.LayoutParams ?: return
+        val minTop = statusBarHeightPx() + dp(12)
+        when (event.action) {
+            MotionEvent.ACTION_DOWN -> {
+                panelTouchStartX = event.rawX
+                panelTouchStartY = event.rawY
+                panelInitialX = params.x
+                panelInitialY = params.y
+                panelDragging = false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = (event.rawX - panelTouchStartX).toInt()
+                val dy = (event.rawY - panelTouchStartY).toInt()
+                if (!panelDragging && (Math.abs(dx) + Math.abs(dy)) > dp(8)) panelDragging = true
+                if (panelDragging) {
+                    params.x = panelInitialX + dx
+                    params.y = panelInitialY + dy
+                    clampOverlayPosition(params, panel, minTop)
+                    runCatching { windowManager.updateViewLayout(panel, params) }
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                if (panelDragging) {
                     lastDragUpTime = System.currentTimeMillis()
                     scope.launch { settingsRepository.setOverlayPosition(params.x, params.y) }
                 }
@@ -336,6 +376,10 @@ class AgentOverlayService : Service() {
         header.addView(titleColumn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         header.addView(minimizeButton)
         header.addView(closeButton)
+        header.setOnTouchListener { _, event ->
+            handlePanelTouch(event)
+            false
+        }
 
         val statusContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -390,19 +434,24 @@ class AgentOverlayService : Service() {
             dp(38)
         ).apply { topMargin = dp(10) })
 
+        val minTop = statusBarHeightPx() + dp(12)
+        val panelWidth = resources.displayMetrics.widthPixels - dp(32)
         val params = WindowManager.LayoutParams(
-            resources.displayMetrics.widthPixels - dp(32),
+            panelWidth,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = dp(48)
+            gravity = Gravity.TOP or Gravity.START
+            x = if (currentSettings.overlayX >= 0) currentSettings.overlayX else dp(16)
+            y = if (currentSettings.overlayY >= 0) currentSettings.overlayY else minTop
         }
         runCatching { windowManager.addView(panel, params) }
             .onFailure { FileLogger.w(TAG, "添加悬浮面板失败", it); stopSelf() }
         panelView = panel
+        clampOverlayPosition(params, panel, minTop)
+        runCatching { windowManager.updateViewLayout(panel, params) }
         panelTitle = title
         panelSubtitle = subtitle
         panelStatus = status
@@ -615,6 +664,23 @@ class AgentOverlayService : Service() {
     private fun rowWeightParams() = LinearLayout.LayoutParams(0, dp(38), 1f).apply {
         leftMargin = dp(6)
         rightMargin = dp(6)
+    }
+
+    private fun statusBarHeightPx(): Int {
+        val resId = resources.getIdentifier("status_bar_height", "dimen", "android")
+        return if (resId != 0) resources.getDimensionPixelSize(resId) else 0
+    }
+
+    private fun clampOverlayPosition(params: WindowManager.LayoutParams, view: View, minTop: Int) {
+        val screenWidth = resources.displayMetrics.widthPixels
+        val screenHeight = resources.displayMetrics.heightPixels
+        val viewWidth = if (view.width > 0) view.width else params.width
+        params.x = params.x.coerceIn(0, (screenWidth - viewWidth).coerceAtLeast(0))
+        params.y = if (view.height > 0) {
+            params.y.coerceIn(minTop, (screenHeight - view.height).coerceAtLeast(minTop))
+        } else {
+            params.y.coerceAtLeast(minTop)
+        }
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
