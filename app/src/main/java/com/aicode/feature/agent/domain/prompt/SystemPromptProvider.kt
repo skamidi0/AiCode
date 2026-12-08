@@ -265,11 +265,8 @@ class SystemPromptProvider @Inject constructor(
         )
 
         // 4. 压缩空清单展开留下的多余空行；稳定基线在前、动态内容集中在末尾片段，均利于 KV Cache。
-        // 5. 若启用了一张角色卡，把「人设」放在最前（会短暂打破首段缓存，但用户主动换角色时本就应换上下文）。
-        val persona = activeCharacterRepository.buildPersonaBlock(
-            sessionId = agentContext.sessionId,
-            projectRoot = agentContext.projectRoot
-        )
+        // 5. 若启用了一张角色卡，把「人设」作为系统级角色指令放在最前（会短暂打破首段缓存，但用户主动换角色时本就应换上下文）。
+        val persona = personaBlock(agentContext)
         return collapseBlankLines(if (persona != null) "$persona\n\n$staticContent" else staticContent)
     }
 
@@ -284,10 +281,10 @@ class SystemPromptProvider @Inject constructor(
                 TAG,
                 "已启用 ${PromptFragmentResolver.DISABLE_BUILTIN_FILE}，但 $customDir 下没有 <两位数字>-<名称>.md 片段，系统提示词为空"
             )
-            return ""
+            return personaBlock(ctx).orEmpty()
         }
         val projectRules = projectRuleSource.build(ctx)
-        return renderVariables(
+        val customContent = renderVariables(
             content,
             activeSkillsSource.build(ctx),
             subAgentListSource.build(ctx),
@@ -298,7 +295,15 @@ class SystemPromptProvider @Inject constructor(
             currentDate(),
             goal = renderGoalBlock(ctx)
         )
+        val persona = personaBlock(ctx)
+        return collapseBlankLines(if (persona != null) "$persona\n\n$customContent" else customContent)
     }
+
+    /** 当前会话生效的角色卡人设块；无启用角色卡时返回 null。 */
+    private fun personaBlock(ctx: AgentContext): String? = activeCharacterRepository.buildPersonaBlock(
+        sessionId = ctx.sessionId,
+        projectRoot = ctx.projectRoot
+    )
 
     /**
      * 按子代理定义组装提示词：只注入 [AgentDefinition.inject] 列出的片段，再接 agent 自己的提示词。
