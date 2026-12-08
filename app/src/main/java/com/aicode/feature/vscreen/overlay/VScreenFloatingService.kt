@@ -123,15 +123,6 @@ class VScreenFloatingService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val handler = Handler(Looper.getMainLooper())
-
-    companion object {
-        @Volatile
-        private var attachedController: VScreenSessionController? = null
-
-        fun attachController(controller: VScreenSessionController) {
-            attachedController = controller
-        }
-    }
     private val windowManager: WindowManager by lazy {
         getSystemService(WINDOW_SERVICE) as WindowManager
     }
@@ -892,6 +883,13 @@ class VScreenFloatingService : Service() {
     }
 
     companion object {
+        @Volatile
+        private var attachedController: VScreenSessionController? = null
+
+        fun attachController(controller: VScreenSessionController) {
+            attachedController = controller
+        }
+
         private const val TAG = "VScreenFloatingService"
         private const val CHANNEL_ID = "vscreen_overlay"
         private const val NOTIFICATION_ID = 1021
