@@ -98,6 +98,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.aicode.feature.settings.presentation.ShizukuViewModel
 import com.aicode.feature.settings.presentation.CharactersViewModel
 import com.aicode.feature.settings.presentation.RootViewModel
+import com.aicode.feature.vscreen.presentation.VScreenSection
 import com.aicode.feature.settings.presentation.SkillImportState
 import com.aicode.feature.settings.presentation.TeamsViewModel
 import com.aicode.feature.settings.presentation.TeamSaveResult
@@ -149,6 +150,7 @@ import compose.icons.feathericons.Info
 import compose.icons.feathericons.Lock
 import compose.icons.feathericons.Moon
 import compose.icons.feathericons.MessageSquare
+import compose.icons.feathericons.Monitor
 import compose.icons.feathericons.MoreVertical
 import compose.icons.feathericons.Package
 import compose.icons.feathericons.Edit2
@@ -224,6 +226,7 @@ internal enum class SettingsSection(@param:StringRes val titleRes: Int) {
     AppPermissions(R.string.settings_app_permissions),
     RootPermission(R.string.settings_root_permission),
     BackgroundRun(R.string.settings_category_background),
+    VirtualScreen(R.string.settings_virtual_screen),
     RemoteServers(R.string.settings_remote_servers),
     Unpack(R.string.settings_unpack),
     Reverse(R.string.settings_reverse),
@@ -1843,6 +1846,7 @@ fun SettingsScreen(
                     onGrantShizuku = viewModel::grantPhoneControlViaShizuku,
                     onGrantRoot = viewModel::grantPhoneControlViaRoot
                 )
+                SettingsSection.VirtualScreen -> VScreenSection()
                 SettingsSection.TokenStats -> TokenStatsSection(
                     state = tokenStats,
                     onSelectPeriod = { viewModel.setTokenStatsPeriod(it) },
@@ -2774,6 +2778,13 @@ internal fun SettingsMenu(
                 icon = FeatherIcons.RefreshCw,
                 title = stringResource(SettingsSection.BackgroundRun.titleRes),
                 onClick = { onOpen(SettingsSection.BackgroundRun) }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Monitor,
+                title = stringResource(SettingsSection.VirtualScreen.titleRes),
+                subtitle = stringResource(R.string.settings_virtual_screen_desc),
+                onClick = { onOpen(SettingsSection.VirtualScreen) }
             )
             PluginSettingsRows(pluginPages, PluginUiSlots.SETTINGS_PERMISSIONS, pluginLanguageTag, onOpenPluginPage)
         }
