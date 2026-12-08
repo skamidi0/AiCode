@@ -6,12 +6,12 @@ import com.aicode.feature.vscreen.backend.VScreenBackend
 import com.aicode.feature.vscreen.backend.VScreenFrameSnapshot
 import com.aicode.feature.vscreen.data.VScreenSettingsRepository
 import java.util.UUID
+import java.util.concurrent.locks.ReentrantLock
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.sync.Mutex
 
 /**
  * 虚拟屏会话状态机实现；桥接 [VScreenSessionController] 契约，供后续悬浮窗服务与控制工具接入。
@@ -31,7 +31,7 @@ class VScreenSessionManager @Inject constructor(
     private val fallbackBackend: NoneVScreenBackend
 ) : VScreenSessionController {
 
-    private val mutex = Mutex()
+    private val mutex = ReentrantLock()
     private var record: VScreenSessionRecord = VScreenSessionRecord()
     private var generationEpoch: Long = 0L
     private var backend: VScreenBackend = fallbackBackend

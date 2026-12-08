@@ -14,9 +14,11 @@ import com.aicode.feature.vscreen.data.VScreenSettingsRepository
 import com.aicode.feature.vscreen.domain.VScreenProtectedPackages
 import com.aicode.feature.vscreen.domain.VScreenSessionManager
 import com.aicode.feature.vscreen.domain.VScreenSessionState
+import com.aicode.feature.vscreen.domain.toFriendlyMessage
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import javax.inject.Inject
 import javax.inject.Singleton
 

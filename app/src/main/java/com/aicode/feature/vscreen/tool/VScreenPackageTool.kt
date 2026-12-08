@@ -232,11 +232,10 @@ class VScreenPackageTool @Inject constructor(
 
         val sourcePath = args.string(ARG_APK_PATH)
         val sourceUri = args.string(ARG_APK_URI)
-        if (sourcePath.isNullOrBlank() && sourceUri.isNullOrBlank()) {
-            return error("install_apk 必须提供 apk_path 或 apk_uri", "PACKAGE_INVALID")
-        }
         // 本期文件附件落地后由上层转为本地路径；URI 来源仅记录为审计摘要。
-        val localPath = sourcePath ?: sourceUri
+        val localPath: String = sourcePath?.takeIf { it.isNotBlank() }
+            ?: sourceUri?.takeIf { it.isNotBlank() }
+            ?: return error("install_apk 必须提供 apk_path 或 apk_uri", "PACKAGE_INVALID")
 
         val staged = apkCacheManager.stage(localPath)
             ?: return error("APK 文件不存在、不可读或复制到缓存失败：$localPath", "INSTALL_FAILED")

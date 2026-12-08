@@ -428,7 +428,7 @@ class VScreenFloatingService : Service() {
         val handleLp = FrameLayout.LayoutParams(dp(HANDLE_SIZE_DP), dp(HANDLE_SIZE_DP)).apply {
             gravity = Gravity.END or Gravity.BOTTOM
             marginEnd = dp(6)
-            marginBottom = dp(6)
+            bottomMargin = dp(6)
         }
         root.addView(resizeHandle, handleLp)
 

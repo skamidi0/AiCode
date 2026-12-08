@@ -3,7 +3,7 @@ package com.aicode.feature.vscreen.backend
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.ImageFormat
+import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
@@ -75,17 +75,17 @@ class InProcessDisplayOwner @Inject constructor(
     @Volatile private var lastDispatchAtMs: Long = 0L
 
     private val frameCallback = object : VirtualDisplay.Callback() {
-        override fun onDisplayRemoved() {
-            FileLogger.w(TAG, "virtual display removed displayId=$displayId")
+        override fun onStopped() {
+            FileLogger.w(TAG, "virtual display stopped displayId=$displayId")
             lastErrorCode = BackendResult.CODE_DISPLAY_REJECTED
             releaseInternal()
         }
 
-        override fun onDisplayPaused() {
+        override fun onPaused() {
             FileLogger.d(TAG, "virtual display paused displayId=$displayId")
         }
 
-        override fun onDisplayResumed() {
+        override fun onResumed() {
             FileLogger.d(TAG, "virtual display resumed displayId=$displayId")
         }
     }
@@ -117,7 +117,7 @@ class InProcessDisplayOwner @Inject constructor(
             diag["frameFormat"] = "RGBA_8888"
 
             return try {
-                val reader = ImageReader.newInstance(width, height, ImageFormat.RGBA_8888, MAX_IMAGES)
+                val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, MAX_IMAGES)
                 imageReader = reader
                 physicalWidth = width
                 physicalHeight = height
@@ -164,7 +164,7 @@ class InProcessDisplayOwner @Inject constructor(
                     )
                 } else {
                     display = created
-                    displayId = created.display
+                    displayId = created.display.displayId
                     active = true
                     diagnostics = diag + ("displayId" to displayId.toString())
                     lastErrorCode = null

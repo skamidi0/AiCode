@@ -9,7 +9,7 @@ import javax.inject.Inject
  * 也不实现 Root 常驻 `app_process` / su Bridge。下列类只提供 [VScreenBackend] 接口骨架，
  * 探测结果明确标注能力不可用，特权方法返回缺失结果，禁止伪造 Root/Shizuku 特权能力。
  */
-private abstract class UnavailableBackend(
+internal abstract class UnavailableBackend(
     override val type: VScreenBackendType
 ) : VScreenBackend {
 

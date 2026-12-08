@@ -6,6 +6,8 @@ import com.aicode.feature.vscreen.domain.VScreenPackageTaskStatus
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val MAX_DETAIL_CHARS = 300
+
 /**
  * 内存任务记录器：持有安装 / 卸载任务的状态流转与审计条目。
  *
@@ -138,10 +140,6 @@ class VScreenPackageTaskStore @Inject constructor() {
                 )
             }
         }
-    }
-
-    companion object {
-        private const val MAX_DETAIL_CHARS = 300
     }
 }
 
