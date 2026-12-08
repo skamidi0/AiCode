@@ -26,29 +26,52 @@ object PermissionGranter {
     fun grantCommand(packageName: String): String =
         "${secureSettingsCommand(packageName)}; ${overlayAppOpsCommand(packageName)}"
 
-    /** Shizuku/Sui 以 adb shell 身份执行授权命令。 */
+    /**
+     * 把主屏手机控制服务与副屏虚拟屏服务同时写入系统无障碍服务列表。
+     *
+     * 命令型特权通道（Shizuku / Root）只能执行 shell 命令，不能直接调用 `Settings.Secure.putString`；
+     * 这里用 `settings put secure` 合并两个服务 token，避免只授权主屏服务后副屏 `read_nodes` 仍报未连接。
+     */
+    fun accessibilityServicesCommand(packageName: String): String {
+        val phoneService = A11yKeeper.serviceId(packageName)
+        val vscreenService = com.aicode.feature.vscreen.backend.VScreenAccessibilityService.serviceId(packageName)
+        val serviceList = "$phoneService:$vscreenService"
+        return "settings put secure accessibility_enabled 1; settings put secure enabled_accessibility_services $serviceList"
+    }
+
+    /** Shizuku/Sui 以 adb shell 身份执行授权命令；成功后同时启用主屏与副屏无障碍服务。 */
     suspend fun grantViaShizuku(
         shizukuManager: ShizukuManager,
         packageName: String
     ): Result<Boolean> = runCatching {
-        val result = shizukuManager.runCommand(grantCommand(packageName), COMMAND_TIMEOUT_MS)
-        if (result.exitCode != 0) {
-            FileLogger.w(TAG, "Shizuku 授权命令退出码 ${result.exitCode}: ${result.output.take(300)}")
+        val grant = shizukuManager.runCommand(grantCommand(packageName), COMMAND_TIMEOUT_MS)
+        if (grant.exitCode != 0) {
+            FileLogger.w(TAG, "Shizuku 授权命令退出码 ${grant.exitCode}: ${grant.output.take(300)}")
+            return@runCatching false
         }
-        result.exitCode == 0
+        val a11y = shizukuManager.runCommand(accessibilityServicesCommand(packageName), COMMAND_TIMEOUT_MS)
+        if (a11y.exitCode != 0) {
+            FileLogger.w(TAG, "Shizuku 无障碍写入退出码 ${a11y.exitCode}: ${a11y.output.take(300)}")
+        }
+        a11y.exitCode == 0
     }
 
-    /** Root 以 uid 0 执行授权命令。 */
+    /** Root 以 uid 0 执行授权命令；成功后同时启用主屏与副屏无障碍服务。 */
     suspend fun grantViaRoot(context: Context, packageName: String): Result<Boolean> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val status = RootShell.detect(force = true)
                 if (!status.ready) return@runCatching false
-                val result = RootShell.run(grantCommand(packageName), COMMAND_TIMEOUT_MS)
-                if (result.exitCode != 0) {
-                    FileLogger.w(TAG, "Root 授权命令退出码 ${result.exitCode}: ${result.output.take(300)}")
+                val grant = RootShell.run(grantCommand(packageName), COMMAND_TIMEOUT_MS)
+                if (grant.exitCode != 0) {
+                    FileLogger.w(TAG, "Root 授权命令退出码 ${grant.exitCode}: ${grant.output.take(300)}")
+                    return@runCatching false
                 }
-                result.exitCode == 0
+                val a11y = RootShell.run(accessibilityServicesCommand(packageName), COMMAND_TIMEOUT_MS)
+                if (a11y.exitCode != 0) {
+                    FileLogger.w(TAG, "Root 无障碍写入退出码 ${a11y.exitCode}: ${a11y.output.take(300)}")
+                }
+                a11y.exitCode == 0
             }
         }
 }

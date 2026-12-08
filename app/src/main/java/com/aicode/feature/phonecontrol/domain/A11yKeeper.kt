@@ -37,6 +37,7 @@ object A11yKeeper {
     fun enable(context: Context): Boolean {
         if (!hasSecureSettingsPermission(context)) return false
         val id = serviceId(context)
+        val vscreenId = com.aicode.feature.vscreen.backend.VScreenAccessibilityService.serviceId(context.packageName)
         val current = Settings.Secure.getString(
             context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
         ) ?: ""
@@ -47,6 +48,9 @@ object A11yKeeper {
         ) {
             tokens.add(id)
         }
+        if (tokens.none { it.equals(vscreenId, ignoreCase = true) }) {
+            tokens.add(vscreenId)
+        }
         return write(context, tokens.joinToString(":"), enable = true)
     }
 
@@ -54,12 +58,17 @@ object A11yKeeper {
         if (!hasSecureSettingsPermission(context)) return false
         val id = serviceId(context)
         val short = shortServiceId(context)
+        val vscreenId = com.aicode.feature.vscreen.backend.VScreenAccessibilityService.serviceId(context.packageName)
         val current = Settings.Secure.getString(
             context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
         ) ?: return true
         val tokens = current.split(':')
             .filter { it.isNotBlank() }
-            .filterNot { it.equals(id, ignoreCase = true) || it.equals(short, ignoreCase = true) }
+            .filterNot {
+                it.equals(id, ignoreCase = true) ||
+                    it.equals(short, ignoreCase = true) ||
+                    it.equals(vscreenId, ignoreCase = true)
+            }
         return write(context, tokens.joinToString(":"), enable = false)
     }
 

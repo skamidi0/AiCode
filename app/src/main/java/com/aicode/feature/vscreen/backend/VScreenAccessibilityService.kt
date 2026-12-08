@@ -136,5 +136,9 @@ class VScreenAccessibilityService : AccessibilityService() {
         @Volatile
         var instance: VScreenAccessibilityService? = null
             private set
+
+        /** `enabled_accessibility_services` 中使用的服务标识；与主屏 [A11yKeeper] 的格式保持一致。 */
+        fun serviceId(packageName: String): String =
+            "$packageName/${VScreenAccessibilityService::class.java.name}"
     }
 }
