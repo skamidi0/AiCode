@@ -4,6 +4,7 @@ import android.content.Context
 import com.aicode.core.util.FileLogger
 import com.aicode.feature.agent.domain.shizuku.ShizukuManager
 import com.aicode.feature.agent.domain.shizuku.ShizukuState
+import com.aicode.feature.root.domain.RootShell
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.delay
@@ -271,8 +272,44 @@ class ShizukuVScreenBackend @Inject constructor(
     }
 }
 
-/** Root 后端占位：Root 包管理命令由独立 Shell 通道执行；虚拟屏特权能力仍返回不可用。 */
-class RootVScreenBackend @Inject constructor() : UnavailableBackend(VScreenBackendType.ROOT)
+/**
+ * Root 后端：包管理走独立 Shell 通道；可信虚拟显示由 Root 常驻 `app_process` 桥持有。
+ *
+ * 当前 App 进程不能把 Surface/Binder 传给一次性 su shell 命令长期保存；因此这里只保留 Root
+ * 会话探测、诊断与回退骨架，Display 创建/帧句柄的常驻桥需要独立进程桥接完成后接入。
+ */
+@Singleton
+class RootVScreenBackend @Inject constructor(
+    private val owner: InProcessDisplayOwner
+) : InProcessVScreenBackend(owner) {
+
+    override val type: VScreenBackendType = VScreenBackendType.ROOT
+
+    override fun probe(): BackendCapabilities {
+        val rootReady = runBlocking(Dispatchers.IO) {
+            RootShell.lastKnownStatus()?.ready == true || RootShell.detect().ready
+        }
+        val base = super.probe()
+        return base.copy(
+            type = VScreenBackendType.ROOT,
+            available = rootReady && base.available,
+            supported = if (rootReady) base.supported + VScreenCapability.INPUT_INJECT + VScreenCapability.NODE_READ else emptySet(),
+            diagnostics = base.diagnostics + ("rootReady" to rootReady.toString())
+        )
+    }
+
+    override fun inputInjector(sessionId: String): VScreenInputInjector {
+        val rootReady = runBlocking(Dispatchers.IO) {
+            RootShell.lastKnownStatus()?.ready == true || RootShell.detect().ready
+        }
+        if (!rootReady || owner.displayId <= 0) return UnavailableInputInjector()
+        return ReflectionInputInjector(
+            displayId = { owner.displayId },
+            logicalWidth = { owner.logicalWidthPx },
+            logicalHeight = { owner.logicalHeightPx }
+        )
+    }
+}
 
 /** 未绑定后端时的空实现；会话状态机在未挂载后端时使用。 */
 class NoneVScreenBackend @Inject constructor() : UnavailableBackend(VScreenBackendType.NONE)

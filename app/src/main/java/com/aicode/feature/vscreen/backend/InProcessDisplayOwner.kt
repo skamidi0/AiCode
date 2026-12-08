@@ -294,10 +294,20 @@ class InProcessDisplayOwner @Inject constructor(
         var flags = 0
         flags = flags or DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC
         diag["flagPublic"] = "true"
-        // OWN_CONTENT_ONLY 自 API 26 提供；其余高版本 Flag 在后续特权后端落地时按需追加。
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             flags = flags or DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
             diag["flagOwnContentOnly"] = "true"
+        }
+        // 下列标志在普通应用进程内通常不会被系统授予可信触摸/焦点；保留声明仅用于诊断与特权后端复用。
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            flags = flags or 0x00000040 // VIRTUAL_DISPLAY_FLAG_SUPPORTS_TOUCH
+            flags = flags or 0x00000400 // VIRTUAL_DISPLAY_FLAG_TRUSTED
+            flags = flags or 0x00000800 // VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP
+            flags = flags or 0x00001000 // VIRTUAL_DISPLAY_FLAG_ALWAYS_UNLOCKED
+            flags = flags or 0x00002000 // VIRTUAL_DISPLAY_FLAG_TOUCH_FEEDBACK_DISABLED
+            flags = flags or 0x00004000 // VIRTUAL_DISPLAY_FLAG_OWN_FOCUS
+            flags = flags or 0x00010000 // VIRTUAL_DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED
+            diag["flagPrivilegedRequested"] = "true"
         }
         diag["flagTotal"] = flags.toString()
         return flags
