@@ -13,7 +13,9 @@ import androidx.core.content.ContextCompat
 object A11yKeeper {
     const val SERVICE_CLASS = "com.aicode.feature.phonecontrol.domain.PhoneAccessibilityService"
 
-    fun serviceId(context: Context): String = "${context.packageName}/$SERVICE_CLASS"
+    fun serviceId(context: Context): String = serviceIdForPackage(context.packageName)
+
+    fun serviceIdForPackage(packageName: String): String = "$packageName/$SERVICE_CLASS"
 
     private fun shortServiceId(context: Context): String =
         "${context.packageName}/.${SERVICE_CLASS.substringAfterLast('.')}"

@@ -33,7 +33,7 @@ object PermissionGranter {
      * 这里用 `settings put secure` 合并两个服务 token，避免只授权主屏服务后副屏 `read_nodes` 仍报未连接。
      */
     fun accessibilityServicesCommand(packageName: String): String {
-        val phoneService = A11yKeeper.serviceId(packageName)
+        val phoneService = A11yKeeper.serviceIdForPackage(packageName)
         val vscreenService = com.aicode.feature.vscreen.backend.VScreenAccessibilityService.serviceId(packageName)
         val serviceList = "$phoneService:$vscreenService"
         return "settings put secure accessibility_enabled 1; settings put secure enabled_accessibility_services $serviceList"
