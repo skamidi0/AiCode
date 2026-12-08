@@ -4,6 +4,7 @@ import android.content.Context
 import com.aicode.core.util.FileLogger
 import com.aicode.feature.agent.domain.shizuku.ShizukuManager
 import com.aicode.feature.agent.domain.shizuku.ShizukuState
+import com.aicode.feature.root.domain.RootSettingsRepository
 import com.aicode.feature.root.domain.RootShell
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -280,34 +281,48 @@ class ShizukuVScreenBackend @Inject constructor(
  */
 @Singleton
 class RootVScreenBackend @Inject constructor(
-    owner: InProcessDisplayOwner
+    owner: InProcessDisplayOwner,
+    private val rootSettingsRepository: RootSettingsRepository
 ) : InProcessVScreenBackend(owner) {
 
     override val type: VScreenBackendType = VScreenBackendType.ROOT
 
     override fun probe(): BackendCapabilities {
-        val rootReady = runBlocking(Dispatchers.IO) {
+        val settings = rootSettingsRepository.current()
+        val switchEnabled = settings.enabled
+        val suReady = settings.suReady
+        val shellReady = runBlocking(Dispatchers.IO) {
             RootShell.lastKnownStatus()?.ready == true || RootShell.detect().ready
         }
+        val rootReady = switchEnabled && suReady && shellReady
         val base = super.probe()
         return base.copy(
             type = VScreenBackendType.ROOT,
             available = rootReady && base.available,
             supported = if (rootReady) base.supported + VScreenCapability.INPUT_INJECT + VScreenCapability.NODE_READ else emptySet(),
-            diagnostics = base.diagnostics + ("rootReady" to rootReady.toString())
+            diagnostics = base.diagnostics + mapOf(
+                "rootEnabled" to switchEnabled.toString(),
+                "rootSuReady" to suReady.toString(),
+                "rootShellReady" to shellReady.toString()
+            )
         )
     }
 
     override fun inputInjector(sessionId: String): VScreenInputInjector {
-        val rootReady = runBlocking(Dispatchers.IO) {
-            RootShell.lastKnownStatus()?.ready == true || RootShell.detect().ready
-        }
-        if (!rootReady || owner.displayId <= 0) return UnavailableInputInjector()
+        if (!rootReady() || owner.displayId <= 0) return UnavailableInputInjector()
         return ReflectionInputInjector(
             displayId = { owner.displayId },
             logicalWidth = { owner.logicalWidthPx },
             logicalHeight = { owner.logicalHeightPx }
         )
+    }
+
+    private fun rootReady(): Boolean {
+        val settings = rootSettingsRepository.current()
+        if (!settings.enabled || !settings.suReady) return false
+        return runBlocking(Dispatchers.IO) {
+            RootShell.lastKnownStatus()?.ready == true || RootShell.detect().ready
+        }
     }
 }
 

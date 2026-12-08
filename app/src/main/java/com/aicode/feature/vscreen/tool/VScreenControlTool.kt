@@ -172,7 +172,12 @@ class VScreenControlTool @Inject constructor(
             return null to ToolResult.Error("虚拟屏功能未开启，请先在设置中打开虚拟屏开关", code = CODE_CAPABILITY_UNAVAILABLE)
         }
         if (!snap.backendReady) {
-            return null to ToolResult.Error("虚拟屏后端尚未就绪，无法执行该操作", code = CODE_SESSION_NOT_READY)
+            val reason = if (!snap.backendAvailable) {
+                "后端未就绪：Root/Shizuku 授权或总开关未满足（详见 status 的 backendDiagnostics）"
+            } else {
+                "虚拟屏会话尚未运行，无法执行该操作"
+            }
+            return null to ToolResult.Error(reason, code = CODE_SESSION_NOT_READY)
         }
         if (snap.staleGeneration) {
             return null to ToolResult.Error("当前会话快照已过期（会话代际已变更），请先 status 重新读取", code = CODE_GENERATION_STALE)
@@ -223,6 +228,7 @@ class VScreenControlTool @Inject constructor(
         val data = buildJsonObject {
             put("enabled", settingsRepository.snapshot.enabled)
             put("backendReady", snap.backendReady)
+            put("backendAvailable", snap.backendAvailable)
             put("sessionState", snap.sessionState.name)
             put("lease", snap.lease.name)
             put("generation", snap.generation)
@@ -230,6 +236,11 @@ class VScreenControlTool @Inject constructor(
             put("logicalWidth", snap.logicalWidth)
             put("logicalHeight", snap.logicalHeight)
             put("frameAvailable", snap.frameAvailable)
+            if (snap.backendDiagnostics.isNotEmpty()) {
+                put("backendDiagnostics", buildJsonObject {
+                    snap.backendDiagnostics.forEach { (key, value) -> put(key, value) }
+                })
+            }
             snap.topPackage?.let { put("topPackage", it) }
         }
         return ToolResult.Success(data)

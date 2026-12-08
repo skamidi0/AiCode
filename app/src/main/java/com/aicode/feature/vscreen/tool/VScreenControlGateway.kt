@@ -107,7 +107,11 @@ data class VScreenSessionSnapshot(
      */
     val staleGeneration: Boolean = false,
     /** 当前顶层包名（可空）。 */
-    val topPackage: String? = null
+    val topPackage: String? = null,
+    /** 后端探测是否可用（与会话是否已运行分开上报，便于区分授权缺失与会话未建立）。 */
+    val backendAvailable: Boolean = false,
+    /** 后端诊断键值（开关、suReady、shellReady、标志请求等），供状态展示与真机排查。 */
+    val backendDiagnostics: Map<String, String> = emptyMap()
 )
 
 /** 最新帧元信息；图片本体由后端封装为 [AgentImage]。 */

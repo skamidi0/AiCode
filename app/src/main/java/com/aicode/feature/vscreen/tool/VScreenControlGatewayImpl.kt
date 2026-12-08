@@ -62,11 +62,12 @@ class VScreenControlGatewayImpl @Inject constructor(
     override suspend fun snapshot(): VScreenSessionSnapshot {
         manager.attachBackend(backend)
         val record = manager.currentRecord()
+        val capabilities = backend.probe()
         val sessionActive = record.state == VScreenSessionState.RUNNING ||
             record.state == VScreenSessionState.TAKEOVER
         return VScreenSessionSnapshot(
             enabled = settings.snapshot.enabled,
-            backendReady = sessionActive,
+            backendReady = capabilities.available && sessionActive,
             sessionState = record.state,
             lease = record.lease,
             generation = record.generation,
@@ -74,7 +75,9 @@ class VScreenControlGatewayImpl @Inject constructor(
             logicalHeight = record.logicalHeight,
             frameAvailable = record.frameAvailable,
             staleGeneration = record.observationStale,
-            topPackage = record.topPackage
+            topPackage = record.topPackage,
+            backendAvailable = capabilities.available,
+            backendDiagnostics = capabilities.diagnostics
         )
     }
 
