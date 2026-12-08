@@ -268,6 +268,8 @@ class ReflectionInputInjector(
         action,
         x,
         y,
+        1f,
+        1f,
         0,
         -1,
         0,
