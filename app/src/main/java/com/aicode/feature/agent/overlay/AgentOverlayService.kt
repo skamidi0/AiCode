@@ -16,6 +16,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -222,7 +223,7 @@ class AgentOverlayService : Service() {
             size,
             size,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -232,6 +233,10 @@ class AgentOverlayService : Service() {
         runCatching { windowManager.addView(ball, params) }
             .onFailure { FileLogger.w(TAG, "添加悬浮球失败", it); stopSelf() }
         ballView = ball
+        ball.setOnApplyWindowInsetsListener { _, insets ->
+            updateTopInset(insets)
+            insets
+        }
         clampOverlayPosition(params, ball, minTop)
         runCatching { windowManager.updateViewLayout(ball, params) }
         expanded = false
@@ -445,7 +450,7 @@ class AgentOverlayService : Service() {
             panelWidth,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -455,6 +460,10 @@ class AgentOverlayService : Service() {
         runCatching { windowManager.addView(panel, params) }
             .onFailure { FileLogger.w(TAG, "添加悬浮面板失败", it); stopSelf() }
         panelView = panel
+        panel.setOnApplyWindowInsetsListener { _, insets ->
+            updateTopInset(insets)
+            insets
+        }
         clampOverlayPosition(params, panel, minTop)
         runCatching { windowManager.updateViewLayout(panel, params) }
         panelTitle = title
@@ -690,6 +699,15 @@ class AgentOverlayService : Service() {
     private fun statusBarHeightPx(): Int {
         val resId = resources.getIdentifier("status_bar_height", "dimen", "android")
         return if (resId != 0) resources.getDimensionPixelSize(resId) else 0
+    }
+
+    private fun updateTopInset(insets: WindowInsets) {
+        var insetTop = insets.systemWindowInsetTop
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            insetTop = maxOf(insetTop, insets.displayCutout?.safeInsetTop ?: 0)
+        }
+        if (insetTop > topInsetPx) topInsetPx = insetTop
+        reclampExistingViews()
     }
 
     private fun clampOverlayPosition(params: WindowManager.LayoutParams, view: View, minTop: Int) {
