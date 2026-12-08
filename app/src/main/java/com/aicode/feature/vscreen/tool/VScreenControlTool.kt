@@ -62,7 +62,7 @@ class VScreenControlTool @Inject constructor(
     override val capabilities = setOf(ToolCapability.EXTERNAL_TOOL, ToolCapability.USER_INTERACTION)
 
     override val isAvailable: Boolean
-        get() = settingsRepository.snapshot.enabled && gateway.ready
+        get() = settingsRepository.snapshot.enabled
 
     override val parameters: Map<String, ToolParameter> = mapOf(
         "action" to ToolParameter(
