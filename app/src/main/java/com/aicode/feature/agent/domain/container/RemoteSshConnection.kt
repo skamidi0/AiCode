@@ -59,6 +59,18 @@ private const val SFTP_IDLE_TIMEOUT_MS = 30_000L
 private const val SFTP_SWEEP_INTERVAL_MS = 5_000L
 
 /**
+ * SSH 建连超时。断网/换网后目标不可达时，没有上限的 TCP 握手会让重连长期挂起并占住连接锁；
+ * 30 秒为移动网络切换、DNS 冷解析和弱网留出余量，同时保证失败能及时反馈。
+ */
+private const val SSH_CONNECT_TIMEOUT_MS = 30_000
+
+/** 停止监督协程时等待其退出的上限，避免旧重连阻塞后续切换。 */
+private const val SSH_SUPERVISOR_STOP_TIMEOUT_MS = 5_000L
+
+/** SFTP 连接读超时：网络已断时，优雅关闭通道和读写不能无限等待对端响应。 */
+private const val SFTP_READ_TIMEOUT_MS = 30_000
+
+/**
  * 共享的 SSH 连接管理器：exec 用一条独立 sshj [SSHClient]（供 [RemoteSshEngine] 执行命令），
  * SFTP 用另一条独立 transport，在其上按需开多条 SFTP channel（见 [acquireSftp]）。两者隔离，
  * SFTP 的 Buffer 溢出不会拖垮命令通道。
@@ -78,6 +90,10 @@ class RemoteSshConnection @Inject constructor(
 
     @Volatile
     private var sshClient: SSHClient? = null
+
+    /** 正在建立（已创建 socket、尚未认证完成）的 exec / SFTP client，网络变化时强制中断。 */
+    private val inFlightConnectClient = AtomicReference<SSHClient?>(null)
+    private val inFlightSftpClient = AtomicReference<SSHClient?>(null)
 
     /**
      * SFTP 专用 transport：与 exec 各用一条 SSH 连接。sshj 的 SFTP 有间歇性 Buffer 溢出
@@ -122,6 +138,9 @@ class RemoteSshConnection @Inject constructor(
     /** 连接状态流，供 UI 显示指示器、工作区初始化等待连接就绪。 */
     val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
 
+    private val _pendingHostKey = MutableStateFlow<SshHostKeyPendingException?>(null)
+    private var dismissedHostKey: String? = null
+
     /** 重连成功后回调，供工作区重新加载。由 [startSupervisor] 注册。 */
     private var onReconnected: (suspend () -> Unit)? = null
     private var supervisorJob: Job? = null
@@ -153,8 +172,7 @@ class RemoteSshConnection @Inject constructor(
         _connectionState.value = ConnectionState.CONNECTING
         try {
             withContext(Dispatchers.IO) {
-                val client = newSshClient(config)
-                sshClient = client
+                val client = newSshClient(config) { inFlightConnectClient.set(it) }
                 // 查远程真实 home（root 是 /root，普通用户是 /home/xxx），供文件工具展开 ~
                 runCatching {
                     val s = client.startSession()
@@ -168,6 +186,12 @@ class RemoteSshConnection @Inject constructor(
                     FileLogger.w(TAG, "SSH 连接断开: $reason, $info")
                     _connectionState.value = ConnectionState.DISCONNECTED
                 }
+                // 网络变化可能在 HOME 查询期间取消这次建连；被取消时不要把它挂成当前连接。
+                if (!inFlightConnectClient.compareAndSet(client, null)) {
+                    runCatching { client.socket?.close() }
+                    throw java.io.IOException("SSH 建连已取消")
+                }
+                sshClient = client
                 FileLogger.i(TAG, "SSH 已连接 ${config.host}:${config.port} as ${config.username}")
             }
             _connectionState.value = ConnectionState.CONNECTED
@@ -175,7 +199,12 @@ class RemoteSshConnection @Inject constructor(
                 runCatching { onReconnected?.invoke() }
                     .onFailure { FileLogger.w(TAG, "连接恢复后同步工作区状态失败", it) }
             }
+        } catch (e: CancellationException) {
+            inFlightConnectClient.set(null)
+            _connectionState.value = ConnectionState.FAILED
+            throw e
         } catch (e: Exception) {
+            inFlightConnectClient.set(null)
             _connectionState.value = ConnectionState.FAILED
             throw e
         }
@@ -192,12 +221,34 @@ class RemoteSshConnection @Inject constructor(
         connect(cfg)
     }
 
-    suspend fun disconnect() = mutex.withLock {
-        disconnectInternal()
+    suspend fun disconnect() {
+        cancelInFlightConnect()
+        mutex.withLock {
+            disconnectInternal()
+            dismissedHostKey = null
+            _pendingHostKey.value = null
+        }
+    }
+
+    /** 网络切换/恢复时中断正在建立的连接，避免旧网络上的 TCP 握手占着连接锁直到超时。 */
+    fun cancelInFlightConnect() {
+        val exec = inFlightConnectClient.getAndSet(null)
+        val sftp = inFlightSftpClient.getAndSet(null)
+        runCatching { exec?.socket?.close() }
+        runCatching { sftp?.socket?.close() }
+        FileLogger.d(TAG, "取消在途 SSH 建连: exec=${exec != null}, sftp=${sftp != null}")
+        if (exec != null || sftp != null) {
+            FileLogger.i(TAG, "网络变化，已取消进行中的 SSH 建连")
+        }
     }
 
     private suspend fun disconnectInternal() {
+        FileLogger.d(TAG, "开始清理旧 SSH 连接")
         connectionGeneration++
+        // 网络已断时 sshj 的优雅关闭会等对端确认，而 socket 没有读超时会永久卡住；
+        // 先关底层 socket，让通道关闭和阻塞读立即失败。
+        runCatching { sshClient?.socket?.close() }
+        runCatching { sftpSshClient?.socket?.close() }
         // 与 ensureSftpTransport 共用 sftpLock，避免建连/重建与断开交错
         sftpLock.withLock { closeSftpTransport(failWaiters = true) }
         runCatching { sshClient?.disconnect() }
@@ -205,6 +256,7 @@ class RemoteSshConnection @Inject constructor(
         remoteHome = null
         gitCredentialWorkspaceRoot = null
         _connectionState.value = ConnectionState.DISCONNECTED
+        FileLogger.d(TAG, "旧 SSH 连接已清理")
     }
 
     /** 建立一条 SSH transport 并完成认证与保活（exec、SFTP、端口转发各建一条）。 */
@@ -215,6 +267,7 @@ class RemoteSshConnection @Inject constructor(
         try {
             onCreated(this)
             addHostKeyVerifier(hostKeyVerifier)
+            connectTimeout = SSH_CONNECT_TIMEOUT_MS
             connect(config.host, config.port)
             when (val auth = config.auth) {
                 is RemoteAuth.Password -> authPassword(config.username, auth.password)
@@ -414,7 +467,16 @@ class RemoteSshConnection @Inject constructor(
             ?.takeIf { it.isConnected && it.isAuthenticated }
             ?.let { return@withLock it }
         closeSftpTransport(failWaiters = false)
-        val client = withContext(Dispatchers.IO) { newSshClient(cfg) }
+        val client = withContext(Dispatchers.IO) {
+            try {
+                newSshClient(cfg) {
+                    it.timeout = SFTP_READ_TIMEOUT_MS
+                    inFlightSftpClient.set(it)
+                }
+            } finally {
+                inFlightSftpClient.set(null)
+            }
+        }
         sftpSshClient = client
         startSftpSweeper()
         client
@@ -517,7 +579,11 @@ class RemoteSshConnection @Inject constructor(
     }
 
     suspend fun stopSupervisor() {
-        supervisorJob?.cancelAndJoin()
+        supervisorJob?.let { job ->
+            if (withTimeoutOrNull(SSH_SUPERVISOR_STOP_TIMEOUT_MS) { job.cancelAndJoin() } == null) {
+                FileLogger.w(TAG, "等待旧 SSH 监督协程退出超时，可能有重连仍在进行")
+            }
+        }
         supervisorJob = null
         onReconnected = null
     }
