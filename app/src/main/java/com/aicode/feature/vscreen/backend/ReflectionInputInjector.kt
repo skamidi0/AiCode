@@ -262,22 +262,38 @@ class ReflectionInputInjector(
         action: Int,
         x: Float,
         y: Float
-    ): MotionEvent = MotionEvent.obtain(
-        downTime,
-        SystemClock.uptimeMillis(),
-        action,
-        x,
-        y,
-        1f,
-        1f,
-        0,
-        -1,
-        0,
-        1f,
-        1f,
-        InputDevice.SOURCE_TOUCHSCREEN,
-        0
-    )
+    ): MotionEvent {
+        val properties = arrayOf(
+            MotionEvent.PointerProperties().apply {
+                id = 0
+                toolType = MotionEvent.TOOL_TYPE_FINGER
+            }
+        )
+        val coords = arrayOf(
+            MotionEvent.PointerCoords().apply {
+                this.x = x
+                this.y = y
+                pressure = 1f
+                size = 1f
+            }
+        )
+        return MotionEvent.obtain(
+            downTime,
+            SystemClock.uptimeMillis(),
+            action,
+            1,
+            properties,
+            coords,
+            0,
+            0,
+            1f,
+            1f,
+            -1,
+            0,
+            InputDevice.SOURCE_TOUCHSCREEN,
+            0
+        )
+    }
 
     private fun keyEvent(
         downTime: Long,
