@@ -101,6 +101,9 @@ sealed class BackendResult {
         const val CODE_DISPLAY_REJECTED = "DISPLAY_REJECTED"
         const val CODE_UNAVAILABLE = "BACKEND_UNAVAILABLE"
 
+        /** 普通应用进程缺少 ADD_TRUSTED_DISPLAY，系统拒绝创建受信任虚拟显示；进程内 DisplayManager 不可行。 */
+        const val CODE_TRUSTED_DISPLAY_DENIED = "TRUSTED_DISPLAY_DENIED"
+
         /** 定向输入事件反射/注入调用失败（反射缺失、注入返回 false、坐标越界等）；不得伪造成功。 */
         const val CODE_INPUT_INJECT_FAILED = "INPUT_INJECT_FAILED"
 

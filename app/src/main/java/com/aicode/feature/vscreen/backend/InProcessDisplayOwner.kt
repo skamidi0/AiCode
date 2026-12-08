@@ -191,7 +191,16 @@ class InProcessDisplayOwner @Inject constructor(
                 }
             } catch (t: Throwable) {
                 FileLogger.e(TAG, "create virtual display failed", t)
-                lastErrorCode = BackendResult.CODE_UNAVAILABLE
+                val trustedDenied = t is SecurityException ||
+                    t.message?.contains("ADD_TRUSTED_DISPLAY", ignoreCase = true) == true
+                val errorCode = if (trustedDenied) {
+                    BackendResult.CODE_TRUSTED_DISPLAY_DENIED
+                } else {
+                    BackendResult.CODE_UNAVAILABLE
+                }
+                diag["trustedDisplayDenied"] = trustedDenied.toString()
+                diag["deniedPermission"] = "ADD_TRUSTED_DISPLAY"
+                lastErrorCode = errorCode
                 releaseInternal()
                 DisplayCreateResult(
                     ok = false,
@@ -199,8 +208,12 @@ class InProcessDisplayOwner @Inject constructor(
                     physicalWidth = width,
                     physicalHeight = height,
                     diagnostics = diag,
-                    code = BackendResult.CODE_UNAVAILABLE,
-                    message = t.message ?: "虚拟显示创建异常。"
+                    code = errorCode,
+                    message = if (trustedDenied) {
+                        "普通应用进程缺少 ADD_TRUSTED_DISPLAY，系统拒绝创建受信任虚拟显示；需由 Root/Shell 特权常驻桥创建。"
+                    } else {
+                        t.message ?: "虚拟显示创建异常。"
+                    }
                 )
             }
         }

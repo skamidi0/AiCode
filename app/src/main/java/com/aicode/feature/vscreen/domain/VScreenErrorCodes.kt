@@ -37,6 +37,9 @@ enum class VScreenErrorCode {
     /** 系统拒绝在副屏创建/启动内容（Display reject、Activity 启动被拒）。 */
     DISPLAY_REJECTED,
 
+    /** 普通应用进程缺少 ADD_TRUSTED_DISPLAY，系统拒绝创建受信任虚拟显示。 */
+    TRUSTED_DISPLAY_DENIED,
+
     /** 包名格式非法、受保护，或命中禁止名单。 */
     INVALID_PACKAGE,
 
@@ -67,6 +70,7 @@ fun VScreenErrorCode.toFriendlyMessage(): String = when (this) {
     VScreenErrorCode.UNSUPPORTED_RESIZE -> "目标应用不支持副屏当前尺寸，无法调整窗口。"
     VScreenErrorCode.LAUNCHED_ON_MAIN_DISPLAY -> "应用被系统带回主屏，未在副屏运行。"
     VScreenErrorCode.DISPLAY_REJECTED -> "系统拒绝在副屏启动该内容。"
+    VScreenErrorCode.TRUSTED_DISPLAY_DENIED -> "普通应用缺少 ADD_TRUSTED_DISPLAY，受信任虚拟屏需由 Root/Shell 特权常驻桥创建。"
     VScreenErrorCode.INVALID_PACKAGE -> "包名非法、受保护或已被禁止。"
     VScreenErrorCode.CAPABILITY_UNAVAILABLE -> "当前后端不提供该能力。"
     VScreenErrorCode.INVALID_ARGUMENT -> "操作参数越界或格式不正确。"

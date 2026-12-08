@@ -17,6 +17,7 @@ object VScreenResultMapper {
         BackendResult.CODE_GENERATION_EXPIRED -> VScreenErrorCode.GENERATION_EXPIRED
         BackendResult.CODE_LAUNCHED_ON_MAIN_DISPLAY -> VScreenErrorCode.LAUNCHED_ON_MAIN_DISPLAY
         BackendResult.CODE_DISPLAY_REJECTED -> VScreenErrorCode.DISPLAY_REJECTED
+        BackendResult.CODE_TRUSTED_DISPLAY_DENIED -> VScreenErrorCode.TRUSTED_DISPLAY_DENIED
         BackendResult.CODE_UNAVAILABLE -> VScreenErrorCode.BACKEND_UNAVAILABLE
         else -> VScreenErrorCode.UNKNOWN
     }
