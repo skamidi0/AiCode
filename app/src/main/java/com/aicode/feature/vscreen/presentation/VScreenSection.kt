@@ -214,10 +214,8 @@ fun VScreenSection(
             SettingsRow(
                 icon = FeatherIcons.Monitor,
                 title = stringResource(R.string.settings_virtual_screen_allow_apps),
-                subtitle = stringResource(
-                    R.string.settings_virtual_screen_package_count,
-                    settings.allowPackages.size
-                )
+                subtitle = "支付、银行、券商、短信、电话默认禁止；白名单仅覆盖用户自定义禁止项",
+                enabled = false
             )
             SettingsDivider()
             SettingsRow(
@@ -226,7 +224,8 @@ fun VScreenSection(
                 subtitle = stringResource(
                     R.string.settings_virtual_screen_package_count,
                     settings.denyPackages.size
-                )
+                ),
+                enabled = false
             )
         }
     }

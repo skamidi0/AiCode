@@ -101,18 +101,80 @@ object VScreenProtectedPackages {
         "com.android.settings",
         "com.android.phone",
         "com.android.providers.telephony",
+        "com.android.providers.contacts",
+        "com.android.providers.mms",
+        "com.android.mms",
         "com.android.launcher",
         "com.android.launcher3",
         "com.google.android.packageinstaller",
         "com.skimd",
         "com.skimd.debug",
         "com.aicode",
-        "com.aicode.debug"
+        "com.aicode.debug",
+
+        // 第三方支付与钱包
+        "com.eg.android.AlipayGphone",
+        "com.tencent.mm",
+        "com.unionpay",
+        "com.unionpay.tsmservice",
+        "com.chinatelecom.bestpayclient",
+        "com.jd.jrapp",
+        "cn.gov.pbc.dcep",
+        "com.paypal.android.p2pmobile",
+        "com.samsung.android.spay",
+
+        // 银行与网络银行
+        "com.mybank.android.phone",
+        "com.webank.wemoney",
+        "com.icbc",
+        "com.chinamworld.main",
+        "com.android.bankabc",
+        "com.chinamworld.bocmbci",
+        "com.bankcomm.Bankcomm",
+        "cmb.pb",
+        "com.cmbchina.ccd.pluto.cmbActivity",
+        "com.yitong.mbank.psbc",
+        "cn.com.spdb.mobilebank.per",
+        "com.cmbc.newmbank",
+        "com.ecitic.bank.mobile",
+        "com.cebbank.mobile.cemb",
+        "com.pingan.paces.ccms",
+        "com.cgbchina.xpt",
+        "com.bankofbeijing.mobilebanking",
+        "com.boc.bocsoft.phone.enterprise",
+        "com.bochk.app.aos",
+        "com.zhongan.ibank",
+
+        // 券商与证券交易
+        "com.hexin.plat.android",
+        "com.eastmoney.android.berlin",
+        "com.lphtsccft",
+        "com.xueqiu.android",
+        "cn.futu.trader",
+        "com.tigerbrokers.stock"
+    )
+
+    private val protectedPrefixes = listOf(
+        "com.skimd",
+        "com.aicode",
+        "com.android.phone",
+        "com.android.mms",
+        "com.android.providers.telephony",
+        "com.android.providers.contacts",
+        "com.android.providers.mms"
+    )
+
+    private val protectedKeywords = listOf(
+        "bank", "banking", "pay", "payment", "wallet", "unionpay",
+        "icbc", "cmb", "cmbc", "spdb", "psbc", "boc", "securities",
+        "stock", "trader", "finance", "wealth"
     )
 
     fun isProtected(packageName: String?): Boolean {
         if (packageName.isNullOrBlank()) return true
         val pkg = packageName.trim().lowercase()
-        return pkg in defaultProtected || pkg.startsWith("com.skimd") || pkg.startsWith("com.aicode")
+        if (pkg in defaultProtected) return true
+        if (protectedPrefixes.any { pkg.startsWith(it) }) return true
+        return protectedKeywords.any { keyword -> pkg.contains(keyword, ignoreCase = true) }
     }
 }

@@ -145,6 +145,12 @@ class VScreenSettingsRepository @Inject constructor(
         return pkg in snapshot.denyPackages
     }
 
+    /** 受保护包不能加入白名单；白名单只能覆盖用户自定义禁止项。 */
+    fun canAllowPackage(packageName: String?): Boolean {
+        if (packageName.isNullOrBlank()) return false
+        return !VScreenProtectedPackages.isProtected(packageName)
+    }
+
     private fun normalizePackage(packageName: String): String? {
         val pkg = packageName.trim().lowercase()
         if (pkg.isBlank() || !PACKAGE_NAME_REGEX.matches(pkg)) return null

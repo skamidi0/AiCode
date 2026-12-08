@@ -215,12 +215,18 @@ class VScreenPackageTool @Inject constructor(
         if (PackageNameValidator.isProtected(pkg)) {
             return error("受保护包名不允许加入黑名单：$pkg", "PACKAGE_PROTECTED")
         }
+        if (!settingsRepository.canAllowPackage(pkg)) {
+            return error("支付、银行、券商、短信、电话类应用默认禁止，不可加入白名单：$pkg", "PACKAGE_PROTECTED")
+        }
         settingsRepository.addDenyPackage(pkg)
         return ToolResult.Success(JsonObject(mapOf("package_name" to JsonPrimitive(pkg), "blocked" to JsonPrimitive(true))))
     }
 
     private suspend fun allowPackage(args: Map<String, JsonElement>): ToolResult {
         val pkg = validatedPackage(args) ?: return error("包名非法或为空", "PACKAGE_INVALID")
+        if (!settingsRepository.canAllowPackage(pkg)) {
+            return error("支付、银行、券商、短信、电话类应用默认禁止，不可加入白名单：$pkg", "PACKAGE_PROTECTED")
+        }
         settingsRepository.removeDenyPackage(pkg)
         settingsRepository.addAllowPackage(pkg)
         return ToolResult.Success(JsonObject(mapOf("package_name" to JsonPrimitive(pkg), "allowed" to JsonPrimitive(true))))
