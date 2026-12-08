@@ -387,7 +387,7 @@ class VScreenControlTool @Inject constructor(
         val ms = args["duration"]?.jsonPrimitive?.intOrNull ?: DEFAULT_WAIT_MS
         if (ms < 0) return ToolResult.Error("等待时长不能为负数", code = CODE_PARAM_INVALID)
         val capped = ms.coerceAtMost(MAX_WAIT_MS)
-        if (capped > 0) delay(capped)
+        if (capped > 0) delay(capped.toLong())
         return ToolResult.Success(
             buildJsonObject {
                 put("waitedMs", capped)

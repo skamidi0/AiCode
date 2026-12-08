@@ -53,42 +53,63 @@ class VScreenPackageTaskStore @Inject constructor() {
 
     /** 审批被拒：状态置 REJECTED，不创建安装会话、不执行命令。 */
     fun markRejected(taskId: String, sessionId: String) {
-        update(taskId) { it ->
-            it.copy(
+        update(taskId) { current ->
+            current.copy(
                 status = VScreenPackageTaskStatus.REJECTED,
                 approved = false,
                 finishedAt = System.currentTimeMillis(),
                 errorMessage = "USER_REJECTED"
             )
         }
-        appendAudit(taskId, taskOf(taskId)?.action, taskOf(taskId)?.packageName, taskOf(taskId)?.backend, sessionId, "REJECTED", "USER_REJECTED", "")
+        val current = taskOf(taskId)
+        appendAudit(
+            taskId,
+            current?.action,
+            current?.packageName,
+            current?.backend,
+            sessionId,
+            "REJECTED",
+            "USER_REJECTED",
+            ""
+        )
     }
 
     /** 审批通过：进入对应执行状态。 */
     fun markApproved(taskId: String, status: VScreenPackageTaskStatus) {
-        update(taskId) { it -> it.copy(approved = true, status = status) }
+        update(taskId) { current -> current.copy(approved = true, status = status) }
     }
 
     /** 通道受理成功（安装器已拉起 / Shell 退出码 0）。 */
     fun markStarted(taskId: String, backend: String, detail: String) {
-        update(taskId) { it -> it.copy(backend = backend, status = runningStatus(it.action)) }
-        appendAudit(taskId, taskOf(taskId)?.action, taskOf(taskId)?.packageName, backend, "", "STARTED", null, detail)
+        update(taskId) { current -> current.copy(backend = backend, status = runningStatus(current.action)) }
+        val current = taskOf(taskId)
+        appendAudit(
+            taskId,
+            current?.action,
+            current?.packageName,
+            backend,
+            "",
+            "STARTED",
+            null,
+            detail
+        )
     }
 
     /** 任务终态：成功 / 失败。 */
     fun markFinished(taskId: String, succeeded: Boolean, errorCode: String?, detail: String) {
-        update(taskId) { it ->
-            it.copy(
+        update(taskId) { current ->
+            current.copy(
                 status = if (succeeded) VScreenPackageTaskStatus.SUCCEEDED else VScreenPackageTaskStatus.FAILED,
                 finishedAt = System.currentTimeMillis(),
                 errorMessage = errorCode
             )
         }
+        val current = taskOf(taskId)
         appendAudit(
             taskId,
-            taskOf(taskId)?.action,
-            taskOf(taskId)?.packageName,
-            taskOf(taskId)?.backend,
+            current?.action,
+            current?.packageName,
+            current?.backend,
             "",
             if (succeeded) "SUCCEEDED" else "FAILED",
             errorCode,
@@ -104,7 +125,9 @@ class VScreenPackageTaskStore @Inject constructor() {
     fun auditSnapshot(): List<VScreenPackageAuditEntry> = synchronized(lock) { auditLog.toList() }
 
     private fun update(taskId: String, transform: (VScreenPackageTask) -> VScreenPackageTask) {
-        synchronized(lock) { tasks[taskId]?.let { tasks[taskId] = transform(it) } }
+        synchronized(lock) {
+            tasks[taskId]?.let { tasks[taskId] = transform(it) }
+        }
     }
 
     private fun taskOf(taskId: String): VScreenPackageTask? = synchronized(lock) { tasks[taskId] }
@@ -138,7 +161,7 @@ class VScreenPackageTaskStore @Inject constructor() {
                     errorCode = errorCode,
                     detail = detail.take(MAX_DETAIL_CHARS)
                 )
-            }
+            )
         }
     }
 }
