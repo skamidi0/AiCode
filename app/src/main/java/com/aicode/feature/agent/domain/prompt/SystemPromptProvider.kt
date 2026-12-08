@@ -267,7 +267,9 @@ class SystemPromptProvider @Inject constructor(
         // 4. 压缩空清单展开留下的多余空行；稳定基线在前、动态内容集中在末尾片段，均利于 KV Cache。
         // 5. 若启用了一张角色卡，把「人设」作为系统级角色指令放在最前（会短暂打破首段缓存，但用户主动换角色时本就应换上下文）。
         val persona = personaBlock(agentContext)
-        return collapseBlankLines(if (persona != null) "$persona\n\n$staticContent" else staticContent)
+        val finalPrompt = collapseBlankLines(if (persona != null) "$persona\n\n$staticContent" else staticContent)
+        FileLogger.i(TAG, "主会话系统提示词已组装: sessionId=${agentContext.sessionId} persona=${persona != null} promptChars=${finalPrompt.length}")
+        return finalPrompt
     }
 
     /**
@@ -313,6 +315,10 @@ class SystemPromptProvider @Inject constructor(
         definition: AgentDefinition,
         agentContext: AgentContext
     ): String = buildString {
+        personaBlock(agentContext)?.let { persona ->
+            append(persona)
+            append("\n\n")
+        }
         if (InjectPart.MAIN_RULES in definition.inject) {
             append(staticRuleSource.build(agentContext))
             append("\n\n")

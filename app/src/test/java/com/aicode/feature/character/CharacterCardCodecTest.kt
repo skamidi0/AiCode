@@ -36,6 +36,19 @@ class CharacterCardCodecTest {
         assertEquals("备注", card.creatorNotes)
     }
 
+    @Test
+    fun v2_json_maps_system_prompt_to_identity() {
+        val card = CharacterCardCodec.parseJson(
+            """
+            {"spec":"chara_card_v2","spec_version":"2.0","data":{
+              "name":"系统角色","system_prompt":"始终以茶馆老板身份回应"
+            }}
+            """.trimIndent()
+        )
+        assertNotNull(card)
+        assertEquals("始终以茶馆老板身份回应", card!!.identityPrompt)
+    }
+
     // ---------- JSON：第三方别名 ----------
 
     @Test

@@ -66,6 +66,7 @@ object CharacterCardCodec {
         // 老 v1 与部分第三方导出用 char_name/char_persona/world_scenario/char_greeting 等，都要认。
         val name = data.firstStr("name", "char_name", "nickname")?.trim().orEmpty()
         if (name.isBlank()) return null
+        val systemPrompt = data.firstStr("system_prompt", "systemPrompt", "post_history_instructions", "postHistoryInstructions")
         return CharacterCard(
             id = newId(),
             name = name.take(CharacterCard.MAX_NAME_LENGTH),
@@ -75,6 +76,7 @@ object CharacterCardCodec {
             firstMessage = data.firstStr("first_mes", "char_greeting", "first_message").orEmpty(),
             exampleDialogue = data.firstStr("mes_example", "example_dialogue", "examples").orEmpty(),
             creatorNotes = data.firstStr("creator_notes", "creatorcomment").orEmpty(),
+            identityPrompt = systemPrompt.orEmpty(),
             createdAt = System.currentTimeMillis(),
             updatedAt = System.currentTimeMillis()
         )
@@ -129,6 +131,18 @@ object CharacterCardCodec {
                     if (sep > 0) {
                         val keyword = String(chunk, 0, sep, Charsets.ISO_8859_1)
                         out[keyword] = String(chunk, sep + 1, chunk.size - sep - 1, Charsets.ISO_8859_1)
+                    }
+                }
+                "zTXt" -> {
+                    // keyword\0 compressionMethod(1) + zlib 压缩文本；标准角色卡若使用压缩文本块也需兼容。
+                    val chunk = bytes.copyOfRange(dataStart, dataEnd)
+                    val sep = chunk.indexOf(0)
+                    if (sep > 0 && chunk.size > sep + 2) {
+                        val keyword = String(chunk, 0, sep, Charsets.ISO_8859_1)
+                        val compressed = chunk.copyOfRange(sep + 2, chunk.size)
+                        out[keyword] = runCatching {
+                            java.util.zip.InflaterInputStream(compressed.inputStream()).readBytes().toString(Charsets.UTF_8)
+                        }.getOrElse { "" }
                     }
                 }
                 "iTXt" -> {

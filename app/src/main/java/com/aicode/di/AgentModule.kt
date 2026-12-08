@@ -58,6 +58,7 @@ import com.aicode.feature.agent.domain.subagent.SubAgentEventBus
 import com.aicode.feature.agent.domain.prompt.SystemPromptProvider
 import com.aicode.feature.agent.domain.provider.ProviderInstanceFactory
 import com.aicode.feature.agent.domain.workflow.AgentWorkflow
+import com.aicode.feature.character.domain.ActiveCharacterRepository
 import com.aicode.feature.agent.domain.tool.ToolPermissionManager
 import com.aicode.feature.agent.domain.permission.ToolPermissionPolicyEngine
 import com.aicode.feature.agent.domain.tool.ToolRegistry
@@ -479,6 +480,7 @@ object AgentModule {
         eventInjector: AgentEventInjector,
         fileAccess: FileAccessProvider,
         pluginHookDispatcher: com.aicode.feature.plugin.runtime.PluginHookDispatcher,
+        activeCharacterRepository: ActiveCharacterRepository,
         @ApplicationContext context: Context
     ): AgentWorkflow {
         return StatefulAgentWorkflow(
@@ -503,6 +505,7 @@ object AgentModule {
             eventInjector,
             fileAccess,
             pluginHookDispatcher,
+            activeCharacterRepository,
             context
         )
     }

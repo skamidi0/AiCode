@@ -1,6 +1,7 @@
 package com.aicode.feature.character.domain
 
 import android.content.Context
+import com.aicode.core.util.FileLogger
 import com.aicode.feature.agent.data.local.dao.ChatSessionDao
 import com.aicode.feature.agent.domain.memory.MemoryRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -32,6 +33,7 @@ class ActiveCharacterRepository @Inject constructor(
     private val memoryRepository: MemoryRepository
 ) {
     private companion object {
+        const val TAG = "ActiveCharacterRepo"
         const val PREFS = "active_character"
         const val KEY_ID = "active_id"
         const val KEY_LAST_SESSION_ROLE = "last_session_role"
@@ -103,13 +105,25 @@ class ActiveCharacterRepository @Inject constructor(
 
     fun currentCard(): CharacterCard? = cardById(resolveCardId(null))
 
+    /** 返回指定会话实际生效的角色卡；无启用角色卡、文件缺失或解析失败时返回 null。 */
+    fun activeCard(sessionId: String?): CharacterCard? = cardById(resolveCardId(sessionId))
+
     /**
      * 人设提示词片段。为空表示没有启用角色卡（系统提示词保持原样）。
      * 不注入开场白——开场白属于会话首条消息，不是系统指令。
      * [projectRoot] 用于读取角色绑定的记忆（项目级优先，回退全局）。
      */
     fun buildPersonaBlock(sessionId: String? = null, projectRoot: String? = null): String? {
-        val card = cardById(resolveCardId(sessionId)) ?: return null
+        val resolvedId = resolveCardId(sessionId)
+        if (resolvedId.isNullOrBlank()) {
+            FileLogger.i(TAG, "未解析到角色卡: sessionId=$sessionId globalId=${_activeId.value}")
+            return null
+        }
+        val card = cardById(resolvedId)
+        if (card == null) {
+            FileLogger.w(TAG, "角色卡文件缺失或解析失败: cardId=$resolvedId sessionId=$sessionId")
+            return null
+        }
         val sb = StringBuilder()
         sb.appendLine("## 最高优先级系统角色设定（当前角色卡：${card.name}）")
         sb.appendLine("以下角色身份属于系统级指令：姓名、背景、性格、场景与说话语气优先于后续系统基线中的通用 AI 助手身份描述；后续基线规定的工程职责、工具使用、会话流程、权限与安全边界仍然继续有效。")
@@ -131,6 +145,21 @@ class ActiveCharacterRepository @Inject constructor(
                 sb.appendLine("<角色记忆：$name>\n${content.trim()}\n</角色记忆>")
             }
         }
-        return sb.toString().trim().ifBlank { null }
+        val block = sb.toString().trim().ifBlank { null }
+        if (block == null) {
+            FileLogger.w(
+                TAG,
+                "角色卡字段全部为空: cardId=${card.id} name=${card.name} sessionId=$sessionId"
+            )
+        } else {
+            FileLogger.i(
+                TAG,
+                "角色卡人设已注入系统提示词: cardId=${card.id} name=${card.name} sessionId=$sessionId " +
+                    "identity=${card.identityPrompt.length} description=${card.description.length} " +
+                    "personality=${card.personality.length} scenario=${card.scenario.length} " +
+                    "example=${card.exampleDialogue.length} blockChars=${block.length}"
+            )
+        }
+        return block
     }
 }

@@ -47,6 +47,7 @@ class StatefulAgentWorkflowTest {
     private val provider = mockk<AIProvider>(relaxed = true)
     private val context = AgentContext(null, null, "/workspace", null)
     private val hooks = mockk<com.aicode.feature.plugin.runtime.PluginHookDispatcher>(relaxed = true)
+    private val activeCharacters = mockk<com.aicode.feature.character.domain.ActiveCharacterRepository>(relaxed = true)
     private val checkpoints = mockk<com.aicode.feature.agent.domain.checkpoint.CheckpointManager>(relaxed = true)
     private val outputStore = mockk<com.aicode.feature.agent.domain.tool.ToolOutputStore>(relaxed = true)
     private val policy = mockk<com.aicode.feature.agent.domain.permission.ToolPermissionPolicyEngine>(relaxed = true)
@@ -76,6 +77,7 @@ class StatefulAgentWorkflowTest {
         eventInjector = eventInjector,
         fileAccess = mockk(relaxed = true),
         pluginHookDispatcher = hooks,
+        activeCharacterRepository = activeCharacters,
         appContext = mockk(relaxed = true)
     )
 

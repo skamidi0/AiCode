@@ -22,6 +22,7 @@ import com.aicode.feature.agent.domain.notification.PendingNotification
 import com.aicode.feature.agent.domain.session.SessionUseCase
 import com.aicode.feature.agent.domain.session.MessagePersistenceUseCase
 import com.aicode.feature.agent.domain.checkpoint.CheckpointManager
+import com.aicode.feature.character.domain.ActiveCharacterRepository
 import com.aicode.feature.agent.domain.permission.PermissionChoice
 import com.aicode.feature.agent.domain.permission.PermissionScope
 import com.aicode.feature.agent.domain.permission.ToolPermissionPolicyEngine
@@ -117,6 +118,7 @@ class StatefulAgentWorkflow @Inject constructor(
     private val eventInjector: AgentEventInjector,
     private val fileAccess: FileAccessProvider,
     private val pluginHookDispatcher: PluginHookDispatcher,
+    private val activeCharacterRepository: ActiveCharacterRepository,
     @param:ApplicationContext private val appContext: Context
 ) : AgentWorkflow {
 
@@ -248,9 +250,24 @@ class StatefulAgentWorkflow @Inject constructor(
         return createStandaloneProvider(config, context.sessionId)
     }
 
+    /** 角色卡显式绑定的 provider/model；未绑定、提供商失效或模型不在列表时返回 null。 */
+    private suspend fun resolveCardBoundConfig(sessionId: String?): AIProviderConfig? {
+        val card = activeCharacterRepository.activeCard(sessionId) ?: return null
+        val providerId = card.providerId?.takeIf { it.isNotBlank() } ?: return null
+        val config = findProviderConfig(providerId) ?: return null
+        if (!config.isEnabled || !config.hasUsableApiKey) return null
+        val boundModel = card.model?.takeIf { it.isNotBlank() }
+        if (boundModel != null && boundModel !in config.models) {
+            FileLogger.w(TAG, "角色卡绑定模型不在提供商模型列表: cardId=${card.id} model=$boundModel")
+            return null
+        }
+        FileLogger.i(TAG, "角色卡绑定模型生效: cardId=${card.id} providerId=$providerId model=${boundModel ?: config.effectiveModel}")
+        return if (boundModel != null) config.copy(selectedModel = boundModel) else config
+    }
+
     /**
-     * 解析当前生效的 provider 配置：优先用 session 绑定的 providerId/model，回退全局 active provider。
-     * session 绑定的 provider 不存在或已禁用时回退全局，保证老会话与异常数据不中断。
+     * 解析当前生效的 provider 配置：优先用 session 绑定的 providerId/model，其次角色卡绑定，
+     * 最后回退全局 active provider。session 绑定的 provider 不存在或已禁用时回退全局，保证老会话与异常数据不中断。
      */
     private suspend fun resolveProviderConfig(sessionId: String?): AIProviderConfig? {
         if (sessionId != null) {
@@ -269,6 +286,7 @@ class StatefulAgentWorkflow @Inject constructor(
                 }
             }
         }
+        resolveCardBoundConfig(sessionId)?.let { return it }
         // 回退：新会话默认模型（主页空会话中选择后记忆）；未设置则返回 null，由调用方报错引导。
         val defaultProviderId = defaultModelSettingsRepository.getDefaultProviderId()
         val defaultModel = defaultModelSettingsRepository.getDefaultModel()
