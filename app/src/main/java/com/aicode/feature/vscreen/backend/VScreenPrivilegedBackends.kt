@@ -280,7 +280,7 @@ class ShizukuVScreenBackend @Inject constructor(
  */
 @Singleton
 class RootVScreenBackend @Inject constructor(
-    private val owner: InProcessDisplayOwner
+    owner: InProcessDisplayOwner
 ) : InProcessVScreenBackend(owner) {
 
     override val type: VScreenBackendType = VScreenBackendType.ROOT
