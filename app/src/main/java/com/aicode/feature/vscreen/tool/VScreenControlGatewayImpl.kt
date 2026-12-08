@@ -15,7 +15,6 @@ import com.aicode.feature.vscreen.backend.VScreenCapability
 import com.aicode.feature.vscreen.backend.VScreenInputInjector
 import com.aicode.feature.vscreen.data.VScreenSettingsRepository
 import com.aicode.feature.vscreen.domain.VScreenProtectedPackages
-import com.aicode.feature.vscreen.domain.VScreenSessionController
 import com.aicode.feature.vscreen.domain.VScreenSessionManager
 import com.aicode.feature.vscreen.domain.VScreenSessionState
 import com.aicode.feature.vscreen.domain.toFriendlyMessage
@@ -41,7 +40,6 @@ class VScreenControlGatewayImpl @Inject constructor(
     private val shizukuBackend: ShizukuVScreenBackend,
     private val rootBackend: RootVScreenBackend,
     private val settings: VScreenSettingsRepository,
-    private val sessionController: VScreenSessionController,
     @ApplicationContext private val context: Context
 ) : VScreenControlGateway {
 
@@ -211,7 +209,7 @@ class VScreenControlGatewayImpl @Inject constructor(
     private fun attachOverlayController() {
         runCatching {
             // 悬浮窗服务通过静态引用读取控制器；网关创建会话前先挂载，避免服务启动时控制器为空。
-            VScreenFloatingService.attachController(sessionController)
+            VScreenFloatingService.attachController(manager)
         }
     }
 
