@@ -169,16 +169,23 @@ class ShizukuVScreenBackend @Inject constructor(
         val taskRegex = Regex("#(\\d+)")
         val displayRegex = Regex("mDisplayId=(\\d+)")
         val componentRegex = Regex("([A-Za-z0-9_.]+)/([A-Za-z0-9_.$]+)")
+        var currentTaskId: Int? = null
+        var currentDisplayId: Int? = null
         return output.lineSequence().mapNotNull { line ->
-            val taskId = taskRegex.find(line)?.groupValues?.get(1)?.toIntOrNull() ?: return@mapNotNull null
-            val taskDisplay = displayRegex.find(line)?.groupValues?.get(1)?.toIntOrNull() ?: return@mapNotNull null
+            taskRegex.find(line)?.groupValues?.get(1)?.toIntOrNull()?.let { taskId ->
+                currentTaskId = taskId
+                currentDisplayId = null
+            }
+            displayRegex.find(line)?.groupValues?.get(1)?.toIntOrNull()?.let { currentDisplayId = it }
+            val component = componentRegex.find(line) ?: return@mapNotNull null
+            val taskId = currentTaskId ?: return@mapNotNull null
+            val taskDisplay = currentDisplayId ?: return@mapNotNull null
             if (taskDisplay != displayId) return@mapNotNull null
-            val component = componentRegex.find(line)
             VScreenTaskInfo(
                 taskId = taskId,
                 displayId = taskDisplay,
-                topPackage = component?.groupValues?.get(1),
-                topActivity = component?.groupValues?.get(0)
+                topPackage = component.groupValues.getOrNull(1),
+                topActivity = component.groupValues.getOrNull(0)
             )
         }.toList()
     }
