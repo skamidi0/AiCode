@@ -13,6 +13,7 @@ import com.aicode.feature.vscreen.backend.VScreenPackageTaskStore
 import com.aicode.feature.vscreen.data.VScreenSettings
 import com.aicode.feature.vscreen.data.VScreenSettingsRepository
 import com.aicode.feature.vscreen.domain.VScreenPackageTaskStatus
+import com.aicode.feature.vscreen.domain.VScreenSessionManager
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -42,6 +43,7 @@ class VScreenPackageToolTest {
     private lateinit var router: VScreenPackageChannelRouter
     private lateinit var taskStore: VScreenPackageTaskStore
     private lateinit var apkCacheManager: ApkCacheManager
+    private lateinit var sessionManager: VScreenSessionManager
     private lateinit var context: Context
     private lateinit var packageManager: PackageManager
     private lateinit var tool: VScreenPackageTool
@@ -51,10 +53,11 @@ class VScreenPackageToolTest {
         permissionManager = mockk()
         settingsRepository = mockk()
         router = mockk()
-        taskStore = VScreenPackageTaskStore()
-        apkCacheManager = mockk()
-        packageManager = mockk()
         context = mockk()
+        taskStore = VScreenPackageTaskStore(context)
+        apkCacheManager = mockk()
+        sessionManager = mockk(relaxed = true)
+        packageManager = mockk()
 
         every { context.packageManager } returns packageManager
         every { packageManager.getPackageInfo(any(), any()) } returns mockk()
@@ -66,7 +69,7 @@ class VScreenPackageToolTest {
         coEvery { settingsRepository.addAllowPackage(any()) } just Runs
         every { router.mapPreference(any()) } returns VScreenChannelStrategy.AUTO
 
-        tool = VScreenPackageTool(context, permissionManager, settingsRepository, router, taskStore, apkCacheManager)
+        tool = VScreenPackageTool(context, permissionManager, settingsRepository, router, taskStore, apkCacheManager, sessionManager)
     }
 
     private fun installArgs(vararg extra: Pair<String, JsonElement>): Map<String, JsonElement> =

@@ -2,6 +2,7 @@ package com.aicode.feature.vscreen.backend
 
 import com.aicode.feature.vscreen.domain.VScreenPackageAction
 import com.aicode.feature.vscreen.domain.VScreenPackageTaskStatus
+import io.mockk.mockk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -11,7 +12,7 @@ import org.junit.Test
 
 class VScreenPackageTaskStoreTest {
 
-    private val store = VScreenPackageTaskStore()
+    private val store = VScreenPackageTaskStore(mockk())
 
     @Test
     fun `pending task starts in approval required state`() {

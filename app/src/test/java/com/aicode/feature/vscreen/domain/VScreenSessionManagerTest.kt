@@ -22,7 +22,7 @@ import org.junit.Test
 class VScreenSessionManagerTest {
 
     private val repository = mockk<VScreenSettingsRepository>(relaxed = true)
-    private val audit = VScreenAuditRecorder()
+    private val audit = VScreenAuditRecorder(mockk())
 
     private fun newManager(backend: VScreenBackend): VScreenSessionManager {
         val manager = VScreenSessionManager(repository, audit, NoneVScreenBackend())

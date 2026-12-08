@@ -13,6 +13,7 @@ internal object ShellCommandBuilder {
 
     /** 合法绝对路径：仅允许字母数字、`/`、`_`、`-`、`.`、`+`、空格之外的 shell 危险字符一律拒绝。 */
     private val SAFE_PATH_REGEX = Regex("/[a-zA-Z0-9_./+\\-]+")
+    private val COMPONENT_REGEX = Regex("[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z0-9_]+)+/[a-zA-Z0-9_.$]+")
 
     fun isValidPackageName(packageName: String): Boolean {
         val pkg = packageName.trim()
@@ -22,6 +23,13 @@ internal object ShellCommandBuilder {
     fun isValidApkPath(apkPath: String): Boolean {
         val path = apkPath.trim()
         return path.startsWith("/") && SAFE_PATH_REGEX.matches(path) && !path.contains("..")
+    }
+
+    /** 生成 `am start --display <displayId> -n <component>`；组件与 displayId 均做白名单校验。 */
+    fun amStartOnDisplay(component: String, displayId: Int): String {
+        require(displayId >= 0) { "非法虚拟显示 id：$displayId" }
+        require(COMPONENT_REGEX.matches(component)) { "非法组件名：$component" }
+        return "am start --display $displayId -n ${shellEscape(component)}"
     }
 
     /**

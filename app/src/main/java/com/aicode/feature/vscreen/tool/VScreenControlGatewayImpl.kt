@@ -8,6 +8,9 @@ import android.util.Base64
 import com.aicode.feature.agent.domain.model.AgentImage
 import com.aicode.feature.vscreen.backend.BackendResult
 import com.aicode.feature.vscreen.backend.InProcessVScreenBackend
+import com.aicode.feature.vscreen.backend.RootVScreenBackend
+import com.aicode.feature.vscreen.backend.ShizukuVScreenBackend
+import com.aicode.feature.vscreen.backend.VScreenBackend
 import com.aicode.feature.vscreen.backend.VScreenCapability
 import com.aicode.feature.vscreen.backend.VScreenInputInjector
 import com.aicode.feature.vscreen.data.VScreenSettingsRepository
@@ -32,13 +35,21 @@ import javax.inject.Singleton
 @Singleton
 class VScreenControlGatewayImpl @Inject constructor(
     private val manager: VScreenSessionManager,
-    private val backend: InProcessVScreenBackend,
+    private val inProcessBackend: InProcessVScreenBackend,
+    private val shizukuBackend: ShizukuVScreenBackend,
+    private val rootBackend: RootVScreenBackend,
     private val settings: VScreenSettingsRepository,
     @ApplicationContext private val context: Context
 ) : VScreenControlGateway {
 
+    private val backend: VScreenBackend
+        get() = when (settings.snapshot.backend) {
+            com.aicode.feature.vscreen.domain.VScreenBackendPreference.SHIZUKU -> shizukuBackend
+            com.aicode.feature.vscreen.domain.VScreenBackendPreference.ROOT -> rootBackend
+            com.aicode.feature.vscreen.domain.VScreenBackendPreference.AUTO -> shizukuBackend
+        }
+
     init {
-        // 装配阶段把进程内后端挂到会话状态机；未挂载前管理器回落到 NoneVScreenBackend。
         manager.attachBackend(backend)
     }
 
@@ -47,6 +58,7 @@ class VScreenControlGatewayImpl @Inject constructor(
             manager.currentRecord().state != VScreenSessionState.INACTIVE
 
     override suspend fun snapshot(): VScreenSessionSnapshot {
+        manager.attachBackend(backend)
         val record = manager.currentRecord()
         return VScreenSessionSnapshot(
             enabled = settings.snapshot.enabled,
@@ -109,6 +121,7 @@ class VScreenControlGatewayImpl @Inject constructor(
     }
 
     override suspend fun openApp(packageName: String, uri: String?): GatewayResult {
+        manager.touchActivity()
         val sessionId = manager.currentRecord().sessionId
         val result = backend.launchApp(sessionId, packageName, uri)
         if (!result.ok) {
@@ -184,6 +197,7 @@ class VScreenControlGatewayImpl @Inject constructor(
     // ── 内部辅助 ──────────────────────────────────────────────────────────────
 
     private fun withInjector(block: (VScreenInputInjector) -> BackendResult): GatewayResult {
+        manager.touchActivity()
         val record = manager.currentRecord()
         if (VScreenCapability.INPUT_INJECT !in record.capabilities) {
             return GatewayResult.Error("当前后端不提供定向输入注入能力。", "CAPABILITY_UNAVAILABLE")

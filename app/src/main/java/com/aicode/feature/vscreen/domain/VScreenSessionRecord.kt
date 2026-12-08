@@ -11,6 +11,7 @@ import com.aicode.feature.vscreen.backend.VScreenCapability
  */
 data class VScreenSessionRecord(
     val sessionId: String = "",
+    val displayId: Int = -1,
     val generation: Long = 0L,
     val state: VScreenSessionState = VScreenSessionState.INACTIVE,
     val lease: VScreenControlLease = VScreenControlLease.NONE,
@@ -21,6 +22,7 @@ data class VScreenSessionRecord(
     val hostedTaskIds: List<Int> = emptyList(),
     val frameVersion: Long = 0L,
     val lastFrameAtMs: Long = 0L,
+    val lastActiveAtMs: Long = 0L,
     val rotation: Int = 0,
     val logicalWidth: Int = 0,
     val logicalHeight: Int = 0,

@@ -12,8 +12,8 @@ import javax.inject.Singleton
  * 定向输入注入与包管理通道均返回能力不可用，留给后续特权后端与控制工具阶段落地。
  */
 @Singleton
-class InProcessVScreenBackend @Inject constructor(
-    private val owner: InProcessDisplayOwner
+open class InProcessVScreenBackend @Inject constructor(
+    protected val owner: InProcessDisplayOwner
 ) : VScreenBackend {
 
     override val type: VScreenBackendType = VScreenBackendType.NONE

@@ -1,12 +1,13 @@
 package com.aicode.feature.vscreen.domain
 
+import io.mockk.mockk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VScreenAuditRecorderTest {
 
-    private fun newRecorder() = VScreenAuditRecorder()
+    private fun newRecorder() = VScreenAuditRecorder(mockk())
 
     @Test
     fun `records audit entry with session backend package action channel result`() {

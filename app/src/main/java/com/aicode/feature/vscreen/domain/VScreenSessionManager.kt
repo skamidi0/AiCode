@@ -9,9 +9,14 @@ import java.util.UUID
 import java.util.concurrent.locks.ReentrantLock
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 /**
  * 虚拟屏会话状态机实现；桥接 [VScreenSessionController] 契约，供后续悬浮窗服务与控制工具接入。
@@ -32,6 +37,7 @@ class VScreenSessionManager @Inject constructor(
 ) : VScreenSessionController {
 
     private val mutex = ReentrantLock()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var record: VScreenSessionRecord = VScreenSessionRecord()
     private var generationEpoch: Long = 0L
     private var backend: VScreenBackend = fallbackBackend
@@ -41,6 +47,10 @@ class VScreenSessionManager @Inject constructor(
 
     private val _overlayState = MutableStateFlow(buildOverlay(record))
     override val overlayState: StateFlow<VScreenOverlayState> = _overlayState.asStateFlow()
+
+    init {
+        scope.launch { watchdogLoop() }
+    }
 
     /** 挂载真实后端；未挂载时使用 [NoneVScreenBackend]，所有特权能力返回不可用。 */
     fun attachBackend(backend: VScreenBackend) {
@@ -207,6 +217,7 @@ class VScreenSessionManager @Inject constructor(
                 hostedTaskIds = emptyList(),
                 frameAvailable = false,
                 observationStale = false,
+                lastActiveAtMs = System.currentTimeMillis(),
                 errorCode = null,
                 errorDetail = null
             )
@@ -248,6 +259,7 @@ class VScreenSessionManager @Inject constructor(
             record = record.copy(
                 state = VScreenSessionState.RUNNING,
                 lease = VScreenControlLease.AGENT,
+                displayId = session?.displayId ?: -1,
                 logicalWidth = session?.logicalWidth ?: 0,
                 logicalHeight = session?.logicalHeight ?: 0,
                 rotation = rotation
@@ -304,6 +316,7 @@ class VScreenSessionManager @Inject constructor(
                 record = record.copy(
                     frameVersion = snapshot.frameVersion,
                     lastFrameAtMs = snapshot.capturedAtMs,
+                    lastActiveAtMs = System.currentTimeMillis(),
                     rotation = snapshot.rotation,
                     logicalWidth = snapshot.logicalWidth,
                     logicalHeight = snapshot.logicalHeight,
@@ -320,7 +333,22 @@ class VScreenSessionManager @Inject constructor(
     fun updateForeground(topPackage: String?, topActivity: String?) {
         mutex.lock()
         try {
-            record = record.copy(topPackage = topPackage, topActivity = topActivity)
+            record = record.copy(
+                topPackage = topPackage,
+                topActivity = topActivity,
+                lastActiveAtMs = System.currentTimeMillis()
+            )
+            emit()
+        } finally {
+            mutex.unlock()
+        }
+    }
+
+    /** 记录 Agent 最近活动；输入、启动应用等动作调用，避免空闲看门狗误判。 */
+    fun touchActivity() {
+        mutex.lock()
+        try {
+            record = record.copy(lastActiveAtMs = System.currentTimeMillis())
             emit()
         } finally {
             mutex.unlock()
@@ -380,6 +408,26 @@ class VScreenSessionManager @Inject constructor(
         _overlayState.value = buildOverlay(record)
     }
 
+    private suspend fun watchdogLoop() {
+        while (true) {
+            delay(WATCHDOG_CHECK_INTERVAL_MS)
+            val shouldStop = mutex.let {
+                it.lock()
+                try {
+                    record.state == VScreenSessionState.RUNNING &&
+                        record.lease != VScreenControlLease.USER &&
+                        System.currentTimeMillis() - record.lastActiveAtMs > IDLE_TIMEOUT_MS
+                } finally {
+                    it.unlock()
+                }
+            }
+            if (shouldStop) {
+                reportError(VScreenErrorCode.IDLE_TIMEOUT, "会话长时间无帧或前台活动，已自动释放虚拟屏。")
+                stop()
+            }
+        }
+    }
+
     private companion object {
         const val TAG = "VScreenSessionManager"
         const val CHANNEL_LOCAL = "IN_PROCESS"
@@ -387,6 +435,8 @@ class VScreenSessionManager @Inject constructor(
         const val DEFAULT_HEIGHT_PX = 1280
         const val DEFAULT_DENSITY_DPI = 320
         const val DEFAULT_ROTATION = 0
+        const val WATCHDOG_CHECK_INTERVAL_MS = 10_000L
+        const val IDLE_TIMEOUT_MS = 5 * 60 * 1_000L
 
         private fun buildOverlay(r: VScreenSessionRecord): VScreenOverlayState = VScreenOverlayState(
             visible = r.state != VScreenSessionState.INACTIVE,

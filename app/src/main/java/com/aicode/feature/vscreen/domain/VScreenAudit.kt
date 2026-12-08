@@ -1,8 +1,13 @@
 package com.aicode.feature.vscreen.domain
 
+import android.content.Context
 import com.aicode.core.util.FileLogger
+import org.json.JSONObject
+import java.io.File
+import java.io.FileWriter
 import java.util.ArrayDeque
 import java.util.concurrent.atomic.AtomicLong
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -60,10 +65,17 @@ data class VScreenAuditEntry(
  * 记录采用有界队列，只保留最近 [MAX_ENTRIES] 条，防止长会话内存无限增长。
  */
 @Singleton
-class VScreenAuditRecorder @Inject constructor() {
+class VScreenAuditRecorder @Inject constructor(
+    @ApplicationContext private val context: Context
+) {
 
     private val entries = ArrayDeque<VScreenAuditEntry>()
     private val sequence = AtomicLong(0L)
+    private val auditFile = context.filesDir?.let { File(it, "vscreen/audit.jsonl") }
+
+    init {
+        loadPersisted()
+    }
 
     /** 追加一条记录；内部复制快照，调用方后续修改入参不影响已落记录。方法线程安全，可在非协程路径调用。 */
     fun record(
@@ -93,6 +105,7 @@ class VScreenAuditRecorder @Inject constructor() {
             while (entries.size > MAX_ENTRIES) entries.removeFirst()
         }
         sequence.incrementAndGet()
+        persist(entry)
         FileLogger.d(TAG, "audit ${action.name} result=${result.name} session=$sessionId pkg=${entry.packageName}")
     }
 
@@ -103,7 +116,58 @@ class VScreenAuditRecorder @Inject constructor() {
     fun size(): Int = synchronized(entries) { entries.size }
 
     /** 清空记录（不含敏感内容时使用；测试与重置路径调用）。 */
-    fun clear() = synchronized(entries) { entries.clear() }
+    fun clear() = synchronized(entries) {
+        entries.clear()
+        runCatching { auditFile?.delete() }
+    }
+
+    private fun persist(entry: VScreenAuditEntry) {
+        val file = auditFile ?: return
+        runCatching {
+            file.parentFile?.mkdirs()
+            val json = JSONObject().apply {
+                put("timestampMs", entry.timestampMs)
+                put("sessionId", entry.sessionId)
+                put("backendType", entry.backendType)
+                put("packageName", entry.packageName)
+                put("action", entry.action.name)
+                put("channel", entry.channel)
+                put("result", entry.result.name)
+                put("errorCode", entry.errorCode?.name)
+                put("detail", entry.detail)
+            }
+            FileWriter(file, true).use { writer ->
+                writer.append(json.toString()).append('\n')
+            }
+        }.onFailure { FileLogger.w(TAG, "audit persist failed: ${it.message}") }
+    }
+
+    private fun loadPersisted() {
+        val file = auditFile ?: return
+        runCatching {
+            if (!file.isFile) return@runCatching
+            file.forEachLine { line ->
+                if (line.isBlank()) return@forEachLine
+                val json = JSONObject(line)
+                val entry = VScreenAuditEntry(
+                    timestampMs = json.optLong("timestampMs"),
+                    sessionId = json.optString("sessionId"),
+                    backendType = json.optString("backendType"),
+                    packageName = json.optString("packageName").ifBlank { null },
+                    action = VScreenAuditAction.valueOf(json.optString("action")),
+                    channel = json.optString("channel"),
+                    result = VScreenAuditResult.valueOf(json.optString("result")),
+                    errorCode = json.optString("errorCode").takeIf { it.isNotBlank() }
+                        ?.let { VScreenErrorCode.valueOf(it) },
+                    detail = json.optString("detail")
+                )
+                synchronized(entries) {
+                    entries.addLast(entry)
+                    while (entries.size > MAX_ENTRIES) entries.removeFirst()
+                }
+            }
+        }.onFailure { FileLogger.w(TAG, "audit load failed: ${it.message}") }
+    }
 
     private companion object {
         const val TAG = "VScreenAudit"

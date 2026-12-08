@@ -1,8 +1,13 @@
 package com.aicode.feature.vscreen.backend
 
+import android.content.Context
 import com.aicode.feature.vscreen.domain.VScreenPackageAction
 import com.aicode.feature.vscreen.domain.VScreenPackageTask
 import com.aicode.feature.vscreen.domain.VScreenPackageTaskStatus
+import dagger.hilt.android.qualifiers.ApplicationContext
+import org.json.JSONObject
+import java.io.File
+import java.io.FileWriter
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -15,11 +20,14 @@ private const val MAX_DETAIL_CHARS = 300
  * 对外查询接口保持不变。所有状态变更集中在本类，Tool 与通道不直接修改任务记录。
  */
 @Singleton
-class VScreenPackageTaskStore @Inject constructor() {
+class VScreenPackageTaskStore @Inject constructor(
+    @ApplicationContext private val context: Context
+) {
 
     private val lock = Any()
     private val tasks = LinkedHashMap<String, VScreenPackageTask>()
     private val auditLog = mutableListOf<VScreenPackageAuditEntry>()
+    private val auditFile = context.filesDir?.let { File(it, "vscreen/package-audit.jsonl") }
 
     /** 创建待审批任务（审批未完成前状态为 APPROVAL_REQUIRED，通道不得受理）。 */
     fun createPending(
@@ -148,20 +156,39 @@ class VScreenPackageTaskStore @Inject constructor() {
         errorCode: String?,
         detail: String
     ) {
-        synchronized(lock) {
-            auditLog.add(
-                VScreenPackageAuditEntry(
-                    taskId = taskId,
-                    timestamp = System.currentTimeMillis(),
-                    sessionId = sessionId,
-                    action = action?.name ?: "UNKNOWN",
-                    packageName = packageName ?: "",
-                    backend = backend ?: "",
-                    phase = phase,
-                    errorCode = errorCode,
-                    detail = detail.take(MAX_DETAIL_CHARS)
-                )
-            )
+        val entry = VScreenPackageAuditEntry(
+            taskId = taskId,
+            timestamp = System.currentTimeMillis(),
+            sessionId = sessionId,
+            action = action?.name ?: "UNKNOWN",
+            packageName = packageName ?: "",
+            backend = backend ?: "",
+            phase = phase,
+            errorCode = errorCode,
+            detail = detail.take(MAX_DETAIL_CHARS)
+        )
+        synchronized(lock) { auditLog.add(entry) }
+        persist(entry)
+    }
+
+    private fun persist(entry: VScreenPackageAuditEntry) {
+        val file = auditFile ?: return
+        runCatching {
+            file.parentFile?.mkdirs()
+            val json = JSONObject().apply {
+                put("taskId", entry.taskId)
+                put("timestamp", entry.timestamp)
+                put("sessionId", entry.sessionId)
+                put("action", entry.action)
+                put("packageName", entry.packageName)
+                put("backend", entry.backend)
+                put("phase", entry.phase)
+                put("errorCode", entry.errorCode)
+                put("detail", entry.detail)
+            }
+            FileWriter(file, true).use { writer ->
+                writer.append(json.toString()).append('\n')
+            }
         }
     }
 }

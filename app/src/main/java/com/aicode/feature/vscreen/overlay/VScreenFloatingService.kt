@@ -7,6 +7,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -14,6 +15,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings
+import android.util.Base64
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -34,6 +36,7 @@ import com.aicode.core.util.FileLogger
 import com.aicode.feature.vscreen.data.VScreenSettings
 import com.aicode.feature.vscreen.data.VScreenSettingsRepository
 import com.aicode.feature.vscreen.domain.VScreenControlLease
+import com.aicode.feature.vscreen.tool.VScreenControlGateway
 import com.aicode.feature.vscreen.domain.VScreenOverlayAppearance
 import com.aicode.feature.vscreen.domain.VScreenOverlayGeometry
 import com.aicode.feature.vscreen.domain.VScreenOverlayState
@@ -44,6 +47,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
@@ -97,6 +101,9 @@ class VScreenFloatingService : Service() {
 
     @Inject
     lateinit var settingsRepository: VScreenSettingsRepository
+
+    @Inject
+    lateinit var controlGateway: VScreenControlGateway
 
     /**
      * 会话控制器挂载点。后续任务由会话管理器在服务启动后注入；本服务不通过 Hilt 绑定该接口，
@@ -198,6 +205,21 @@ class VScreenFloatingService : Service() {
                 settingsLoaded = true
                 applyAppearanceToWindow(settings.overlay)
                 applyVisibility()
+            }
+        }
+        scope.launch { framePollingLoop() }
+    }
+
+    private suspend fun framePollingLoop() {
+        while (true) {
+            delay(if (expanded) EXPANDED_FRAME_INTERVAL_MS else COLLAPSED_FRAME_INTERVAL_MS)
+            runCatching {
+                val frame = controlGateway.latestFrame() ?: return@runCatching
+                val bytes = frame.image?.base64Data?.let { encoded ->
+                    runCatching { Base64.decode(encoded, Base64.NO_WRAP) }.getOrNull()
+                } ?: return@runCatching
+                val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@runCatching
+                setFrame(bitmap)
             }
         }
     }

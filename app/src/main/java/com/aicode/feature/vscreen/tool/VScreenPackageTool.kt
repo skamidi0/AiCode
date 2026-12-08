@@ -21,6 +21,7 @@ import com.aicode.feature.vscreen.backend.VScreenPackageChannelRouter
 import com.aicode.feature.vscreen.backend.VScreenPackageTaskStore
 import com.aicode.feature.vscreen.data.VScreenSettingsRepository
 import com.aicode.feature.vscreen.domain.VScreenPackageAction
+import com.aicode.feature.vscreen.domain.VScreenSessionManager
 import com.aicode.feature.vscreen.domain.VScreenPackageTask
 import com.aicode.feature.vscreen.domain.VScreenPackageTaskStatus
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -55,7 +56,8 @@ class VScreenPackageTool @Inject constructor(
     private val settingsRepository: VScreenSettingsRepository,
     private val router: VScreenPackageChannelRouter,
     private val taskStore: VScreenPackageTaskStore,
-    private val apkCacheManager: ApkCacheManager
+    private val apkCacheManager: ApkCacheManager,
+    private val sessionManager: VScreenSessionManager
 ) : AgentTool() {
 
     override val name = "VScreenPackage"
@@ -245,6 +247,7 @@ class VScreenPackageTool @Inject constructor(
         val taskId = UUID.randomUUID().toString()
         val strategyName = settingsRepository.snapshot.backend.let { router.mapPreference(it) }
 
+        syncDisplayId()
         val task = taskStore.createPending(
             taskId = taskId,
             action = VScreenPackageAction.INSTALL_APK,
@@ -299,6 +302,7 @@ class VScreenPackageTool @Inject constructor(
 
         val taskId = UUID.randomUUID().toString()
         val strategyName = router.mapPreference(settingsRepository.snapshot.backend)
+        syncDisplayId()
         taskStore.createPending(
             taskId = taskId,
             action = VScreenPackageAction.UNINSTALL_PACKAGE,
@@ -331,6 +335,10 @@ class VScreenPackageTool @Inject constructor(
     }
 
     // ── 审批流程 ─────────────────────────────────────────────────────
+
+    private fun syncDisplayId() {
+        vscreenDisplayId = sessionManager.currentRecord().displayId
+    }
 
     private enum class ApprovalOutcome { APPROVED, REJECTED }
 
