@@ -58,6 +58,7 @@ import com.aicode.feature.plugin.domain.PluginUiEntryKind
 import com.aicode.feature.plugin.presentation.pluginPageIcon
 import com.aicode.feature.settings.presentation.component.ModelLogoIcon
 import compose.icons.FeatherIcons
+import compose.icons.feathericons.Book
 import compose.icons.feathericons.Check
 import compose.icons.feathericons.GitBranch
 import compose.icons.feathericons.Menu
@@ -81,6 +82,7 @@ internal fun ChatHeader(
     onNavigateToTerminal: () -> Unit,
     onNavigateToGit: () -> Unit,
     onOpenMcpSettings: () -> Unit = {},
+    onOpenSkillSettings: () -> Unit = {},
     onOpenUsage: () -> Unit = {},
     onOpenPluginSettings: () -> Unit = {},
     currentMode: AgentMode,
@@ -197,6 +199,7 @@ internal fun ChatHeader(
                     onNavigateToTerminal = onNavigateToTerminal,
                     onNavigateToGit = onNavigateToGit,
                     onOpenMcpSettings = onOpenMcpSettings,
+                    onOpenSkillSettings = onOpenSkillSettings,
                     onOpenUsage = onOpenUsage,
                     onOpenPluginSettings = onOpenPluginSettings,
                     pluginEntries = pluginEntries,
@@ -232,6 +235,7 @@ private fun WorkbenchMenuButton(
     onNavigateToTerminal: () -> Unit,
     onNavigateToGit: () -> Unit,
     onOpenMcpSettings: () -> Unit,
+    onOpenSkillSettings: () -> Unit,
     onOpenUsage: () -> Unit,
     onOpenPluginSettings: () -> Unit,
     pluginEntries: List<PluginUiEntry>,
@@ -277,6 +281,15 @@ private fun WorkbenchMenuButton(
                 onClick = {
                     expanded = false
                     onOpenMcpSettings()
+                }
+            )
+            WorkbenchMenuItem(
+                icon = FeatherIcons.Book,
+                label = stringResource(R.string.chat_menu_skills),
+                active = false,
+                onClick = {
+                    expanded = false
+                    onOpenSkillSettings()
                 }
             )
             WorkbenchMenuItem(

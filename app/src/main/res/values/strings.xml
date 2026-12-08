@@ -2541,6 +2541,7 @@
     <string name="card_form_add_param">添加参数</string>
 
     <string name="chat_menu_mcp">MCP 管理</string>
+    <string name="chat_menu_skills">技能管理</string>
     <string name="chat_menu_usage">用量</string>
     <string name="chat_menu_plugins">插件</string>
     <string name="usage_dialog_title">当前用量</string>

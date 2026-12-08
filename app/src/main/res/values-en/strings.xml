@@ -2514,6 +2514,7 @@
     <string name="card_form_add_param">Add Parameter</string>
 
     <string name="chat_menu_mcp">MCP Management</string>
+    <string name="chat_menu_skills">Skill Management</string>
     <string name="chat_menu_usage">Usage</string>
     <string name="chat_menu_plugins">Plugins</string>
     <string name="usage_dialog_title">Current Usage</string>

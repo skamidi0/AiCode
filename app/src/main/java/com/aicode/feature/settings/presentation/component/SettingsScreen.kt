@@ -283,6 +283,8 @@ fun SettingsScreen(
     openMcpInitially: Boolean = false,
     /** 进入时直接落在「插件」分区：聊天页菜单跳转用。 */
     openPluginsInitially: Boolean = false,
+    /** 进入时直接落在「技能」分区：聊天页菜单跳转用。 */
+    openSkillsInitially: Boolean = false,
     /** 从聊天页直达一级分区时，返回直接退出设置页，不先回到设置首页菜单。 */
     directSectionBack: Boolean = false
 ) {
@@ -384,6 +386,7 @@ fun SettingsScreen(
             when {
                 openMcpInitially -> SettingsSection.Mcp
                 openPluginsInitially -> SettingsSection.Plugins
+                openSkillsInitially -> SettingsSection.Skills
                 openProvidersInitially -> SettingsSection.Providers
                 openCharactersInitially -> SettingsSection.Characters
                 else -> SettingsSection.Menu

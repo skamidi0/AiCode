@@ -1083,6 +1083,11 @@ fun AppNavigation(
                                         settingsDirectBack = true
                                         navController.navigate("settings")
                                     },
+                                    onOpenSkillSettings = {
+                                        settingsEntryTarget = "skills"
+                                        settingsDirectBack = true
+                                        navController.navigate("settings")
+                                    },
                                     onOpenCharacterSettings = {
                                         settingsEntryTarget = "characters"
                                         navController.navigate("settings")
@@ -1166,6 +1171,7 @@ fun AppNavigation(
                     openCharactersInitially = settingsEntryTarget == "characters",
                     openMcpInitially = settingsEntryTarget == "mcp",
                     openPluginsInitially = settingsEntryTarget == "plugins",
+                    openSkillsInitially = settingsEntryTarget == "skills",
                     directSectionBack = settingsDirectBack,
                     onNavigateBack = {
                         settingsEntryTarget = null
