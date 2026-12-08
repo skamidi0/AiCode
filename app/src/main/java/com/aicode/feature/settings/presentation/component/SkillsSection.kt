@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,6 +49,7 @@ import compose.icons.FeatherIcons
 import compose.icons.feathericons.Book
 import compose.icons.feathericons.ChevronRight
 import compose.icons.feathericons.Trash2
+import compose.icons.feathericons.X
 
 /**
  * 技能二级页：与「工具授权」一致的折叠分组列表——「当前项目 / 全局」两组各自可折叠，
@@ -78,6 +80,21 @@ internal fun SkillsSection(
             entries.filter { it.scope == SkillScope.PLUGIN }
         )
     }
+
+    var skillQuery by rememberSaveable { mutableStateOf("") }
+    val normalizedQuery = skillQuery.trim().lowercase()
+    val matchesSkill: (SkillUiEntry) -> Boolean = remember(normalizedQuery) {
+        { entry ->
+            normalizedQuery.isEmpty() ||
+                entry.name.contains(normalizedQuery, ignoreCase = true) ||
+                entry.description.contains(normalizedQuery, ignoreCase = true) ||
+                entry.instructions.contains(normalizedQuery, ignoreCase = true)
+        }
+    }
+    val filteredProject = remember(projectSkills, normalizedQuery) { projectSkills.filter(matchesSkill) }
+    val filteredGlobal = remember(globalSkills, normalizedQuery) { globalSkills.filter(matchesSkill) }
+    val filteredPlugin = remember(pluginSkills, normalizedQuery) { pluginSkills.filter(matchesSkill) }
+    val hasMatch = filteredProject.isNotEmpty() || filteredGlobal.isNotEmpty() || filteredPlugin.isNotEmpty()
 
     var showBatchDeleteConfirm by remember { mutableStateOf(false) }
     // 插件技能只读、不可通过技能页批量删除，剔除出全选键集
@@ -150,6 +167,45 @@ internal fun SkillsSection(
                 )
             }
 
+            ModelSearchField(
+                query = skillQuery,
+                onQueryChange = { skillQuery = it },
+                placeholder = stringResource(R.string.skills_search_hint),
+                modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.xs),
+                trailing = if (skillQuery.isNotEmpty()) {
+                    {
+                        IconButton(
+                            onClick = { skillQuery = "" },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                FeatherIcons.X,
+                                contentDescription = stringResource(R.string.common_clear),
+                                tint = MaterialTheme.semanticColors.subtleText,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                } else {
+                    null
+                }
+            )
+
+            if (!hasMatch) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = Spacing.xl, vertical = 48.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = stringResource(R.string.skills_no_match),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            } else {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -161,29 +217,33 @@ internal fun SkillsSection(
                 ),
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm)
             ) {
-            item(key = "project-header", contentType = "header") {
-                CollapsibleGroupHeader(
-                    text = if (projectName != null) {
-                        stringResource(R.string.perm_current_project, projectName)
-                    } else {
-                        stringResource(R.string.perm_current_project_none)
-                    },
-                    expanded = projectExpanded,
-                    onToggle = { projectExpanded = !projectExpanded }
-                )
+            if (filteredProject.isNotEmpty() || skillQuery.isBlank()) {
+                item(key = "project-header", contentType = "header") {
+                    CollapsibleGroupHeader(
+                        text = if (projectName != null) {
+                            stringResource(R.string.perm_current_project, projectName)
+                        } else {
+                            stringResource(R.string.perm_current_project_none)
+                        },
+                        expanded = projectExpanded,
+                        onToggle = { projectExpanded = !projectExpanded }
+                    )
+                }
             }
             if (projectExpanded) {
-                if (projectSkills.isEmpty()) {
-                    item(key = "project-empty", contentType = "empty") {
-                        SettingsGroup { SkillEmptyHint(stringResource(R.string.skills_no_project_skills)) }
+                if (filteredProject.isEmpty()) {
+                    if (skillQuery.isBlank()) {
+                        item(key = "project-empty", contentType = "empty") {
+                            SettingsGroup { SkillEmptyHint(stringResource(R.string.skills_no_project_skills)) }
+                        }
                     }
                 } else {
                     itemsIndexed(
-                        items = projectSkills,
+                        items = filteredProject,
                         key = { _, entry -> "project:${entry.name}" },
                         contentType = { _, _ -> "skill-row" }
                     ) { index, entry ->
-                        LazyGroupItem(index = index, lastIndex = projectSkills.lastIndex) {
+                        LazyGroupItem(index = index, lastIndex = filteredProject.lastIndex) {
                             SkillRow(
                                 entry = entry,
                                 onDelete = { onDelete(entry) },
@@ -197,25 +257,29 @@ internal fun SkillsSection(
                 }
             }
 
-            item(key = "global-header", contentType = "header") {
-                CollapsibleGroupHeader(
-                    text = stringResource(R.string.perm_global),
-                    expanded = globalExpanded,
-                    onToggle = { globalExpanded = !globalExpanded }
-                )
+            if (filteredGlobal.isNotEmpty() || skillQuery.isBlank()) {
+                item(key = "global-header", contentType = "header") {
+                    CollapsibleGroupHeader(
+                        text = stringResource(R.string.perm_global),
+                        expanded = globalExpanded,
+                        onToggle = { globalExpanded = !globalExpanded }
+                    )
+                }
             }
             if (globalExpanded) {
-                if (globalSkills.isEmpty()) {
-                    item(key = "global-empty", contentType = "empty") {
-                        SettingsGroup { SkillEmptyHint(stringResource(R.string.skills_no_global_skills)) }
+                if (filteredGlobal.isEmpty()) {
+                    if (skillQuery.isBlank()) {
+                        item(key = "global-empty", contentType = "empty") {
+                            SettingsGroup { SkillEmptyHint(stringResource(R.string.skills_no_global_skills)) }
+                        }
                     }
                 } else {
                     itemsIndexed(
-                        items = globalSkills,
+                        items = filteredGlobal,
                         key = { _, entry -> "global:${entry.name}" },
                         contentType = { _, _ -> "skill-row" }
                     ) { index, entry ->
-                        LazyGroupItem(index = index, lastIndex = globalSkills.lastIndex) {
+                        LazyGroupItem(index = index, lastIndex = filteredGlobal.lastIndex) {
                             SkillRow(
                                 entry = entry,
                                 onDelete = { onDelete(entry) },
@@ -229,7 +293,7 @@ internal fun SkillsSection(
                 }
             }
 
-            if (pluginSkills.isNotEmpty()) {
+            if (filteredPlugin.isNotEmpty()) {
                 item(key = "plugin-header", contentType = "header") {
                     CollapsibleGroupHeader(
                         text = stringResource(R.string.skills_group_plugin),
@@ -239,11 +303,11 @@ internal fun SkillsSection(
                 }
                 if (pluginExpanded) {
                     itemsIndexed(
-                        items = pluginSkills,
+                        items = filteredPlugin,
                         key = { _, entry -> "plugin:${entry.name}" },
                         contentType = { _, _ -> "skill-row" }
                     ) { index, entry ->
-                        LazyGroupItem(index = index, lastIndex = pluginSkills.lastIndex) {
+                        LazyGroupItem(index = index, lastIndex = filteredPlugin.lastIndex) {
                             SkillRow(
                                 entry = entry,
                                 onDelete = {},
@@ -256,6 +320,7 @@ internal fun SkillsSection(
                     }
                 }
             }
+        }
         }
         }
 
