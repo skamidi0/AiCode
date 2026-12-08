@@ -127,6 +127,7 @@ class VScreenControlGatewayImpl @Inject constructor(
         if (!result.ok) {
             return GatewayResult.Error(result.message, gatewayCode(result.code))
         }
+        manager.updateForeground(result.taskInfo?.topPackage, result.taskInfo?.topActivity)
         return GatewayResult.Launch(
             packageName = packageName,
             launchedOnSecondary = result.onSecondaryDisplay,
@@ -173,6 +174,7 @@ class VScreenControlGatewayImpl @Inject constructor(
     override suspend fun latestFrame(): VScreenFrameInfo? {
         val record = manager.currentRecord()
         val snapshot = backend.captureFrame(record.sessionId) ?: return null
+        manager.applyFrame(snapshot)
         val image = snapshot.bitmap?.let { encodeJpeg(it) }
         return VScreenFrameInfo(
             width = snapshot.logicalWidth,
