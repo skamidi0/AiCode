@@ -71,7 +71,7 @@ class VScreenControlGatewayImpl @Inject constructor(
                     put("rotation", rotation)
                 }
             )
-        return GatewayResult.Error(error.toFriendlyMessage(), gatewayCode(error.name))
+        return GatewayResult.Error(error.toFriendlyMessage(), domainGatewayCode(error.name))
     }
 
     override suspend fun releaseSession(): GatewayResult {
@@ -210,7 +210,7 @@ class VScreenControlGatewayImpl @Inject constructor(
         else -> "VSCREEN_INTERNAL_ERROR"
     }
 
-    private fun gatewayCode(domainCode: String): String = when (domainCode) {
+    private fun domainGatewayCode(domainCode: String): String = when (domainCode) {
         "CAPABILITY_UNAVAILABLE" -> "CAPABILITY_UNAVAILABLE"
         "SESSION_INACTIVE" -> "SESSION_NOT_READY"
         "GENERATION_EXPIRED" -> "GENERATION_STALE"
