@@ -287,7 +287,10 @@ class VScreenFloatingService : Service() {
     }
 
     private fun removeViews() {
-        rootView?.let { runCatching { windowManager.removeView(it) } }
+        rootView?.let { root ->
+            runCatching { windowManager.removeView(root) }
+            root.removeAllViews()
+        }
         rootView = null
         panelView = null
         ballView = null
@@ -357,7 +360,7 @@ class VScreenFloatingService : Service() {
             setOnTouchListener { _, event -> handleBodyTouch(event) }
             contentDescription = "虚拟屏预览悬浮球，拖动移动，点击展开"
             val lp = FrameLayout.LayoutParams(dp(BALL_SIZE_DP), dp(BALL_SIZE_DP))
-            root.addView(this, lp)
+            layoutParams = lp
         }
     }
 
