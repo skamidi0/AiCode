@@ -13,6 +13,7 @@ import com.aicode.feature.vscreen.backend.ShizukuVScreenBackend
 import com.aicode.feature.vscreen.backend.VScreenBackend
 import com.aicode.feature.vscreen.backend.VScreenCapability
 import com.aicode.feature.vscreen.backend.VScreenInputInjector
+import com.aicode.feature.vscreen.backend.VScreenNodeReader
 import com.aicode.feature.vscreen.data.VScreenSettingsRepository
 import com.aicode.feature.vscreen.domain.VScreenProtectedPackages
 import com.aicode.feature.vscreen.domain.VScreenSessionManager
@@ -148,14 +149,20 @@ class VScreenControlGatewayImpl @Inject constructor(
         if (VScreenCapability.NODE_READ !in record.capabilities) {
             return GatewayResult.Error("当前后端不提供副屏节点读取能力。", "CAPABILITY_UNAVAILABLE")
         }
-        val tasks = backend.queryTasks(record.sessionId)
+        if (!VScreenNodeReader.isReady()) {
+            return GatewayResult.Error(
+                "副屏无障碍服务尚未连接，节点读取不可用。",
+                BackendResult.CODE_A11Y_NOT_READY
+            )
+        }
+        val nodes = VScreenNodeReader.readNodes(record.displayId)
         return GatewayResult.NodeList(
-            tasks.map { info ->
+            nodes.map { snapshot ->
                 GatewayResult.NodeEntry(
-                    nodeId = info.taskId.toString(),
-                    role = "task",
-                    label = info.topPackage ?: "",
-                    bounds = null
+                    nodeId = snapshot.nodeId,
+                    role = snapshot.role,
+                    label = snapshot.label,
+                    bounds = snapshot.bounds
                 )
             }
         )
@@ -170,8 +177,16 @@ class VScreenControlGatewayImpl @Inject constructor(
     override suspend fun longPress(x: Int, y: Int, durationMs: Int): GatewayResult =
         withInjector { injector -> injector.longPress(x, y, durationMs) }
 
-    override suspend fun inputText(text: String, replace: Boolean): GatewayResult =
-        GatewayResult.Error("当前后端不提供文本定向输入能力。", "CAPABILITY_UNAVAILABLE")
+    override suspend fun inputText(text: String, replace: Boolean): GatewayResult {
+        val record = manager.currentRecord()
+        // 优先走无障碍 SET_TEXT：直接写入焦点输入框、保留中文等字符；服务未连接或无匹配节点时回退按键事件注入。
+        if (VScreenCapability.NODE_READ in record.capabilities && VScreenNodeReader.isReady()) {
+            if (VScreenNodeReader.setTextOnEditable(record.displayId, text, replace)) {
+                return GatewayResult.Success(JsonPrimitive("文本已写入副屏输入框。"))
+            }
+        }
+        return withInjector { injector -> injector.inputText(text, replace) }
+    }
 
     override suspend fun keyEvent(keycode: String): GatewayResult {
         val androidKey = resolveKeycode(keycode)
@@ -238,6 +253,8 @@ class VScreenControlGatewayImpl @Inject constructor(
         BackendResult.CODE_LAUNCHED_ON_MAIN_DISPLAY -> "LAUNCHED_ON_MAIN_DISPLAY"
         BackendResult.CODE_DISPLAY_REJECTED -> "DISPLAY_REJECTED"
         BackendResult.CODE_UNAVAILABLE -> "SESSION_NOT_READY"
+        BackendResult.CODE_INPUT_INJECT_FAILED -> "INPUT_INJECT_FAILED"
+        BackendResult.CODE_A11Y_NOT_READY -> "A11Y_NOT_READY"
         else -> "VSCREEN_INTERNAL_ERROR"
     }
 

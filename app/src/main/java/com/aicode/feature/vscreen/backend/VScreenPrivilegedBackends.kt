@@ -1,6 +1,7 @@
 package com.aicode.feature.vscreen.backend
 
 import android.content.Context
+import com.aicode.core.util.FileLogger
 import com.aicode.feature.agent.domain.shizuku.ShizukuManager
 import com.aicode.feature.agent.domain.shizuku.ShizukuState
 import kotlinx.coroutines.Dispatchers
@@ -88,10 +89,15 @@ class ShizukuVScreenBackend @Inject constructor(
     override fun probe(): BackendCapabilities {
         val shellReady = shizukuManager.state.value == ShizukuState.READY
         val base = super.probe()
+        val supported = if (shellReady) {
+            base.supported + VScreenCapability.INPUT_INJECT + VScreenCapability.NODE_READ
+        } else {
+            emptySet()
+        }
         return base.copy(
             type = VScreenBackendType.SHIZUKU,
             available = shellReady && base.available,
-            supported = if (shellReady) base.supported else emptySet(),
+            supported = supported,
             diagnostics = base.diagnostics + (DIAG_SHELL_READY to shellReady.toString())
         )
     }
@@ -130,22 +136,18 @@ class ShizukuVScreenBackend @Inject constructor(
             )
         }
 
-        runBlocking(Dispatchers.IO) { delay(LAUNCH_SETTLE_MS) }
-        val tasks = queryTasks(sessionId)
-        val task = tasks.firstOrNull { it.topPackage == packageName || it.topActivity?.startsWith("$packageName/") == true }
-        if (task != null) {
-            return LaunchAppResult(
-                ok = true, taskInfo = task, onSecondaryDisplay = true,
-                code = BackendResult.CODE_OK, message = "应用已启动到副屏。"
-            )
+        // 冷启动瞬间任务可能尚未在 dumpsys 中完成归类；在短窗口内多次查询，避免首次快照未命中即误报主屏。
+        val matchedTask = runBlocking(Dispatchers.IO) {
+            repeat(LAUNCH_POLL_ATTEMPTS) { attempt ->
+                if (attempt > 0) delay(LAUNCH_POLL_INTERVAL_MS) else delay(LAUNCH_FIRST_SETTLE_MS)
+                val task = queryTasks(sessionId).firstOrNull { matchesTargetTask(it, packageName) }
+                if (task != null) return@runBlocking task
+            }
+            null
         }
-        // 启动瞬间任务可能尚未在 dumpsys 中完成归类；短暂重试后再判定落点，避免冷启动误报主屏。
-        runBlocking(Dispatchers.IO) { delay(LAUNCH_RETRY_DELAY_MS) }
-        val retryTasks = queryTasks(sessionId)
-        val retryTask = retryTasks.firstOrNull { it.topPackage == packageName || it.topActivity?.startsWith("$packageName/") == true }
-        return if (retryTask != null) {
+        return if (matchedTask != null) {
             LaunchAppResult(
-                ok = true, taskInfo = retryTask, onSecondaryDisplay = true,
+                ok = true, taskInfo = matchedTask, onSecondaryDisplay = true,
                 code = BackendResult.CODE_OK, message = "应用已启动到副屏。"
             )
         } else {
@@ -155,6 +157,15 @@ class ShizukuVScreenBackend @Inject constructor(
                 message = "未在副屏任务列表中校验到目标应用，已按落点校验失败处理。"
             )
         }
+    }
+
+    override fun inputInjector(sessionId: String): VScreenInputInjector {
+        if (shizukuNotReady() || owner.displayId <= 0) return UnavailableInputInjector()
+        return ReflectionInputInjector(
+            displayId = { owner.displayId },
+            logicalWidth = { owner.logicalWidthPx },
+            logicalHeight = { owner.logicalHeightPx }
+        )
     }
 
     override fun queryTasks(sessionId: String): List<VScreenTaskInfo> {
@@ -175,35 +186,86 @@ class ShizukuVScreenBackend @Inject constructor(
         code = BackendResult.CODE_CAPABILITY_UNAVAILABLE, message = message
     )
 
+    private fun matchesTargetTask(task: VScreenTaskInfo, packageName: String): Boolean {
+        if (task.topPackage == packageName) return true
+        val activity = task.topActivity ?: return false
+        if (activity.startsWith("$packageName/")) return true
+        if ("/" in activity) {
+            val activityPkg = activity.substringBefore('/')
+            return activityPkg == packageName
+        }
+        // 兼容 dumpsys 组件打印全限定类名（package.Class）的记录。
+        return packageName.isNotBlank() && activity.startsWith("$packageName.")
+    }
+
     private fun parseTasks(output: String, displayId: Int): List<VScreenTaskInfo> {
         val taskRegex = Regex("#(\\d+)")
-        val displayRegex = Regex("mDisplayId=(\\d+)")
-        val componentRegex = Regex("([A-Za-z0-9_.]+)/([A-Za-z0-9_.$]+)")
+        val displayIdRegex = Regex("(?:mDisplayId|displayId|Display)\\s*[=:]\\s*(\\d+)")
+        val componentRegex = Regex("([A-Za-z0-9_][A-Za-z0-9_.]*)/([A-Za-z0-9_.$]+)")
+        val results = mutableListOf<VScreenTaskInfo>()
         var currentTaskId: Int? = null
         var currentDisplayId: Int? = null
-        return output.lineSequence().mapNotNull { line ->
-            taskRegex.find(line)?.groupValues?.get(1)?.toIntOrNull()?.let { taskId ->
-                currentTaskId = taskId
-                currentDisplayId = null
+        var currentPackage: String? = null
+        var currentActivity: String? = null
+
+        fun flushTask() {
+            val taskId = currentTaskId
+            val taskDisplay = currentDisplayId
+            val activity = currentActivity
+            if (taskId != null && taskDisplay != null && activity != null && taskDisplay == displayId) {
+                results.add(
+                    VScreenTaskInfo(
+                        taskId = taskId,
+                        displayId = taskDisplay,
+                        topPackage = currentPackage,
+                        topActivity = activity
+                    )
+                )
             }
-            displayRegex.find(line)?.groupValues?.get(1)?.toIntOrNull()?.let { currentDisplayId = it }
-            val component = componentRegex.find(line) ?: return@mapNotNull null
-            val taskId = currentTaskId ?: return@mapNotNull null
-            val taskDisplay = currentDisplayId ?: return@mapNotNull null
-            if (taskDisplay != displayId) return@mapNotNull null
-            VScreenTaskInfo(
-                taskId = taskId,
-                displayId = taskDisplay,
-                topPackage = component.groupValues.getOrNull(1),
-                topActivity = component.groupValues.getOrNull(0)
-            )
-        }.toList()
+        }
+
+        output.lineSequence().forEach { rawLine ->
+            val line = rawLine.trim()
+            if (line.isEmpty()) return@forEach
+            runCatching {
+                val taskMatch = taskRegex.find(line)
+                if (taskMatch != null) {
+                    flushTask()
+                    currentTaskId = taskMatch.groupValues.getOrNull(1)?.toIntOrNull()
+                    currentDisplayId = null
+                    currentPackage = null
+                    currentActivity = null
+                }
+
+                val displayMatch = displayIdRegex.find(line)
+                if (displayMatch != null) {
+                    currentDisplayId = displayMatch.groupValues.getOrNull(1)?.toIntOrNull()
+                }
+
+                val componentMatch = componentRegex.find(line)
+                if (componentMatch != null) {
+                    val pkg = componentMatch.groupValues.getOrNull(1)
+                    val activityClass = componentMatch.groupValues.getOrNull(2)
+                    currentPackage = pkg
+                    currentActivity = when {
+                        pkg != null && activityClass != null -> "$pkg/$activityClass"
+                        else -> componentMatch.groupValues.getOrNull(0)
+                    }
+                }
+            }.onFailure {
+                FileLogger.w(TAG, "dumpsys task line skipped: ${it.message}")
+            }
+        }
+        flushTask()
+        return results
     }
 
     private companion object {
+        const val TAG = "ShizukuVScreenBackend"
         const val DEFAULT_TIMEOUT_MS = 120_000L
-        const val LAUNCH_SETTLE_MS = 700L
-        const val LAUNCH_RETRY_DELAY_MS = 350L
+        const val LAUNCH_POLL_ATTEMPTS = 4
+        const val LAUNCH_FIRST_SETTLE_MS = 350L
+        const val LAUNCH_POLL_INTERVAL_MS = 350L
         const val MAX_DETAIL_CHARS = 300
         const val DIAG_SHELL_READY = "shellReady"
     }

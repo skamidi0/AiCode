@@ -2576,6 +2576,7 @@
     <string name="plugin_text_action_desc">插件动作</string>
     <string name="project_tools_all_settings">全部配置</string>
     <string name="phone_accessibility_description">允许 SKML 通过无障碍服务读取当前屏幕并在用户每次确认后模拟点击、滑动和输入，用于 AI 手机控制。不会自动解锁、填写支付码或读取密码。</string>
+    <string name="vscreen_accessibility_description">仅读取虚拟副屏上的界面节点供 AI 识别与操作，不派发触摸手势；不会读取密码框内容、不收集输入文本以外的敏感信息。</string>
     <string name="settings_phone_control_title">AI 手机控制与悬浮窗</string>
     <string name="settings_overlay_enabled">显示 Agent 悬浮球</string>
     <string name="settings_phone_control_enabled">启用无障碍手机控制</string>

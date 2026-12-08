@@ -22,6 +22,12 @@ interface VScreenInputInjector {
 
     /** 全局按键；[keycode] 对应 [android.view.KeyEvent] 常量。 */
     fun keyEvent(keycode: Int): BackendResult
+
+    /**
+     * 向目标副屏注入文本。[replace] 为 true 时先尽力清空既有输入，再写入字符事件；
+     * 字符由虚拟键盘字符表映射为按键事件，无法映射的字符按失败处理。
+     */
+    fun inputText(text: String, replace: Boolean): BackendResult
 }
 
 /** 不可用注入器：所有方法统一返回能力缺失，避免上层误判输入已下发。 */
@@ -33,6 +39,7 @@ class UnavailableInputInjector(
     override fun swipe(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Int): BackendResult = unavailable()
     override fun longPress(x: Int, y: Int, durationMs: Int): BackendResult = unavailable()
     override fun keyEvent(keycode: Int): BackendResult = unavailable()
+    override fun inputText(text: String, replace: Boolean): BackendResult = unavailable()
 
     private fun unavailable(): BackendResult =
         BackendResult.Fail(

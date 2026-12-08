@@ -100,6 +100,12 @@ sealed class BackendResult {
         const val CODE_LAUNCHED_ON_MAIN_DISPLAY = "LAUNCHED_ON_MAIN_DISPLAY"
         const val CODE_DISPLAY_REJECTED = "DISPLAY_REJECTED"
         const val CODE_UNAVAILABLE = "BACKEND_UNAVAILABLE"
+
+        /** 定向输入事件反射/注入调用失败（反射缺失、注入返回 false、坐标越界等）；不得伪造成功。 */
+        const val CODE_INPUT_INJECT_FAILED = "INPUT_INJECT_FAILED"
+
+        /** 副屏无障碍服务尚未连接，节点读取与定向 SET_TEXT 不可用。 */
+        const val CODE_A11Y_NOT_READY = "A11Y_NOT_READY"
     }
 }
 

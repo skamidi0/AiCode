@@ -37,8 +37,8 @@ data class DisplayCreateResult(
  *   低于 28 回退旧版 `createVirtualDisplay` 重载；
  * - Surface 来自常驻 [ImageReader]；专用 [HandlerThread] 持续排空帧队列，
  *   预览降帧只降低 UI 分发节奏，绝不停止帧泵，避免 Producer 队列堵塞导致 Display 休眠；
- * - 只保留最新 Bitmap 与帧元信息（frameVersion / lastFrameAtMs / rotation / 逻辑宽高），
- *   不堆积历史帧；
+ * - 只保留最新 Bitmap 与帧元信息（frameVersion / capturedAtMs / rotation / 逻辑宽高），
+ *   不堆积历史帧；frameVersion 与 capturedAtMs 仅在快照实际派发时更新；
  * - 旋转与 Letterbox 坐标映射委托给纯函数 [VScreenGeometry]。
  *
  * 本类不具备 Root / Shizuku 特权：进程内 Display 在普通权限设备上可能被系统限制，
@@ -217,6 +217,14 @@ class InProcessDisplayOwner @Inject constructor(
         expanded = isExpanded
     }
 
+    /** 当前虚拟显示的逻辑宽度（px，输入坐标系）；旋转互换由 [VScreenGeometry.logicalSize] 计算。 */
+    val logicalWidthPx: Int
+        get() = VScreenGeometry.logicalSize(physicalWidth, physicalHeight, sessionRotation).first
+
+    /** 当前虚拟显示的逻辑高度（px，输入坐标系）。 */
+    val logicalHeightPx: Int
+        get() = VScreenGeometry.logicalSize(physicalWidth, physicalHeight, sessionRotation).second
+
     /** 物理帧坐标 → 输入逻辑坐标（委托纯函数映射）。 */
     fun frameToInput(x: Float, y: Float, viewWidth: Int, viewHeight: Int) =
         VScreenGeometry.frameToInput(
@@ -253,6 +261,10 @@ class InProcessDisplayOwner @Inject constructor(
                 bitmap
             }
 
+            // 节流只降低快照分发节奏；ImageReader 回调与 acquireLatestImage 仍在每帧执行，
+            // 帧泵不会被收起态间隔停住。首帧（latestFrame.bitmap == null）无条件派发；
+            // 被节流跳过的新帧不进入历史队列，下一次派发时只替换当前最新快照。frameVersion
+            // 与 capturedAtMs 只随实际派发更新，跳过帧沿用已有快照版本与时间戳。
             val now = System.currentTimeMillis()
             val minIntervalMs = if (expanded) FRAME_INTERVAL_EXPANDED_MS else FRAME_INTERVAL_COLLAPSED_MS
             val shouldDispatch = now - lastDispatchAtMs >= minIntervalMs || latestFrame?.bitmap == null
@@ -268,6 +280,8 @@ class InProcessDisplayOwner @Inject constructor(
                     logicalWidth = logicalW,
                     logicalHeight = logicalH
                 )
+            } else {
+                cropped.recycle()
             }
         } catch (t: Throwable) {
             FileLogger.w(TAG, "frame drain failed: ${t.message}")
@@ -310,6 +324,6 @@ class InProcessDisplayOwner @Inject constructor(
         const val MIN_DIMENSION = 240
         const val MIN_DENSITY = 120
         const val FRAME_INTERVAL_EXPANDED_MS = 16L
-        const val FRAME_INTERVAL_COLLAPSED_MS = 120L
+        const val FRAME_INTERVAL_COLLAPSED_MS = 60L
     }
 }
