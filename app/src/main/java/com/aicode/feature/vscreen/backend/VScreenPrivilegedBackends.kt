@@ -133,9 +133,19 @@ class ShizukuVScreenBackend @Inject constructor(
         runBlocking(Dispatchers.IO) { delay(LAUNCH_SETTLE_MS) }
         val tasks = queryTasks(sessionId)
         val task = tasks.firstOrNull { it.topPackage == packageName || it.topActivity?.startsWith("$packageName/") == true }
-        return if (task != null) {
-            LaunchAppResult(
+        if (task != null) {
+            return LaunchAppResult(
                 ok = true, taskInfo = task, onSecondaryDisplay = true,
+                code = BackendResult.CODE_OK, message = "应用已启动到副屏。"
+            )
+        }
+        // 启动瞬间任务可能尚未在 dumpsys 中完成归类；短暂重试后再判定落点，避免冷启动误报主屏。
+        runBlocking(Dispatchers.IO) { delay(LAUNCH_RETRY_DELAY_MS) }
+        val retryTasks = queryTasks(sessionId)
+        val retryTask = retryTasks.firstOrNull { it.topPackage == packageName || it.topActivity?.startsWith("$packageName/") == true }
+        return if (retryTask != null) {
+            LaunchAppResult(
+                ok = true, taskInfo = retryTask, onSecondaryDisplay = true,
                 code = BackendResult.CODE_OK, message = "应用已启动到副屏。"
             )
         } else {
@@ -193,6 +203,7 @@ class ShizukuVScreenBackend @Inject constructor(
     private companion object {
         const val DEFAULT_TIMEOUT_MS = 120_000L
         const val LAUNCH_SETTLE_MS = 700L
+        const val LAUNCH_RETRY_DELAY_MS = 350L
         const val MAX_DETAIL_CHARS = 300
         const val DIAG_SHELL_READY = "shellReady"
     }

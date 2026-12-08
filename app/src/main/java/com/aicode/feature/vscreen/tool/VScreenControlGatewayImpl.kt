@@ -15,9 +15,11 @@ import com.aicode.feature.vscreen.backend.VScreenCapability
 import com.aicode.feature.vscreen.backend.VScreenInputInjector
 import com.aicode.feature.vscreen.data.VScreenSettingsRepository
 import com.aicode.feature.vscreen.domain.VScreenProtectedPackages
+import com.aicode.feature.vscreen.domain.VScreenSessionController
 import com.aicode.feature.vscreen.domain.VScreenSessionManager
 import com.aicode.feature.vscreen.domain.VScreenSessionState
 import com.aicode.feature.vscreen.domain.toFriendlyMessage
+import com.aicode.feature.vscreen.overlay.VScreenFloatingService
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -39,6 +41,7 @@ class VScreenControlGatewayImpl @Inject constructor(
     private val shizukuBackend: ShizukuVScreenBackend,
     private val rootBackend: RootVScreenBackend,
     private val settings: VScreenSettingsRepository,
+    private val sessionController: VScreenSessionController,
     @ApplicationContext private val context: Context
 ) : VScreenControlGateway {
 
@@ -77,6 +80,8 @@ class VScreenControlGatewayImpl @Inject constructor(
     }
 
     override suspend fun createSession(width: Int, height: Int, density: Int, rotation: Int): GatewayResult {
+        attachOverlayController()
+        VScreenFloatingService.show(context)
         val error = manager.startSession(width, height, density, rotation)
             ?: return GatewayResult.Success(
                 buildJsonObject {
@@ -85,16 +90,19 @@ class VScreenControlGatewayImpl @Inject constructor(
                     put("rotation", rotation)
                 }
             )
+        VScreenFloatingService.hide(context)
         return GatewayResult.Error(error.toFriendlyMessage(), domainGatewayCode(error.name))
     }
 
     override suspend fun releaseSession(): GatewayResult {
         manager.stop()
+        VScreenFloatingService.hide(context)
         return GatewayResult.Success(JsonPrimitive("虚拟屏会话已释放"))
     }
 
     override suspend fun stopSession(): GatewayResult {
         manager.stop()
+        VScreenFloatingService.hide(context)
         return GatewayResult.Success(JsonPrimitive("虚拟屏当前动作已停止"))
     }
 
@@ -199,6 +207,13 @@ class VScreenControlGatewayImpl @Inject constructor(
     }
 
     // ── 内部辅助 ──────────────────────────────────────────────────────────────
+
+    private fun attachOverlayController() {
+        runCatching {
+            // 悬浮窗服务通过静态引用读取控制器；网关创建会话前先挂载，避免服务启动时控制器为空。
+            VScreenFloatingService.attachController(sessionController)
+        }
+    }
 
     private fun withInjector(block: (VScreenInputInjector) -> BackendResult): GatewayResult {
         manager.touchActivity()

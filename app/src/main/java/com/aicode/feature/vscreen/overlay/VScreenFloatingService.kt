@@ -106,13 +106,14 @@ class VScreenFloatingService : Service() {
     lateinit var controlGateway: VScreenControlGateway
 
     /**
-     * 会话控制器挂载点。后续任务由会话管理器在服务启动后注入；本服务不通过 Hilt 绑定该接口，
-     * 避免在后端会话实现落地前产生未满足的 DI 依赖。控制器为空时 UI 使用默认 [VScreenOverlayState]。
+     * 会话控制器挂载点。服务启动前由网关先写入静态引用；服务实例创建后再同步到实例字段，
+     * 避免控制器为空导致接管、交还、停止按钮按默认隐藏。
      */
     @Volatile
     var sessionController: VScreenSessionController? = null
         set(value) {
             field = value
+            attachedController = value
             value?.let { controller ->
                 scope.launch {
                     controller.overlayState.collectLatest { renderOverlayState(it) }
@@ -122,6 +123,15 @@ class VScreenFloatingService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val handler = Handler(Looper.getMainLooper())
+
+    companion object {
+        @Volatile
+        private var attachedController: VScreenSessionController? = null
+
+        fun attachController(controller: VScreenSessionController) {
+            attachedController = controller
+        }
+    }
     private val windowManager: WindowManager by lazy {
         getSystemService(WINDOW_SERVICE) as WindowManager
     }
@@ -191,6 +201,7 @@ class VScreenFloatingService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        sessionController = attachedController
         topInsetPx = statusBarHeightPx()
         createChannel()
         currentSettings = settingsRepository.snapshot
