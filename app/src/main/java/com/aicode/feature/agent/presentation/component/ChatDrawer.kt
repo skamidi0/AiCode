@@ -98,10 +98,10 @@ import com.aicode.core.ui.SegmentedTabs
 import com.aicode.core.ui.SelectionActionDangerButton
 import com.aicode.core.ui.rememberImeBottomInset
 import com.aicode.core.ui.rememberSaveableListSelectionState
+import com.aicode.feature.settings.presentation.component.CollapsibleGroupHeader
 import com.aicode.feature.settings.presentation.component.ModelSearchField
 import com.aicode.feature.settings.presentation.component.SettingsDivider
 import com.aicode.feature.settings.presentation.component.SettingsGroup
-import com.aicode.feature.settings.presentation.component.SettingsGroupHeader
 import com.aicode.feature.settings.presentation.component.SettingsRow
 import com.aicode.feature.settings.presentation.component.settingsPageBackground
 import com.aicode.feature.agent.domain.model.ChatSession
@@ -249,6 +249,7 @@ fun ChatDrawerContent(
     var pendingExternalRename by remember { mutableStateOf<ExternalSessionSummary?>(null) }
     var menuExternalSession by remember { mutableStateOf<ExternalSessionSummary?>(null) }
     var showAllPlugins by remember { mutableStateOf(false) }
+    var pluginsExpanded by rememberSaveable { mutableStateOf(true) }
     val listState = rememberLazyListState()
 
     val allSessionIds: List<String> = remember(sessions, subSessionsByParent) {
@@ -389,24 +390,34 @@ fun ChatDrawerContent(
         }
 
         if (pluginEntries.isNotEmpty()) {
-            SettingsGroupHeader(text = stringResource(R.string.settings_plugins))
-            SettingsGroup {
-                pluginEntries.take(3).forEachIndexed { index, entry ->
-                    if (index > 0) SettingsDivider()
-                    SettingsRow(
-                        icon = pluginPageIcon(entry.icon),
-                        title = entry.title.resolve(pluginLanguageTag),
-                        subtitle = stringResource(R.string.plugins_ext_entry_subtitle, entry.pluginId),
-                        onClick = { onPluginEntry(entry) }
-                    )
-                }
-                if (pluginEntries.size > 3) {
-                    SettingsDivider()
-                    SettingsRow(
-                        icon = FeatherIcons.ChevronRight,
-                        title = stringResource(R.string.plugins_more_in_drawer),
-                        onClick = { showAllPlugins = true }
-                    )
+            CollapsibleGroupHeader(
+                text = stringResource(R.string.settings_plugins),
+                expanded = pluginsExpanded,
+                onToggle = { pluginsExpanded = !pluginsExpanded }
+            )
+            AnimatedVisibility(
+                visible = pluginsExpanded,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                SettingsGroup {
+                    pluginEntries.take(3).forEachIndexed { index, entry ->
+                        if (index > 0) SettingsDivider()
+                        SettingsRow(
+                            icon = pluginPageIcon(entry.icon),
+                            title = entry.title.resolve(pluginLanguageTag),
+                            subtitle = stringResource(R.string.plugins_ext_entry_subtitle, entry.pluginId),
+                            onClick = { onPluginEntry(entry) }
+                        )
+                    }
+                    if (pluginEntries.size > 3) {
+                        SettingsDivider()
+                        SettingsRow(
+                            icon = FeatherIcons.ChevronRight,
+                            title = stringResource(R.string.plugins_more_in_drawer),
+                            onClick = { showAllPlugins = true }
+                        )
+                    }
                 }
             }
         }
