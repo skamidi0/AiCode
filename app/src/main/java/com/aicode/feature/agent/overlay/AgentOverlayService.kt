@@ -90,6 +90,7 @@ class AgentOverlayService : Service() {
     private var foreground = true
     private var settingsLoaded = false
     private var currentSettings = PhoneControlSettings()
+    private var topInsetPx = 0
 
     private val lifecycleObserver = object : DefaultLifecycleObserver {
         override fun onStart(owner: LifecycleOwner) {
@@ -105,6 +106,7 @@ class AgentOverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        topInsetPx = statusBarHeightPx()
         createChannel()
         currentSettings = settingsRepository.snapshot
         settingsLoaded = currentSettings != PhoneControlSettings()
@@ -187,6 +189,7 @@ class AgentOverlayService : Service() {
             removeViews()
             return
         }
+        reclampExistingViews()
         if (ballView == null && panelView == null) showBall()
         renderAgent(agentStatus.state.value)
         renderPhone(phoneStatus.state.value)
@@ -214,7 +217,7 @@ class AgentOverlayService : Service() {
             setOnTouchListener { _, event -> handleBallTouch(event); false }
             contentDescription = "Agent 悬浮窗，拖动移动位置，点击展开或收起，长按关闭"
         }
-        val minTop = statusBarHeightPx() + dp(12)
+        val minTop = topInsetPx + dp(12)
         val params = WindowManager.LayoutParams(
             size,
             size,
@@ -223,8 +226,8 @@ class AgentOverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = if (currentSettings.overlayX >= 0) currentSettings.overlayX else dp(12)
-            y = if (currentSettings.overlayY >= 0) currentSettings.overlayY else minTop
+            x = currentSettings.overlayX.coerceAtLeast(0).takeIf { currentSettings.overlayX >= 0 } ?: dp(12)
+            y = currentSettings.overlayY.coerceAtLeast(minTop).takeIf { currentSettings.overlayY >= 0 } ?: minTop
         }
         runCatching { windowManager.addView(ball, params) }
             .onFailure { FileLogger.w(TAG, "添加悬浮球失败", it); stopSelf() }
@@ -237,6 +240,7 @@ class AgentOverlayService : Service() {
     private fun handleBallTouch(event: MotionEvent) {
         val ball = ballView ?: return
         val params = ball.layoutParams as? WindowManager.LayoutParams ?: return
+        val minTop = topInsetPx + dp(12)
         when (event.action) {
             MotionEvent.ACTION_DOWN -> {
                 touchStartX = event.rawX
@@ -252,6 +256,7 @@ class AgentOverlayService : Service() {
                 if (dragging) {
                     params.x = initialX + dx
                     params.y = initialY + dy
+                    clampOverlayPosition(params, ball, minTop)
                     runCatching { windowManager.updateViewLayout(ball, params) }
                 }
             }
@@ -267,7 +272,7 @@ class AgentOverlayService : Service() {
     private fun handlePanelTouch(event: MotionEvent) {
         val panel = panelView ?: return
         val params = panel.layoutParams as? WindowManager.LayoutParams ?: return
-        val minTop = statusBarHeightPx() + dp(12)
+        val minTop = topInsetPx + dp(12)
         when (event.action) {
             MotionEvent.ACTION_DOWN -> {
                 panelTouchStartX = event.rawX
@@ -434,7 +439,7 @@ class AgentOverlayService : Service() {
             dp(38)
         ).apply { topMargin = dp(10) })
 
-        val minTop = statusBarHeightPx() + dp(12)
+        val minTop = topInsetPx + dp(12)
         val panelWidth = resources.displayMetrics.widthPixels - dp(32)
         val params = WindowManager.LayoutParams(
             panelWidth,
@@ -444,8 +449,8 @@ class AgentOverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = if (currentSettings.overlayX >= 0) currentSettings.overlayX else dp(16)
-            y = if (currentSettings.overlayY >= 0) currentSettings.overlayY else minTop
+            x = currentSettings.overlayX.coerceAtLeast(0).takeIf { currentSettings.overlayX >= 0 } ?: dp(16)
+            y = currentSettings.overlayY.coerceAtLeast(minTop).takeIf { currentSettings.overlayY >= 0 } ?: minTop
         }
         runCatching { windowManager.addView(panel, params) }
             .onFailure { FileLogger.w(TAG, "添加悬浮面板失败", it); stopSelf() }
@@ -596,6 +601,22 @@ class AgentOverlayService : Service() {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
         runCatching { startActivity(intent) }
+    }
+
+    private fun reclampExistingViews() {
+        val minTop = topInsetPx + dp(12)
+        ballView?.let { view ->
+            (view.layoutParams as? WindowManager.LayoutParams)?.let { params ->
+                clampOverlayPosition(params, view, minTop)
+                runCatching { windowManager.updateViewLayout(view, params) }
+            }
+        }
+        panelView?.let { view ->
+            (view.layoutParams as? WindowManager.LayoutParams)?.let { params ->
+                clampOverlayPosition(params, view, minTop)
+                runCatching { windowManager.updateViewLayout(view, params) }
+            }
+        }
     }
 
     private fun removeViews() {
