@@ -1,54 +1,49 @@
 package com.aicode.feature.phonecontrol.domain
 
 import android.content.Context
-import com.aicode.core.util.FileLogger
 import com.aicode.feature.agent.domain.shizuku.ShizukuManager
-import com.aicode.feature.root.domain.RootShell
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * 通过 Shizuku/Sui 或 Root 授予手机控制所需的系统级权限。
+ * 授予 [android.Manifest.permission.WRITE_SECURE_SETTINGS] 的四种提权方式。
  *
- * - WRITE_SECURE_SETTINGS：允许把无障碍服务写回系统 enabled_accessibility_services。
- * - SYSTEM_ALERT_WINDOW appops：允许悬浮窗直接显示，不必逐台手点系统悬浮窗页。
+ * 该权限授予后，[A11yKeeper] 才能把无障碍服务写回系统 `enabled_accessibility_services`。
+ * - shizuku / sui：复用 [ShizukuManager]（Shizuku 以 adb shell 身份执行；Sui 是 Shizuku 的实现）。
+ * - root：`su -c pm grant`。
+ * - adb：输出标准命令，由用户在已连接的 adb（电脑或无线调试）执行；若本机 Shizuku 就绪亦可直接走它。
  */
 object PermissionGranter {
-    private const val TAG = "PermissionGranter"
-    private const val COMMAND_TIMEOUT_MS = 30_000L
 
-    fun secureSettingsCommand(packageName: String): String =
+    /** 授予命令（shell 语法）。 */
+    fun grantCommand(packageName: String): String =
         "pm grant $packageName android.permission.WRITE_SECURE_SETTINGS"
 
-    fun overlayAppOpsCommand(packageName: String): String =
-        "appops set $packageName SYSTEM_ALERT_WINDOW allow"
+    /** 标准 adb 命令（供用户在电脑/无线调试执行）。 */
+    fun adbCommand(packageName: String): String =
+        "adb shell ${grantCommand(packageName)}"
 
-    fun grantCommand(packageName: String): String =
-        "${secureSettingsCommand(packageName)}; ${overlayAppOpsCommand(packageName)}"
-
-    /** Shizuku/Sui 以 adb shell 身份执行授权命令。 */
+    /** 经 Shizuku（或 Sui）执行 `pm grant`；需 Shizuku 就绪。 */
     suspend fun grantViaShizuku(
         shizukuManager: ShizukuManager,
         packageName: String
     ): Result<Boolean> = runCatching {
-        val result = shizukuManager.runCommand(grantCommand(packageName), COMMAND_TIMEOUT_MS)
-        if (result.exitCode != 0) {
-            FileLogger.w(TAG, "Shizuku 授权命令退出码 ${result.exitCode}: ${result.output.take(300)}")
-        }
+        val result = shizukuManager.runCommand(
+            command = grantCommand(packageName),
+            timeoutMs = 30_000L
+        )
         result.exitCode == 0
     }
 
-    /** Root 以 uid 0 执行授权命令。 */
+    /** 经 root 执行 `su -c pm grant`；需设备已 root（Magisk/KernelSU 等）。 */
     suspend fun grantViaRoot(context: Context, packageName: String): Result<Boolean> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val status = RootShell.detect(force = true)
-                if (!status.ready) return@runCatching false
-                val result = RootShell.run(grantCommand(packageName), COMMAND_TIMEOUT_MS)
-                if (result.exitCode != 0) {
-                    FileLogger.w(TAG, "Root 授权命令退出码 ${result.exitCode}: ${result.output.take(300)}")
-                }
-                result.exitCode == 0
+                val process = ProcessBuilder(
+                    "su", "-c", grantCommand(packageName)
+                ).redirectErrorStream(true).start()
+                val exit = process.waitFor()
+                exit == 0
             }
         }
 }

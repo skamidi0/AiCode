@@ -20,9 +20,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
+import androidx.compose.material3.OutlinedButton
 import com.aicode.core.ui.AdaptiveModalBottomSheet
 import com.aicode.core.ui.AppSwitch
 import com.aicode.core.ui.AppTextField
@@ -43,18 +44,22 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.aicode.R
 import com.aicode.core.theme.Spacing
 import com.aicode.feature.agent.domain.shizuku.ShizukuState
-import com.aicode.feature.agent.overlay.AgentOverlayService
 import com.aicode.feature.phonecontrol.data.PhoneControlSettings
 import com.aicode.feature.phonecontrol.domain.VendorSettings
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Activity
+import compose.icons.feathericons.AlertCircle
 import compose.icons.feathericons.Bell
+import compose.icons.feathericons.CheckCircle
 import compose.icons.feathericons.Download
+import compose.icons.feathericons.Eye
 import compose.icons.feathericons.Folder
 import compose.icons.feathericons.Monitor
+import compose.icons.feathericons.Moon
 import compose.icons.feathericons.Power
 import compose.icons.feathericons.RefreshCw
 import compose.icons.feathericons.Shield
+import compose.icons.feathericons.Smartphone
 import compose.icons.feathericons.Sun
 import compose.icons.feathericons.Terminal
 import compose.icons.feathericons.Zap
@@ -244,16 +249,13 @@ internal fun BackgroundRunSection(
     approvalNotificationEnabled: Boolean,
     onToggleApprovalNotification: (Boolean) -> Unit,
     phoneControlSettings: PhoneControlSettings,
-    onToggleOverlayEnabled: (Boolean) -> Unit,
     onTogglePhoneControlEnabled: (Boolean) -> Unit,
-    onBallSizeChange: (Int) -> Unit,
-    onOpacityChange: (Float) -> Unit,
+    onToggleConfirmSensitive: (Boolean) -> Unit,
+    onTogglePreviewEnabled: (Boolean) -> Unit,
     onToggleAutoCollapse: (Boolean) -> Unit,
-    onToggleBackgroundOnly: (Boolean) -> Unit,
     onAddDenyPackage: (String) -> Unit,
     onRemoveDenyPackage: (String) -> Unit,
-    onAddAllowPackage: (String) -> Unit,
-    onRemoveAllowPackage: (String) -> Unit,
+    onReleaseControl: () -> Unit,
     shizukuState: ShizukuState,
     accessibilityEnabled: Boolean,
     onRefreshPhoneControlPermissions: () -> Unit,
@@ -268,27 +270,12 @@ internal fun BackgroundRunSection(
     var pendingNotificationToggle by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
     var showNetworkGuide by remember { mutableStateOf(false) }
     var showDenyPackageDialog by remember { mutableStateOf(false) }
-    var showAllowPackageDialog by remember { mutableStateOf(false) }
     var overlayAllowed by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
 
     LifecycleResumeEffect(Unit) {
         overlayAllowed = Settings.canDrawOverlays(context)
         onRefreshPhoneControlPermissions()
-        if (phoneControlSettings.overlayEnabled && overlayAllowed) {
-            AgentOverlayService.show(context)
-        }
         onPauseOrDispose { }
-    }
-
-    fun openOverlaySettings() {
-        runCatching {
-            context.startActivity(
-                Intent(
-                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:${context.packageName}")
-                )
-            )
-        }
     }
 
     // targetSdk 28 在 Android 13+ 上申请通知权限系统不弹框、直接回调 denied，
@@ -314,6 +301,9 @@ internal fun BackgroundRunSection(
         notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
+    val controlReady = phoneControlSettings.enabled && accessibilityEnabled
+    val standbyRunning = notificationsGranted(context)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -322,6 +312,64 @@ internal fun BackgroundRunSection(
             .padding(bottom = Spacing.xl),
         verticalArrangement = Arrangement.spacedBy(Spacing.sm)
     ) {
+        // 操控状态面板（参考 Onvyra 状态行；本地无独立助手连接信号，助手行恒为未连接）。
+        SettingsGroup {
+            SettingsRow(
+                icon = if (controlReady) FeatherIcons.CheckCircle else FeatherIcons.AlertCircle,
+                title = "手机操控",
+                trailing = {
+                    Text(
+                        if (controlReady) "就绪" else "尚未就绪",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Smartphone,
+                title = "手机助手",
+                trailing = {
+                    Text(
+                        "未连接",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = if (accessibilityEnabled) FeatherIcons.CheckCircle else FeatherIcons.AlertCircle,
+                title = "无障碍",
+                trailing = {
+                    Text(
+                        if (accessibilityEnabled) "已连接" else "未开启",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Moon,
+                title = "待机保护",
+                trailing = {
+                    Text(
+                        if (standbyRunning) "运行中" else "未运行",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            )
+            SettingsDivider()
+            OutlinedButton(
+                onClick = onReleaseControl,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.md, vertical = Spacing.sm),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
+            ) {
+                Text("释放操作")
+            }
+        }
         SettingsGroup {
             SettingsRow(
                 icon = FeatherIcons.RefreshCw,
@@ -392,31 +440,8 @@ internal fun BackgroundRunSection(
             )
             SettingsDivider()
             SettingsRow(
-                icon = FeatherIcons.Monitor,
-                title = stringResource(R.string.settings_overlay_enabled),
-                subtitle = if (overlayAllowed) {
-                    stringResource(R.string.settings_phone_control_title)
-                } else {
-                    "缺少悬浮窗权限：先点击本行开启“显示在其他应用上层”，再打开悬浮窗开关"
-                },
-                onClick = { if (!overlayAllowed) openOverlaySettings() },
-                trailing = {
-                    AppSwitch(
-                        checked = phoneControlSettings.overlayEnabled,
-                        onCheckedChange = { enabled ->
-                            if (enabled && !overlayAllowed) {
-                                openOverlaySettings()
-                            } else {
-                                onToggleOverlayEnabled(enabled)
-                            }
-                        }
-                    )
-                }
-            )
-            SettingsDivider()
-            SettingsRow(
                 icon = FeatherIcons.Activity,
-                title = stringResource(R.string.settings_phone_control_enabled),
+                title = "允许 AI 操作这台手机",
                 subtitle = if (accessibilityEnabled) {
                     "无障碍服务已开启"
                 } else {
@@ -429,8 +454,32 @@ internal fun BackgroundRunSection(
                 },
                 trailing = {
                     AppSwitch(
-                        checked = phoneControlSettings.phoneControlEnabled,
+                        checked = phoneControlSettings.enabled,
                         onCheckedChange = onTogglePhoneControlEnabled
+                    )
+                }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Shield,
+                title = "敏感操作前二次确认",
+                subtitle = "涉及支付、账号等敏感动作前先请求确认",
+                trailing = {
+                    AppSwitch(
+                        checked = phoneControlSettings.confirmSensitive,
+                        onCheckedChange = onToggleConfirmSensitive
+                    )
+                }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Eye,
+                title = "显示操控预览小窗",
+                subtitle = "操控时悬浮显示当前屏幕预览",
+                trailing = {
+                    AppSwitch(
+                        checked = phoneControlSettings.overlay.previewEnabled,
+                        onCheckedChange = onTogglePreviewEnabled
                     )
                 }
             )
@@ -461,51 +510,12 @@ internal fun BackgroundRunSection(
             )
             SettingsDivider()
             SettingsRow(
-                icon = FeatherIcons.Monitor,
-                title = stringResource(R.string.settings_overlay_ball_size),
-                trailing = {
-                    Slider(
-                        modifier = Modifier.weight(0.85f),
-                        value = phoneControlSettings.ballSizeDp.toFloat(),
-                        onValueChange = { onBallSizeChange(it.toInt()) },
-                        valueRange = PhoneControlSettings.MIN_BALL_SIZE_DP.toFloat()..
-                            PhoneControlSettings.MAX_BALL_SIZE_DP.toFloat()
-                    )
-                }
-            )
-            SettingsDivider()
-            SettingsRow(
-                icon = FeatherIcons.Monitor,
-                title = stringResource(R.string.settings_overlay_opacity),
-                trailing = {
-                    Slider(
-                        modifier = Modifier.weight(0.85f),
-                        value = phoneControlSettings.opacity,
-                        onValueChange = onOpacityChange,
-                        valueRange = PhoneControlSettings.MIN_OPACITY..
-                            PhoneControlSettings.MAX_OPACITY
-                    )
-                }
-            )
-            SettingsDivider()
-            SettingsRow(
                 icon = FeatherIcons.Bell,
                 title = stringResource(R.string.settings_overlay_auto_collapse),
                 trailing = {
                     AppSwitch(
-                        checked = phoneControlSettings.autoCollapse,
+                        checked = phoneControlSettings.overlay.autoCollapse,
                         onCheckedChange = onToggleAutoCollapse
-                    )
-                }
-            )
-            SettingsDivider()
-            SettingsRow(
-                icon = FeatherIcons.Bell,
-                title = stringResource(R.string.settings_overlay_background_only),
-                trailing = {
-                    AppSwitch(
-                        checked = phoneControlSettings.backgroundOnly,
-                        onCheckedChange = onToggleBackgroundOnly
                     )
                 }
             )
@@ -513,21 +523,14 @@ internal fun BackgroundRunSection(
             SettingsRow(
                 icon = FeatherIcons.Shield,
                 title = "禁止应用规则",
-                subtitle = "自定义禁止包名：${phoneControlSettings.denyPackages.size} 个；支付/银行/券商默认禁止且不可覆盖",
+                subtitle = "不碰应用：${phoneControlSettings.denyPackages.size} 个；支付/银行/券商默认禁止",
                 onClick = { showDenyPackageDialog = true }
-            )
-            SettingsDivider()
-            SettingsRow(
-                icon = FeatherIcons.Shield,
-                title = "允许应用规则",
-                subtitle = "自定义允许包名：${phoneControlSettings.allowPackages.size} 个；仅覆盖自定义禁止规则",
-                onClick = { showAllowPackageDialog = true }
             )
             SettingsDivider()
             SettingsRow(
                 icon = FeatherIcons.Power,
                 title = "厂商省电策略与自启动",
-                subtitle = "对齐 AiVerse：按厂商跳转省电策略/后台限制页，失败回退应用详情",
+                subtitle = "对齐参考实现：按厂商跳转省电策略/后台限制页，失败回退应用详情",
                 onClick = { VendorSettings.openVendorBatterySettings(context) }
             )
             SettingsDivider()
@@ -547,15 +550,6 @@ internal fun BackgroundRunSection(
             onAdd = onAddDenyPackage,
             onRemove = onRemoveDenyPackage,
             onDismiss = { showDenyPackageDialog = false }
-        )
-    }
-    if (showAllowPackageDialog) {
-        PackageRuleDialog(
-            title = "允许应用规则",
-            packages = phoneControlSettings.allowPackages,
-            onAdd = onAddAllowPackage,
-            onRemove = onRemoveAllowPackage,
-            onDismiss = { showAllowPackageDialog = false }
         )
     }
 

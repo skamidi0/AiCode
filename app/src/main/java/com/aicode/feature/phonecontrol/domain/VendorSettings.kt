@@ -10,14 +10,18 @@ import android.provider.Settings
 import com.aicode.core.util.FileLogger
 
 /**
- * 厂商省电策略与电池优化跳转，对齐 AiVerse 的 VendorSettings。
- * 不可解析的厂商组件统一回退应用详情页。
+ * 省电策略与电池优化跳转（参考 dsh-Go RuntimePlugin / VendorSettings + 现有 OemAutoStartGuide）。
+ *
+ * 分厂商跳转「省电策略」设置页：小米/Redmi 跳 HiddenAppsConfigActivity（省电策略：无限制），
+ * vivo/iQOO 跳后台耗电管理，华为/荣耀跳应用启动管理；OPPO/一加/realme 与三星无专用页，回退
+ * 应用详情页。所有跳转先 `resolveActivity` 校验存在性，失败统一回退应用详情页。
  */
 object VendorSettings {
     private const val TAG = "VendorSettings"
 
     private data class VendorEntry(val component: String, val keywords: List<String>)
 
+    // 各厂商「省电策略」页（包名/Activity）。顺序即优先级：命中的首个可解析组件被使用。
     private val vendorEntries = listOf(
         VendorEntry(
             "com.vivo.abe/com.vivo.applicationbehaviorengine.ui.ExcessivePowerManagerActivity",
@@ -35,6 +39,7 @@ object VendorSettings {
             "com.hihonor.systemmanager/com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
             listOf("honor", "hihonor")
         ),
+        // 华为兜底：荣耀设备上鸿蒙系系统管理器包名可能与华为一致。
         VendorEntry(
             "com.huawei.systemmanager/com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
             listOf("honor", "hihonor")
@@ -45,6 +50,7 @@ object VendorSettings {
         )
     )
 
+    /** 判断当前设备厂商命中的省电策略页（用于「其他品牌」列表定位当前品牌）。 */
     fun currentVendor(): String {
         val manufacturer = (Build.MANUFACTURER + " " + Build.BRAND).lowercase()
         return when {
@@ -58,7 +64,7 @@ object VendorSettings {
         }
     }
 
-    /** 跳转厂商省电策略页；失败回退应用详情页。 */
+    /** 尝试跳转厂商省电策略页；返回 `"vendor"` 成功，否则回退应用详情页并返回 `"details"`。 */
     fun openVendorBatterySettings(context: Context): String {
         val manufacturer = (Build.MANUFACTURER + " " + Build.BRAND).lowercase()
         val entry = vendorEntries.firstOrNull { vendor ->
@@ -67,12 +73,10 @@ object VendorSettings {
         if (entry != null) {
             val (pkg, cls) = entry.component.split("/", limit = 2)
             val intent = Intent().setComponent(ComponentName(pkg, cls))
+            // 小米省电策略页需要包名参数。
             if (pkg == "com.miui.powerkeeper") {
                 intent.putExtra("package_name", context.packageName)
-                intent.putExtra(
-                    "package_label",
-                    context.applicationInfo.loadLabel(context.packageManager).toString()
-                )
+                intent.putExtra("package_label", context.applicationInfo.loadLabel(context.packageManager).toString())
             }
             if (startResolved(context, intent)) return "vendor"
         }
@@ -92,11 +96,15 @@ object VendorSettings {
             .isSuccess
     }
 
+    /** 是否已忽略电池优化。 */
     fun isIgnoringBatteryOptimizations(context: Context): Boolean {
         val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
         return pm.isIgnoringBatteryOptimizations(context.packageName)
     }
 
+    /**
+     * 申请忽略电池优化：依次尝试系统「忽略电池优化」弹窗 → 电池优化设置列表 → 应用详情页。
+     */
     fun requestBatteryExempt(context: Context) {
         val packageUri = Uri.parse("package:${context.packageName}")
         val direct = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, packageUri)
@@ -106,6 +114,7 @@ object VendorSettings {
         openAppDetails(context)
     }
 
+    /** 跳转到应用系统详情页。 */
     fun openAppDetails(context: Context) {
         val intent = Intent(
             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,

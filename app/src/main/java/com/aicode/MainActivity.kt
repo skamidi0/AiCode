@@ -285,10 +285,8 @@ class MainActivity : ComponentActivity() {
         pendingSharedUris = sharedUrisFromIntent(intent)
 
         lifecycleScope.launch {
-            val overlaySettings = phoneControlSettings.settingsFlow.first()
-            if (overlaySettings.overlayEnabled && android.provider.Settings.canDrawOverlays(this@MainActivity)) {
-                com.aicode.feature.agent.overlay.AgentOverlayService.show(this@MainActivity)
-            }
+            // 悬浮条由 OverlayBarService 依据无障碍/操控状态自管理；此处不预拉起。
+            phoneControlSettings.settingsFlow.first()
         }
 
         // 挂载离屏 WebView 隐藏宿主，确保后台/离屏状态下 WebView 也能触发 onAttachedToWindow 完成首帧真实光栅化渲染
