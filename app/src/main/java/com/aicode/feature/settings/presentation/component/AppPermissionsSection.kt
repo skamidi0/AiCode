@@ -52,6 +52,7 @@ import compose.icons.feathericons.AlertCircle
 import compose.icons.feathericons.Bell
 import compose.icons.feathericons.CheckCircle
 import compose.icons.feathericons.Download
+import compose.icons.feathericons.Eye
 import compose.icons.feathericons.Folder
 import compose.icons.feathericons.Monitor
 import compose.icons.feathericons.Moon
