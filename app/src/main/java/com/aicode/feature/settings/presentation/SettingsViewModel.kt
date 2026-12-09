@@ -89,9 +89,10 @@ import com.aicode.feature.settings.data.repository.AgentSoundSettingsRepository
 import com.aicode.feature.settings.data.repository.KeepaliveSettingsRepository
 import com.aicode.feature.settings.data.repository.LiveNotificationSettingsRepository
 import com.aicode.feature.settings.data.repository.ApprovalNotificationSettingsRepository
-import com.aicode.feature.agent.overlay.AgentOverlayService
 import com.aicode.feature.agent.domain.shizuku.ShizukuManager
 import com.aicode.feature.agent.domain.shizuku.ShizukuState
+import com.aicode.feature.phonecontrol.data.AppRule
+import com.aicode.feature.phonecontrol.data.OverlayPrefs
 import com.aicode.feature.phonecontrol.data.PhoneControlSettings
 import com.aicode.feature.phonecontrol.data.PhoneControlSettingsRepository
 import com.aicode.feature.phonecontrol.domain.A11yKeeper
@@ -390,6 +391,7 @@ class SettingsViewModel @Inject constructor(
     private val liveNotificationSettingsRepository: LiveNotificationSettingsRepository,
     private val approvalNotificationSettingsRepository: ApprovalNotificationSettingsRepository,
     private val phoneControlSettingsRepository: PhoneControlSettingsRepository,
+    private val phoneControlStatus: com.aicode.feature.phonecontrol.domain.PhoneControlStatus,
     private val shizukuManager: ShizukuManager,
     private val generalSettingsRepository: GeneralSettingsRepository,
     private val languageSettingsRepository: LanguageSettingsRepository,
@@ -2662,49 +2664,36 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun setOverlayEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            phoneControlSettingsRepository.setOverlayEnabled(enabled)
-            if (enabled) AgentOverlayService.show(context) else AgentOverlayService.hide(context)
-        }
-    }
-
+    /** 总开关：允许 AI 操作这台手机。 */
     fun setPhoneControlEnabled(enabled: Boolean) {
+        viewModelScope.launch { phoneControlSettingsRepository.setEnabled(enabled) }
+    }
+
+    /** 应用规则：DENY 不碰 / CONFIRM_EACH_STEP 每步确认 / NORMAL 一般。 */
+    fun setPhonePackageRule(packageName: String, rule: AppRule) {
+        viewModelScope.launch { phoneControlSettingsRepository.setRule(packageName, rule) }
+    }
+
+    /** 敏感操作前二次确认开关（对应 Onvyra confirmSensitive）。 */
+    fun setPhoneConfirmSensitive(enabled: Boolean) {
+        viewModelScope.launch { phoneControlSettingsRepository.setConfirmSensitive(enabled) }
+    }
+
+    /** 预览小窗开关：仅写入 overlay.previewEnabled。 */
+    fun setPhonePreviewEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            phoneControlSettingsRepository.setPhoneControlEnabled(enabled)
+            val current = phoneControlSettingsRepository.snapshot
+            phoneControlSettingsRepository.setOverlayPrefs(current.overlay.copy(previewEnabled = enabled))
         }
     }
 
-    fun setOverlayBallSizeDp(sizeDp: Int) {
-        viewModelScope.launch { phoneControlSettingsRepository.setBallSizeDp(sizeDp) }
+    /** 释放操作：清空本轮操控状态并隐藏悬浮条；不停止无障碍服务本身。 */
+    fun releasePhoneControl() {
+        phoneControlStatus.clear()
     }
 
-    fun setOverlayOpacity(opacity: Float) {
-        viewModelScope.launch { phoneControlSettingsRepository.setOpacity(opacity) }
-    }
-
-    fun setOverlayAutoCollapse(enabled: Boolean) {
-        viewModelScope.launch { phoneControlSettingsRepository.setAutoCollapse(enabled) }
-    }
-
-    fun setOverlayBackgroundOnly(enabled: Boolean) {
-        viewModelScope.launch { phoneControlSettingsRepository.setBackgroundOnly(enabled) }
-    }
-
-    fun addPhoneDenyPackage(packageName: String) {
-        viewModelScope.launch { phoneControlSettingsRepository.addDenyPackage(packageName) }
-    }
-
-    fun removePhoneDenyPackage(packageName: String) {
-        viewModelScope.launch { phoneControlSettingsRepository.removeDenyPackage(packageName) }
-    }
-
-    fun addPhoneAllowPackage(packageName: String) {
-        viewModelScope.launch { phoneControlSettingsRepository.addAllowPackage(packageName) }
-    }
-
-    fun removePhoneAllowPackage(packageName: String) {
-        viewModelScope.launch { phoneControlSettingsRepository.removeAllowPackage(packageName) }
+    fun setPhoneOverlayPrefs(overlay: OverlayPrefs) {
+        viewModelScope.launch { phoneControlSettingsRepository.setOverlayPrefs(overlay) }
     }
 
     fun refreshPhoneControlPermissions() {
@@ -2740,7 +2729,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     private fun restartOverlayIfEnabled() {
-        if (_phoneControlSettings.value.overlayEnabled) AgentOverlayService.show(context)
+        // 悬浮条由 OverlayBarService 依据无障碍/操控状态自管理；此处仅刷新权限状态。
     }
 
     /** 拉取模型成功后是否自动移除远端已不存在的本地模型。 */

@@ -4,8 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
-import androidx.datastore.preferences.core.intPreferencesKey
-import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.aicode.core.datastore.preferencesCorruptionHandler
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -13,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -25,170 +25,142 @@ private val Context.phoneControlDataStore by preferencesDataStore(
 )
 
 /**
- * Agent 悬浮窗与手机控制设置。
+ * 「手机控制」设置持久化（DataStore）。
  *
- * [overlayEnabled] 只控制进度/审批悬浮球；[phoneControlEnabled] 才允许注册无障碍手机控制工具。
- * 两者分开，避免用户只想看进度时模型获得点击、滑动、输入能力。
+ * 保存总开关、应用名单（不碰/每步确认）、确认方式、解除权限开关、悬浮条配置与最近操作日志。
+ * 应用名单用逗号分隔字符串存储（包名不含逗号，安全）；最近操作日志用单元分隔符连接，
+ * 保留最近 [MAX_RECENT_ACTIONS] 条。
  */
-data class PhoneControlSettings(
-    val overlayEnabled: Boolean = false,
-    val phoneControlEnabled: Boolean = false,
-    val ballSizeDp: Int = DEFAULT_BALL_SIZE_DP,
-    val opacity: Float = DEFAULT_OPACITY,
-    val autoCollapse: Boolean = true,
-    val backgroundOnly: Boolean = false,
-    val overlayX: Int = -1,
-    val overlayY: Int = -1,
-    val denyPackages: Set<String> = emptySet(),
-    val allowPackages: Set<String> = emptySet()
-) {
-    companion object {
-        const val MIN_BALL_SIZE_DP = 40
-        const val MAX_BALL_SIZE_DP = 72
-        const val DEFAULT_BALL_SIZE_DP = 52
-        const val MIN_OPACITY = 0.35f
-        const val MAX_OPACITY = 1.0f
-        const val DEFAULT_OPACITY = 0.85f
-
-        /** 默认禁止读取和操作的支付、银行、券商应用。 */
-        val DEFAULT_DENY_PACKAGES: Set<String> = setOf(
-            "com.eg.android.AlipayGphone", "com.unionpay", "com.chinatelecom.bestpayclient",
-            "com.jd.jrapp", "cn.gov.pbc.dcep", "com.paypal.android.p2pmobile",
-            "com.mybank.android.phone", "com.webank.wemoney",
-            "com.icbc", "com.chinamworld.main", "com.android.bankabc", "com.chinamworld.bocmbci",
-            "com.bankcomm.Bankcomm", "cmb.pb", "com.cmbchina.ccd.pluto.cmbActivity",
-            "com.yitong.mbank.psbc", "cn.com.spdb.mobilebank.per", "com.cmbc.newmbank",
-            "com.ecitic.bank.mobile", "com.cebbank.mobile.cemb", "com.pingan.paces.ccms",
-            "com.cgbchina.xpt", "com.bankofbeijing.mobilebanking",
-            "com.hexin.plat.android", "com.eastmoney.android.berlin", "com.lphtsccft",
-            "com.xueqiu.android", "cn.futu.trader", "com.tigerbrokers.stock"
-        )
-    }
-}
-
 @Singleton
 class PhoneControlSettingsRepository @Inject constructor(
     @param:ApplicationContext private val context: Context
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
-    /** 供同步读取的当前快照；工具 [isAvailable] 不能挂起。 */
+    /** 供同步读取的当前快照；工具 [isAvailable] 与悬浮窗不能挂起。 */
     @Volatile
     var snapshot: PhoneControlSettings = PhoneControlSettings()
         private set
 
+    private companion object {
+        const val RECENT_SEPARATOR = "\u001F"
+        const val MAX_RECENT_ACTIONS = 20
+
+        val ENABLED = booleanPreferencesKey("enabled")
+        val DENY_PACKAGES = stringPreferencesKey("deny_packages")
+        val CONFIRM_PACKAGES = stringPreferencesKey("confirm_packages")
+        val CONFIRM_MODE = stringPreferencesKey("confirm_mode")
+        val UNLOCK_SYSTEM = booleanPreferencesKey("unlock_system_pages")
+        val UNLOCK_SECRETS = booleanPreferencesKey("unlock_secret_fields")
+        val UNLOCK_OWN_APP = booleanPreferencesKey("unlock_own_app")
+        val OVERLAY_IDLE_OPACITY = floatPreferencesKey("overlay_idle_opacity")
+        val OVERLAY_AUTO_COLLAPSE = booleanPreferencesKey("overlay_auto_collapse")
+        val OVERLAY_RETURN_AFTER_DONE = booleanPreferencesKey("overlay_return_after_done")
+        val OVERLAY_PREVIEW_ENABLED = booleanPreferencesKey("overlay_preview_enabled")
+        val CONFIRM_SENSITIVE = booleanPreferencesKey("confirm_sensitive")
+        val RECENT_ACTIONS = stringPreferencesKey("recent_actions")
+    }
+
+    /** 当前设置快照。 */
     val settingsFlow: Flow<PhoneControlSettings> = context.phoneControlDataStore.data.map { prefs ->
         PhoneControlSettings(
-            overlayEnabled = prefs[OVERLAY_ENABLED] ?: false,
-            phoneControlEnabled = prefs[PHONE_CONTROL_ENABLED] ?: false,
-            ballSizeDp = (prefs[BALL_SIZE_DP] ?: PhoneControlSettings.DEFAULT_BALL_SIZE_DP)
-                .coerceIn(PhoneControlSettings.MIN_BALL_SIZE_DP, PhoneControlSettings.MAX_BALL_SIZE_DP),
-            opacity = (prefs[OPACITY] ?: PhoneControlSettings.DEFAULT_OPACITY)
-                .coerceIn(PhoneControlSettings.MIN_OPACITY, PhoneControlSettings.MAX_OPACITY),
-            autoCollapse = prefs[AUTO_COLLAPSE] ?: true,
-            backgroundOnly = prefs[BACKGROUND_ONLY] ?: false,
-            overlayX = prefs[OVERLAY_X] ?: -1,
-            overlayY = prefs[OVERLAY_Y] ?: -1,
-            denyPackages = prefs[DENY_PACKAGES] ?: emptySet(),
-            allowPackages = prefs[ALLOW_PACKAGES] ?: emptySet()
+            enabled = prefs[ENABLED] ?: false,
+            denyPackages = prefs[DENY_PACKAGES]?.let(::decodePackages)
+                ?: PhoneControlSettings.DEFAULT_DENY_PACKAGES,
+            confirmPackages = prefs[CONFIRM_PACKAGES]?.let(::decodePackages)
+                ?: PhoneControlSettings.DEFAULT_CONFIRM_PACKAGES,
+            confirmMode = prefs[CONFIRM_MODE]?.let { runCatching { ConfirmMode.valueOf(it) }.getOrNull() }
+                ?: ConfirmMode.ASK,
+            unlocks = PhoneUnlocks(
+                systemPages = prefs[UNLOCK_SYSTEM] ?: false,
+                secretFields = prefs[UNLOCK_SECRETS] ?: false,
+                ownApp = prefs[UNLOCK_OWN_APP] ?: false
+            ),
+            confirmSensitive = prefs[CONFIRM_SENSITIVE] ?: true,
+            overlay = OverlayPrefs(
+                idleOpacity = (prefs[OVERLAY_IDLE_OPACITY] ?: OverlayPrefs.DEFAULT_IDLE_OPACITY)
+                    .coerceIn(OverlayPrefs.MIN_OPACITY, OverlayPrefs.MAX_OPACITY),
+                autoCollapse = prefs[OVERLAY_AUTO_COLLAPSE] ?: true,
+                returnAfterDone = prefs[OVERLAY_RETURN_AFTER_DONE] ?: false,
+                previewEnabled = prefs[OVERLAY_PREVIEW_ENABLED] ?: false
+            )
         )
     }
 
+    /** 最近操作日志（最新在前）。 */
+    val recentActionsFlow: Flow<List<String>> = context.phoneControlDataStore.data.map { prefs ->
+        prefs[RECENT_ACTIONS]?.split(RECENT_SEPARATOR)?.filter { it.isNotBlank() }.orEmpty()
+    }
+
     init {
-        scope.launch {
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             settingsFlow.collect { snapshot = it }
         }
     }
 
-    suspend fun current(): PhoneControlSettings = settingsFlow.first()
-
-    suspend fun setOverlayEnabled(enabled: Boolean) {
-        context.phoneControlDataStore.edit { it[OVERLAY_ENABLED] = enabled }
+    suspend fun setEnabled(enabled: Boolean) {
+        context.phoneControlDataStore.edit { it[ENABLED] = enabled }
     }
 
-    suspend fun setPhoneControlEnabled(enabled: Boolean) {
-        context.phoneControlDataStore.edit { it[PHONE_CONTROL_ENABLED] = enabled }
+    suspend fun setRule(packageName: String, rule: AppRule) {
+        context.phoneControlDataStore.edit { prefs ->
+            val deny = decodePackages(prefs[DENY_PACKAGES] ?: encodePackages(PhoneControlSettings.DEFAULT_DENY_PACKAGES))
+                .toMutableSet()
+            val confirm = decodePackages(prefs[CONFIRM_PACKAGES] ?: encodePackages(PhoneControlSettings.DEFAULT_CONFIRM_PACKAGES))
+                .toMutableSet()
+            deny.remove(packageName)
+            confirm.remove(packageName)
+            when (rule) {
+                AppRule.DENY -> deny.add(packageName)
+                AppRule.CONFIRM_EACH_STEP -> confirm.add(packageName)
+                AppRule.NORMAL -> Unit
+            }
+            prefs[DENY_PACKAGES] = encodePackages(deny)
+            prefs[CONFIRM_PACKAGES] = encodePackages(confirm)
+        }
     }
 
-    suspend fun setBallSizeDp(sizeDp: Int) {
+    suspend fun setConfirmMode(mode: ConfirmMode) {
+        context.phoneControlDataStore.edit { it[CONFIRM_MODE] = mode.name }
+    }
+
+    suspend fun setUnlocks(unlocks: PhoneUnlocks) {
         context.phoneControlDataStore.edit {
-            it[BALL_SIZE_DP] = sizeDp.coerceIn(
-                PhoneControlSettings.MIN_BALL_SIZE_DP,
-                PhoneControlSettings.MAX_BALL_SIZE_DP
-            )
+            it[UNLOCK_SYSTEM] = unlocks.systemPages
+            it[UNLOCK_SECRETS] = unlocks.secretFields
+            it[UNLOCK_OWN_APP] = unlocks.ownApp
         }
     }
 
-    suspend fun setOpacity(opacity: Float) {
+    suspend fun setOverlayPrefs(overlay: OverlayPrefs) {
         context.phoneControlDataStore.edit {
-            it[OPACITY] = opacity.coerceIn(PhoneControlSettings.MIN_OPACITY, PhoneControlSettings.MAX_OPACITY)
+            it[OVERLAY_IDLE_OPACITY] = overlay.idleOpacity.coerceIn(OverlayPrefs.MIN_OPACITY, OverlayPrefs.MAX_OPACITY)
+            it[OVERLAY_AUTO_COLLAPSE] = overlay.autoCollapse
+            it[OVERLAY_RETURN_AFTER_DONE] = overlay.returnAfterDone
+            it[OVERLAY_PREVIEW_ENABLED] = overlay.previewEnabled
         }
     }
 
-    suspend fun setAutoCollapse(enabled: Boolean) {
-        context.phoneControlDataStore.edit { it[AUTO_COLLAPSE] = enabled }
+    suspend fun setConfirmSensitive(enabled: Boolean) {
+        context.phoneControlDataStore.edit { it[CONFIRM_SENSITIVE] = enabled }
     }
 
-    suspend fun setBackgroundOnly(enabled: Boolean) {
-        context.phoneControlDataStore.edit { it[BACKGROUND_ONLY] = enabled }
-    }
-
-    suspend fun setOverlayPosition(x: Int, y: Int) {
-        context.phoneControlDataStore.edit {
-            it[OVERLAY_X] = x
-            it[OVERLAY_Y] = y
-        }
-    }
-
-    suspend fun addDenyPackage(packageName: String) {
-        val pkg = packageName.trim().lowercase()
-        if (pkg.isBlank()) return
+    /** 追加一条最近操作日志（保留最近 [MAX_RECENT_ACTIONS] 条，最新在前）。 */
+    suspend fun addRecentAction(action: String) {
         context.phoneControlDataStore.edit { prefs ->
-            prefs[DENY_PACKAGES] = (prefs[DENY_PACKAGES].orEmpty() + pkg).toSet()
-            prefs[ALLOW_PACKAGES] = prefs[ALLOW_PACKAGES].orEmpty() - pkg
+            val current = prefs[RECENT_ACTIONS]?.split(RECENT_SEPARATOR)?.filter { it.isNotBlank() }.orEmpty()
+            val updated = (listOf(action) + current).distinct().take(MAX_RECENT_ACTIONS)
+            prefs[RECENT_ACTIONS] = updated.joinToString(RECENT_SEPARATOR)
         }
     }
 
-    suspend fun removeDenyPackage(packageName: String) {
-        context.phoneControlDataStore.edit { prefs ->
-            prefs[DENY_PACKAGES] = prefs[DENY_PACKAGES].orEmpty() - packageName
-        }
+    suspend fun clearRecentActions() {
+        context.phoneControlDataStore.edit { it.remove(RECENT_ACTIONS) }
     }
 
-    suspend fun addAllowPackage(packageName: String) {
-        val pkg = packageName.trim().lowercase()
-        if (pkg.isBlank()) return
-        context.phoneControlDataStore.edit { prefs ->
-            prefs[ALLOW_PACKAGES] = (prefs[ALLOW_PACKAGES].orEmpty() + pkg).toSet()
-            prefs[DENY_PACKAGES] = prefs[DENY_PACKAGES].orEmpty() - pkg
-        }
-    }
+    /** 读取当前设置快照（一次性）。 */
+    suspend fun currentSettings(): PhoneControlSettings = settingsFlow.first()
 
-    suspend fun removeAllowPackage(packageName: String) {
-        context.phoneControlDataStore.edit { prefs ->
-            prefs[ALLOW_PACKAGES] = prefs[ALLOW_PACKAGES].orEmpty() - packageName
-        }
-    }
+    private fun encodePackages(packages: Set<String>): String = packages.sorted().joinToString(",")
 
-    /** 默认支付/银行/券商名单始终禁止；用户允许规则只能覆盖自定义禁止规则。 */
-    fun isPackageDenied(packageName: String?): Boolean {
-        if (packageName.isNullOrBlank()) return false
-        val pkg = packageName.lowercase()
-        if (PhoneControlSettings.DEFAULT_DENY_PACKAGES.any { it.equals(pkg, ignoreCase = true) }) return true
-        if (pkg in snapshot.allowPackages) return false
-        return pkg in snapshot.denyPackages
-    }
-
-    private companion object {
-        val OVERLAY_ENABLED = booleanPreferencesKey("agent_overlay_enabled")
-        val PHONE_CONTROL_ENABLED = booleanPreferencesKey("phone_control_enabled")
-        val BALL_SIZE_DP = intPreferencesKey("phone_ball_size_dp")
-        val OPACITY = floatPreferencesKey("phone_overlay_opacity")
-        val AUTO_COLLAPSE = booleanPreferencesKey("phone_overlay_auto_collapse")
-        val BACKGROUND_ONLY = booleanPreferencesKey("phone_overlay_background_only")
-        val OVERLAY_X = intPreferencesKey("phone_overlay_x")
-        val OVERLAY_Y = intPreferencesKey("phone_overlay_y")
-        val DENY_PACKAGES = stringSetPreferencesKey("phone_deny_packages")
-        val ALLOW_PACKAGES = stringSetPreferencesKey("phone_allow_packages")
-    }
+    private fun decodePackages(raw: String?): Set<String> =
+        raw?.split(',')?.filter { it.isNotBlank() }?.toSet().orEmpty()
 }

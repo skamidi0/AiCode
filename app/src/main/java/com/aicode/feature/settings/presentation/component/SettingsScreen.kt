@@ -171,6 +171,7 @@ import compose.icons.feathericons.Users
 import compose.icons.feathericons.Zap
 import com.aicode.feature.onboarding.domain.OnboardingStep
 import com.aicode.feature.onboarding.presentation.onboardingTarget
+import com.aicode.feature.phonecontrol.data.AppRule
 import com.aicode.feature.settings.data.local.ProviderPreset
 import com.aicode.feature.terminal.data.repository.TerminalSettings
 import com.aicode.feature.terminal.presentation.component.TerminalSettingsSheet
@@ -1828,16 +1829,17 @@ fun SettingsScreen(
                     approvalNotificationEnabled = approvalNotificationEnabled,
                     onToggleApprovalNotification = { viewModel.setApprovalNotificationEnabled(it) },
                     phoneControlSettings = phoneControlSettings,
-                    onToggleOverlayEnabled = { viewModel.setOverlayEnabled(it) },
                     onTogglePhoneControlEnabled = { viewModel.setPhoneControlEnabled(it) },
-                    onBallSizeChange = { viewModel.setOverlayBallSizeDp(it) },
-                    onOpacityChange = { viewModel.setOverlayOpacity(it) },
-                    onToggleAutoCollapse = { viewModel.setOverlayAutoCollapse(it) },
-                    onToggleBackgroundOnly = { viewModel.setOverlayBackgroundOnly(it) },
-                    onAddDenyPackage = viewModel::addPhoneDenyPackage,
-                    onRemoveDenyPackage = viewModel::removePhoneDenyPackage,
-                    onAddAllowPackage = viewModel::addPhoneAllowPackage,
-                    onRemoveAllowPackage = viewModel::removePhoneAllowPackage,
+                    onToggleConfirmSensitive = { viewModel.setPhoneConfirmSensitive(it) },
+                    onTogglePreviewEnabled = { viewModel.setPhonePreviewEnabled(it) },
+                    onToggleAutoCollapse = {
+                        viewModel.setPhoneOverlayPrefs(
+                            viewModel.phoneControlSettings.value.overlay.copy(autoCollapse = it)
+                        )
+                    },
+                    onAddDenyPackage = { viewModel.setPhonePackageRule(it, AppRule.DENY) },
+                    onRemoveDenyPackage = { viewModel.setPhonePackageRule(it, AppRule.NORMAL) },
+                    onReleaseControl = viewModel::releasePhoneControl,
                     shizukuState = phoneControlShizukuState,
                     accessibilityEnabled = phoneAccessibilityEnabled,
                     onRefreshPhoneControlPermissions = viewModel::refreshPhoneControlPermissions,

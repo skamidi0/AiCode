@@ -30,8 +30,6 @@ import com.aicode.MainActivity
 import com.aicode.R
 import com.aicode.core.util.FileLogger
 import com.aicode.feature.agent.presentation.notification.AgentApprovalActionReceiver
-import com.aicode.feature.phonecontrol.data.PhoneControlSettings
-import com.aicode.feature.phonecontrol.data.PhoneControlSettingsRepository
 import com.aicode.feature.phonecontrol.domain.PhoneControlStatus
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -50,9 +48,6 @@ import kotlinx.coroutines.launch
  */
 @AndroidEntryPoint
 class AgentOverlayService : Service() {
-
-    @Inject
-    lateinit var settingsRepository: PhoneControlSettingsRepository
 
     @Inject
     lateinit var agentStatus: AgentOverlayStatus
@@ -89,8 +84,6 @@ class AgentOverlayService : Service() {
     private var lastDragUpTime = 0L
     private var expanded = false
     private var foreground = true
-    private var settingsLoaded = false
-    private var currentSettings = PhoneControlSettings()
     private var topInsetPx = 0
 
     private val lifecycleObserver = object : DefaultLifecycleObserver {
@@ -109,19 +102,10 @@ class AgentOverlayService : Service() {
         super.onCreate()
         topInsetPx = statusBarHeightPx()
         createChannel()
-        currentSettings = settingsRepository.snapshot
-        settingsLoaded = currentSettings != PhoneControlSettings()
         refreshForegroundState()
         ProcessLifecycleOwner.get().lifecycle.addObserver(lifecycleObserver)
         if (!startForegroundSafely()) return
 
-        scope.launch {
-            settingsRepository.settingsFlow.collectLatest { settings ->
-                currentSettings = settings
-                settingsLoaded = true
-                applyVisibility()
-            }
-        }
         scope.launch {
             agentStatus.state.collectLatest { renderAgent(it) }
         }
@@ -136,8 +120,6 @@ class AgentOverlayService : Service() {
             return START_NOT_STICKY
         }
         refreshForegroundState()
-        currentSettings = settingsRepository.snapshot
-        settingsLoaded = settingsLoaded || currentSettings != PhoneControlSettings()
         if (!Settings.canDrawOverlays(this)) {
             FileLogger.w(TAG, "Agent 悬浮窗未获得 SYSTEM_ALERT_WINDOW 权限，服务退出")
             stopSelf()
@@ -168,28 +150,14 @@ class AgentOverlayService : Service() {
 
     private fun applyVisibility() {
         val overlayPermitted = Settings.canDrawOverlays(this)
-        if (!currentSettings.overlayEnabled || !overlayPermitted) {
-            FileLogger.i(
-                TAG,
-                "悬浮窗停止显示：enabled=${currentSettings.overlayEnabled}, overlayPermission=$overlayPermitted"
-            )
+        if (!overlayPermitted) {
+            FileLogger.i(TAG, "Agent 悬浮窗未获得悬浮窗权限，停止显示")
             handler.removeCallbacksAndMessages(null)
             removeViews()
-            if (settingsLoaded) {
-                handler.postDelayed({ if (!hasViews()) stopSelf() }, EMPTY_STOP_DELAY_MS)
-            }
+            handler.postDelayed({ if (!hasViews()) stopSelf() }, EMPTY_STOP_DELAY_MS)
             return
         }
         handler.removeCallbacksAndMessages(null)
-        val shouldShow = !currentSettings.backgroundOnly || !foreground
-        if (!shouldShow) {
-            FileLogger.i(
-                TAG,
-                "悬浮窗在主应用前台隐藏：backgroundOnly=${currentSettings.backgroundOnly}, foreground=$foreground"
-            )
-            removeViews()
-            return
-        }
         reclampExistingViews()
         if (ballView == null && panelView == null) showBall()
         renderAgent(agentStatus.state.value)
@@ -198,7 +166,7 @@ class AgentOverlayService : Service() {
 
     private fun showBall() {
         removeViews()
-        val size = dp(currentSettings.ballSizeDp)
+        val size = dp(48)
         val ball = TextView(this).apply {
             text = "AI"
             textSize = 15f
@@ -210,7 +178,7 @@ class AgentOverlayService : Service() {
                 setColor(0xF21B1D22.toInt())
                 setStroke(dp(1), 0x22FFFFFF.toInt())
             }
-            alpha = currentSettings.opacity
+            alpha = 0.7f
             setOnClickListener {
                 if (System.currentTimeMillis() - lastDragUpTime > DRAG_CLICK_THRESHOLD_MS) toggle()
             }
@@ -227,8 +195,8 @@ class AgentOverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = currentSettings.overlayX.coerceAtLeast(0).takeIf { currentSettings.overlayX >= 0 } ?: dp(12)
-            y = currentSettings.overlayY.coerceAtLeast(minTop).takeIf { currentSettings.overlayY >= 0 } ?: minTop
+            x = dp(12)
+            y = minTop
         }
         runCatching { windowManager.addView(ball, params) }
             .onFailure { FileLogger.w(TAG, "添加悬浮球失败", it); stopSelf() }
@@ -268,7 +236,6 @@ class AgentOverlayService : Service() {
             MotionEvent.ACTION_UP -> {
                 if (dragging) {
                     lastDragUpTime = System.currentTimeMillis()
-                    scope.launch { settingsRepository.setOverlayPosition(params.x, params.y) }
                 }
             }
         }
@@ -300,7 +267,6 @@ class AgentOverlayService : Service() {
             MotionEvent.ACTION_UP -> {
                 if (panelDragging) {
                     lastDragUpTime = System.currentTimeMillis()
-                    scope.launch { settingsRepository.setOverlayPosition(params.x, params.y) }
                 }
             }
         }
@@ -315,7 +281,6 @@ class AgentOverlayService : Service() {
     }
 
     private fun closeOverlay() {
-        scope.launch { settingsRepository.setOverlayEnabled(false) }
         removeViews()
         stopSelf()
     }
@@ -325,7 +290,7 @@ class AgentOverlayService : Service() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(16), dp(18), dp(16))
-            alpha = currentSettings.opacity
+            alpha = 0.7f
             elevation = dp(12).toFloat()
             background = GradientDrawable().apply {
                 setColor(0xF21B1D22.toInt())
@@ -454,8 +419,8 @@ class AgentOverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = currentSettings.overlayX.coerceAtLeast(0).takeIf { currentSettings.overlayX >= 0 } ?: dp(16)
-            y = currentSettings.overlayY.coerceAtLeast(minTop).takeIf { currentSettings.overlayY >= 0 } ?: minTop
+            x = dp(16)
+            y = minTop
         }
         runCatching { windowManager.addView(panel, params) }
             .onFailure { FileLogger.w(TAG, "添加悬浮面板失败", it); stopSelf() }
