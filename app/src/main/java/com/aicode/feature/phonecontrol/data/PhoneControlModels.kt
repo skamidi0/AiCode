@@ -78,6 +78,10 @@ data class PhoneControlSettings(
     val overlayEnabled: Boolean = false,
     /** 悬浮窗仅在主应用退到后台时显示；前台隐藏视图但不停止审批/进度链路。 */
     val backgroundOnly: Boolean = false,
+    /** 悬浮球 / 面板上次停留的横坐标；-1 表示未持久化，使用默认位置。 */
+    val overlayX: Int = -1,
+    /** 悬浮球 / 面板上次停留的纵坐标；-1 表示未持久化，使用默认位置。 */
+    val overlayY: Int = -1,
     /** 「不碰」应用包名集合。 */
     val denyPackages: Set<String> = DEFAULT_DENY_PACKAGES,
     /** 「每步确认」应用包名集合。 */

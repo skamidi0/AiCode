@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.aicode.core.datastore.preferencesCorruptionHandler
@@ -47,6 +48,8 @@ class PhoneControlSettingsRepository @Inject constructor(
         val ENABLED = booleanPreferencesKey("enabled")
         val OVERLAY_ENABLED = booleanPreferencesKey("agent_overlay_enabled")
         val BACKGROUND_ONLY = booleanPreferencesKey("phone_overlay_background_only")
+        val OVERLAY_X = intPreferencesKey("phone_overlay_x")
+        val OVERLAY_Y = intPreferencesKey("phone_overlay_y")
         val DENY_PACKAGES = stringPreferencesKey("deny_packages")
         val CONFIRM_PACKAGES = stringPreferencesKey("confirm_packages")
         val CONFIRM_MODE = stringPreferencesKey("confirm_mode")
@@ -67,6 +70,8 @@ class PhoneControlSettingsRepository @Inject constructor(
             enabled = prefs[ENABLED] ?: false,
             overlayEnabled = prefs[OVERLAY_ENABLED] ?: false,
             backgroundOnly = prefs[BACKGROUND_ONLY] ?: false,
+            overlayX = prefs[OVERLAY_X] ?: -1,
+            overlayY = prefs[OVERLAY_Y] ?: -1,
             denyPackages = prefs[DENY_PACKAGES]?.let(::decodePackages)
                 ?: PhoneControlSettings.DEFAULT_DENY_PACKAGES,
             confirmPackages = prefs[CONFIRM_PACKAGES]?.let(::decodePackages)
@@ -112,6 +117,14 @@ class PhoneControlSettingsRepository @Inject constructor(
     /** 后台独占显示开关；前台隐藏视图，服务与审批链路保持运行。 */
     suspend fun setBackgroundOnly(enabled: Boolean) {
         context.phoneControlDataStore.edit { it[BACKGROUND_ONLY] = enabled }
+    }
+
+    /** 持久化悬浮球 / 面板上次停留位置；负数坐标视为未设置。 */
+    suspend fun setOverlayPosition(x: Int, y: Int) {
+        context.phoneControlDataStore.edit {
+            it[OVERLAY_X] = x
+            it[OVERLAY_Y] = y
+        }
     }
 
     suspend fun setRule(packageName: String, rule: AppRule) {

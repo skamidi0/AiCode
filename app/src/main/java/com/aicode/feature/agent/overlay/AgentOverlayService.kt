@@ -18,6 +18,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -60,6 +61,9 @@ class AgentOverlayService : Service() {
     @Inject
     lateinit var phoneStatus: PhoneControlStatus
 
+    @Inject
+    lateinit var overlayChatBus: OverlayChatBus
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val handler = Handler(Looper.getMainLooper())
     private val windowManager: WindowManager by lazy { getSystemService(WINDOW_SERVICE) as WindowManager }
@@ -92,6 +96,16 @@ class AgentOverlayService : Service() {
     private var settingsLoaded = false
     private var currentSettings = PhoneControlSettings()
     private var topInsetPx = 0
+
+    // 对话 / 审批双标签面板
+    private var chatScroll: ScrollView? = null
+    private var chatColumn: LinearLayout? = null
+    private var chatEmptyState: LinearLayout? = null
+    private var approvalBody: LinearLayout? = null
+    private var approvalScroll: ScrollView? = null
+    private var tabChat: TextView? = null
+    private var tabApproval: TextView? = null
+    private var activeTab: Int = TAB_CHAT
 
     private val lifecycleObserver = object : DefaultLifecycleObserver {
         override fun onStart(owner: LifecycleOwner) {
@@ -127,6 +141,9 @@ class AgentOverlayService : Service() {
         }
         scope.launch {
             phoneStatus.state.collectLatest { renderPhone(it) }
+        }
+        scope.launch {
+            overlayChatBus.state.collectLatest { renderChat() }
         }
     }
 
@@ -228,8 +245,8 @@ class AgentOverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = dp(12)
-            y = minTop
+            x = currentSettings.overlayX.takeIf { it >= 0 } ?: dp(12)
+            y = currentSettings.overlayY.takeIf { it >= 0 } ?: minTop
         }
         runCatching { windowManager.addView(ball, params) }
             .onFailure { FileLogger.w(TAG, "添加悬浮球失败", it); stopSelf() }
@@ -269,6 +286,7 @@ class AgentOverlayService : Service() {
             MotionEvent.ACTION_UP -> {
                 if (dragging) {
                     lastDragUpTime = System.currentTimeMillis()
+                    scope.launch { settingsRepository.setOverlayPosition(params.x, params.y) }
                 }
             }
         }
@@ -300,6 +318,7 @@ class AgentOverlayService : Service() {
             MotionEvent.ACTION_UP -> {
                 if (panelDragging) {
                     lastDragUpTime = System.currentTimeMillis()
+                    scope.launch { settingsRepository.setOverlayPosition(params.x, params.y) }
                 }
             }
         }
@@ -316,6 +335,91 @@ class AgentOverlayService : Service() {
     private fun closeOverlay() {
         removeViews()
         stopSelf()
+    }
+
+    private fun pillTab(label: String, selected: Boolean): TextView {
+        return TextView(this).apply {
+            text = label
+            gravity = android.view.Gravity.CENTER
+            textSize = 13f
+            setTextColor(if (selected) 0xFFFFFFFF.toInt() else 0xFF9CA3AF.toInt())
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(if (selected) 0xFF2563EB.toInt() else 0xFF2A2D33.toInt())
+            }
+            setPadding(dp(14), dp(6), dp(14), dp(6))
+        }
+    }
+
+    private fun switchTab(tab: Int) {
+        activeTab = tab
+        val chatSelected = tab == TAB_CHAT
+        chatScroll?.visibility = if (chatSelected) View.VISIBLE else View.GONE
+        approvalScroll?.visibility = if (chatSelected) View.GONE else View.VISIBLE
+        styleTab(tabChat, chatSelected)
+        styleTab(tabApproval, !chatSelected)
+        panelTitle?.text = if (chatSelected) "当前对话" else "后台审批"
+        if (chatSelected) {
+            panelSubtitle?.text = "上下滑动查看对话，点对…"
+            renderChat()
+        } else {
+            renderAgent(agentStatus.state.value)
+        }
+    }
+
+    private fun styleTab(tab: TextView?, selected: Boolean) {
+        tab ?: return
+        tab.setTextColor(if (selected) 0xFFFFFFFF.toInt() else 0xFF9CA3AF.toInt())
+        (tab.background as? GradientDrawable)?.setColor(
+            if (selected) 0xFF2563EB.toInt() else 0xFF2A2D33.toInt()
+        )
+    }
+
+    private fun renderChat() {
+        if (panelView == null) return
+        val column = chatColumn ?: return
+        val lines = overlayChatBus.state.value
+        column.removeAllViews()
+        lines.forEach { line ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(6), 0, dp(6))
+            }
+            val badge = TextView(this).apply {
+                text = line.role
+                textSize = 11f
+                setTextColor(if (line.role == "用户") 0xFFBFDBFE.toInt() else 0xFFBBF7D0.toInt())
+                setPadding(dp(8), dp(2), dp(8), dp(2))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(10).toFloat()
+                    setColor(0xFF2A2D33.toInt())
+                }
+            }
+            val text = TextView(this).apply {
+                text = line.text
+                textSize = 13f
+                setTextColor(0xFFE5E7EB.toInt())
+                setLineSpacing(dp(3).toFloat(), 1f)
+            }
+            row.addView(
+                badge,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(8) }
+            )
+            row.addView(
+                text,
+                LinearLayout.LayoutParams(
+                    0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    1f
+                )
+            )
+            column.addView(row)
+        }
+        chatEmptyState?.visibility = if (lines.isEmpty()) View.VISIBLE else View.GONE
+        chatScroll?.post { chatScroll?.fullScroll(View.FOCUS_DOWN) }
     }
 
     private fun showPanel() {
@@ -341,14 +445,14 @@ class AgentOverlayService : Service() {
             }
         }
         val title = TextView(this).apply {
-            text = "后台审批"
+            text = "当前对话"
             setTextColor(0xFFFFFFFF.toInt())
             textSize = 16f
             maxLines = 1
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         }
         val subtitle = TextView(this).apply {
-            text = "暂无待审批"
+            text = "上下滑动查看对话，点对…"
             setTextColor(0xFF9CA3AF.toInt())
             textSize = 12f
             maxLines = 1
@@ -360,6 +464,21 @@ class AgentOverlayService : Service() {
         }
         titleColumn.addView(title)
         titleColumn.addView(subtitle)
+
+        tabChat = pillTab("对话", true)
+        tabApproval = pillTab("审批", false)
+        val tabRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(tabChat)
+            addView(tabApproval, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(8) })
+        }
+        tabChat?.setOnClickListener { switchTab(TAB_CHAT) }
+        tabApproval?.setOnClickListener { switchTab(TAB_APPROVAL) }
+
         val minimizeButton = TextView(this).apply {
             text = "−"
             setTextColor(0xFF9CA3AF.toInt())
@@ -382,6 +501,7 @@ class AgentOverlayService : Service() {
         }
         header.addView(badge, LinearLayout.LayoutParams(dp(28), dp(28)))
         header.addView(titleColumn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(tabRow)
         header.addView(minimizeButton)
         header.addView(closeButton)
         header.setOnTouchListener { _, event ->
@@ -389,6 +509,10 @@ class AgentOverlayService : Service() {
             false
         }
 
+        val approvalBodyLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        approvalBody = approvalBodyLayout
         val statusContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
@@ -416,27 +540,77 @@ class AgentOverlayService : Service() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(10), 0, 0)
         }
-        val allowButton = pillButton("允许一次", true)
+        val allowButton = pillButton("同意", true)
         val rejectButton = pillButton("拒绝", false)
         approvalRow.addView(allowButton, rowWeightParams())
         approvalRow.addView(rejectButton, rowWeightParams())
-
-        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        body.addView(statusContainer)
-        body.addView(pending)
-        body.addView(phone)
-        body.addView(approvalRow)
-        val scroll = ScrollView(this).apply {
+        approvalBodyLayout.addView(statusContainer)
+        approvalBodyLayout.addView(pending)
+        approvalBodyLayout.addView(phone)
+        approvalBodyLayout.addView(approvalRow)
+        approvalScroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
-            addView(body)
+            addView(approvalBody)
+            visibility = View.GONE
         }
+
+        chatColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        chatScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(chatColumn)
+        }
+        chatEmptyState = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            val emptyTitle = TextView(this@AgentOverlayService).apply {
+                text = "暂无对话内容"
+                setTextColor(0xFFFFFFFF.toInt())
+                textSize = 16f
+                gravity = Gravity.CENTER
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            }
+            val emptySub = TextView(this@AgentOverlayService).apply {
+                text = "在 AiCode 里发一条消息后，这里会实时显示。"
+                setTextColor(0xFF9CA3AF.toInt())
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setPadding(0, dp(8), 0, 0)
+            }
+            addView(emptyTitle)
+            addView(emptySub)
+        }
+
+        val body = FrameLayout(this)
+        body.addView(
+            approvalScroll,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        body.addView(
+            chatScroll,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        body.addView(
+            chatEmptyState,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            ).apply { gravity = Gravity.CENTER }
+        )
         val maxPanelHeight = (resources.displayMetrics.heightPixels * 0.42f).toInt()
 
         val openApp = pillButton("打开应用处理", true).apply {
             setOnClickListener { openMainApp() }
         }
         panel.addView(header)
-        panel.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, maxPanelHeight))
+        panel.addView(body, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, maxPanelHeight))
         panel.addView(openApp, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             dp(38)
@@ -452,8 +626,8 @@ class AgentOverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = dp(16)
-            y = minTop
+            x = currentSettings.overlayX.takeIf { it >= 0 } ?: dp(16)
+            y = currentSettings.overlayY.takeIf { it >= 0 } ?: minTop
         }
         runCatching { windowManager.addView(panel, params) }
             .onFailure { FileLogger.w(TAG, "添加悬浮面板失败", it); stopSelf() }
@@ -474,7 +648,11 @@ class AgentOverlayService : Service() {
         panelAllowButton = allowButton
         panelRejectButton = rejectButton
         expanded = true
-        renderAgent(agentStatus.state.value)
+        panel.setOnTouchListener { _, event ->
+            handlePanelTouch(event)
+            false
+        }
+        switchTab(TAB_CHAT)
         renderPhone(phoneStatus.state.value)
     }
 
@@ -494,10 +672,12 @@ class AgentOverlayService : Service() {
             })
             return
         }
-        panelSubtitle?.text = when {
-            state.pending.isNotEmpty() -> "${state.pending.size} 个待审批"
-            state.active -> "${state.running.size} 个会话运行中"
-            else -> "暂无待审批"
+        if (activeTab == TAB_APPROVAL) {
+            panelSubtitle?.text = when {
+                state.pending.isNotEmpty() -> "${state.pending.size} 个待审批"
+                state.active -> "${state.running.size} 个会话运行中"
+                else -> "暂无待审批"
+            }
         }
         val container = panelStatusContainer ?: return
         container.removeAllViews()
@@ -561,20 +741,15 @@ class AgentOverlayService : Service() {
         row.visibility = View.VISIBLE
         val allowChoice: String
         val rejectChoice: String
-        when (pending.kind) {
-            "PLAN" -> {
-                panelAllowButton?.text = "批准计划"
-                panelRejectButton?.text = "继续完善"
-                allowChoice = "APPROVE"
-                rejectChoice = "REFINE"
-            }
-            else -> {
-                panelAllowButton?.text = "允许一次"
-                panelRejectButton?.text = "拒绝"
-                allowChoice = "ONCE"
-                rejectChoice = "REJECT"
-            }
+        if (pending.kind == "PLAN") {
+            allowChoice = "APPROVE"
+            rejectChoice = "REFINE"
+        } else {
+            allowChoice = "ONCE"
+            rejectChoice = "REJECT"
         }
+        panelAllowButton?.text = "同意"
+        panelRejectButton?.text = "拒绝"
         panelAllowButton?.setOnClickListener { sendApproval(pending, allowChoice) }
         panelRejectButton?.setOnClickListener { sendApproval(pending, rejectChoice) }
     }
@@ -640,6 +815,14 @@ class AgentOverlayService : Service() {
         panelApprovalRow = null
         panelAllowButton = null
         panelRejectButton = null
+        chatScroll = null
+        chatColumn = null
+        chatEmptyState = null
+        approvalBody = null
+        approvalScroll = null
+        tabChat = null
+        tabApproval = null
+        activeTab = TAB_CHAT
     }
 
     private fun hasViews(): Boolean = ballView != null || panelView != null
@@ -728,6 +911,8 @@ class AgentOverlayService : Service() {
         private const val NOTIFICATION_ID = 1010
         private const val EMPTY_STOP_DELAY_MS = 1_500L
         private const val DRAG_CLICK_THRESHOLD_MS = 250L
+        private const val TAB_CHAT = 0
+        private const val TAB_APPROVAL = 1
         const val ACTION_HIDE = "com.aicode.action.HIDE_AGENT_OVERLAY"
 
         fun show(context: Context) {

@@ -117,6 +117,7 @@ import com.aicode.feature.agent.presentation.AgentAttachment
 import com.aicode.feature.agent.presentation.notification.AgentLiveNotificationManager
 import com.aicode.feature.agent.presentation.notification.AgentApprovalNotificationManager
 import com.aicode.feature.agent.presentation.run.AgentRunManager
+import com.aicode.feature.agent.overlay.OverlayChatBus
 import com.aicode.feature.agent.presentation.run.ReasoningDurationEvent
 import com.aicode.feature.agent.presentation.notification.AgentApprovalNotificationManager.ApprovalKind
 import com.aicode.feature.agent.presentation.component.RewindOption
@@ -204,6 +205,7 @@ class AIAgentViewModel @Inject constructor(
     private val workflowRegistry: AgentWorkflowRegistry,
     private val externalSessionStore: ExternalSessionStore,
     private val externalSessionService: ExternalSessionService,
+    private val overlayChatBus: OverlayChatBus,
     @param:ApplicationContext private val context: Context
 ) : ViewModel(), SlashCommandContext {
 
@@ -1696,6 +1698,23 @@ class AIAgentViewModel @Inject constructor(
         // 启动与工作区切换时重新扫描技能（项目级技能随工作区变化），刷新 `/` 命令菜单。
         viewModelScope.launch {
             _currentWorkspace.collect { slashCommandRegistry.refresh() }
+        }
+
+        // 把当前会话的用户 / 助手消息快照转发给悬浮窗对话总线；TOOL 工具结果不进入对话列表。
+        viewModelScope.launch {
+            messagesState.collectLatest { state ->
+                overlayChatBus.submit(
+                    state.messages.mapNotNull { msg ->
+                        when (msg.role) {
+                            MessageRole.USER ->
+                                OverlayChatBus.OverlayChatLine("用户", msg.content, msg.timestamp)
+                            MessageRole.ASSISTANT ->
+                                OverlayChatBus.OverlayChatLine("助手", msg.content, msg.timestamp)
+                            MessageRole.TOOL -> null
+                        }
+                    }
+                )
+            }
         }
 
         viewModelScope.launch {
