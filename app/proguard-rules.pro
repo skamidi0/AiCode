@@ -92,6 +92,14 @@
 # ---- Compose ----
 -dontwarn androidx.compose.**
 
+# ---- Root 常驻虚拟屏桥（app_process 按类名反射加载 BridgeMain；类名 / @JvmStatic main 不可裁剪）----
+-keep class com.aicode.feature.vscreen.bridge.BridgeMain { *; }
+-keep class com.aicode.feature.vscreen.bridge.BridgeService { *; }
+-keep class com.aicode.feature.vscreen.bridge.RootBridgeProvider { *; }
+-keepclassmembers class com.aicode.feature.vscreen.bridge.BridgeMain {
+    public static void main(java.lang.String[]);
+}
+
 # ---- Shizuku（UserService 以 adb shell 身份执行命令）----
 # UserService 实现类由 Shizuku 在 shell 进程中按类名反射加载，类名与构造器不可被混淆/裁剪。
 -keep class com.aicode.feature.agent.domain.shizuku.ShizukuShellService { *; }

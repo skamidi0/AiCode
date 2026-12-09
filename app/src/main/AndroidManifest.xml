@@ -148,6 +148,14 @@
             android:exported="true"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
+        <!-- Root 常驻桥回传入口：仅放行 uid 0 / 2000；特权 app_process 进程经此把服务 Binder 交给宿主。 -->
+        <provider
+            android:name=".feature.vscreen.bridge.RootBridgeProvider"
+            android:authorities="${applicationId}.root"
+            android:multiprocess="false"
+            android:enabled="true"
+            android:exported="true" />
+
         <!-- 审批通知上「允许/拒绝」按钮的回传接收器，仅接收本 App 显式 Intent 发的广播。 -->
         <receiver
             android:name=".feature.agent.presentation.notification.AgentApprovalActionReceiver"
