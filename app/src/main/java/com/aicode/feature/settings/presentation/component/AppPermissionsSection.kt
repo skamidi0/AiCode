@@ -44,6 +44,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.aicode.R
 import com.aicode.core.theme.Spacing
 import com.aicode.feature.agent.domain.shizuku.ShizukuState
+import com.aicode.feature.agent.overlay.AgentOverlayService
 import com.aicode.feature.phonecontrol.data.PhoneControlSettings
 import com.aicode.feature.phonecontrol.domain.VendorSettings
 import compose.icons.FeatherIcons
@@ -275,6 +276,12 @@ internal fun BackgroundRunSection(
     LifecycleResumeEffect(Unit) {
         overlayAllowed = Settings.canDrawOverlays(context)
         onRefreshPhoneControlPermissions()
+        // 回到设置页时按最新开关/权限恢复审批悬浮窗；禁用或权限被收回时由服务自身退出。
+        if (phoneControlSettings.enabled && overlayAllowed) {
+            AgentOverlayService.show(context)
+        } else {
+            AgentOverlayService.hide(context)
+        }
         onPauseOrDispose { }
     }
 

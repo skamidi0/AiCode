@@ -77,6 +77,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import android.provider.Settings
+import com.aicode.feature.agent.overlay.AgentOverlayService
 import com.aicode.core.theme.AIEditorTheme
 import com.aicode.core.theme.AppThemePreset
 import com.aicode.core.ui.BetaWatermark
@@ -285,8 +287,12 @@ class MainActivity : ComponentActivity() {
         pendingSharedUris = sharedUrisFromIntent(intent)
 
         lifecycleScope.launch {
-            // 悬浮条由 OverlayBarService 依据无障碍/操控状态自管理；此处不预拉起。
-            phoneControlSettings.settingsFlow.first()
+            // 总开关开启且已授予悬浮窗权限时，冷启动即恢复审批/进度悬浮窗；灵动岛悬浮条由
+            // 无障碍服务连接后的生命周期拉起（见 PhoneAccessibilityService）。
+            val settings = phoneControlSettings.settingsFlow.first()
+            if (settings.enabled && Settings.canDrawOverlays(this@MainActivity)) {
+                AgentOverlayService.show(this@MainActivity)
+            }
         }
 
         // 挂载离屏 WebView 隐藏宿主，确保后台/离屏状态下 WebView 也能触发 onAttachedToWindow 完成首帧真实光栅化渲染

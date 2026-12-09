@@ -59,6 +59,9 @@ class PhoneAccessibilityService : AccessibilityService() {
             }
         }
         PhoneScreenSnapshot.rebuildNow(this)
+        // 无障碍服务连接且手机控制启用后，由悬浮条服务按设置/权限自检并拉起灵动岛；
+        // 服务内部会在总开关关闭、悬浮窗权限缺失或无障碍断开时停止自身。
+        OverlayBarService.show(this)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -79,11 +82,13 @@ class PhoneAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
         instance = null
+        OverlayBarService.hide(this)
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
         if (instance === this) instance = null
+        OverlayBarService.hide(this)
         super.onDestroy()
     }
 

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.provider.Settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aicode.core.net.AppProxy
@@ -95,8 +96,11 @@ import com.aicode.feature.phonecontrol.data.AppRule
 import com.aicode.feature.phonecontrol.data.OverlayPrefs
 import com.aicode.feature.phonecontrol.data.PhoneControlSettings
 import com.aicode.feature.phonecontrol.data.PhoneControlSettingsRepository
+import com.aicode.feature.agent.overlay.AgentOverlayService
 import com.aicode.feature.phonecontrol.domain.A11yKeeper
+import com.aicode.feature.phonecontrol.domain.OverlayBarService
 import com.aicode.feature.phonecontrol.domain.PermissionGranter
+import com.aicode.feature.phonecontrol.domain.PhoneAccessibilityService
 import com.aicode.feature.settings.data.repository.LanguageSettingsRepository
 import com.aicode.feature.settings.data.repository.LogSettingsRepository
 import com.aicode.feature.settings.data.repository.ProxyConfig
@@ -1040,6 +1044,7 @@ class SettingsViewModel @Inject constructor(
             launch {
                 phoneControlSettingsRepository.settingsFlow.collectLatest { settings ->
                     _phoneControlSettings.value = settings
+                    syncPhoneOverlays(settings)
                 }
             }
 
@@ -2666,7 +2671,29 @@ class SettingsViewModel @Inject constructor(
 
     /** 总开关：允许 AI 操作这台手机。 */
     fun setPhoneControlEnabled(enabled: Boolean) {
-        viewModelScope.launch { phoneControlSettingsRepository.setEnabled(enabled) }
+        viewModelScope.launch {
+            phoneControlSettingsRepository.setEnabled(enabled)
+            syncPhoneOverlays(phoneControlSettingsRepository.snapshot)
+        }
+    }
+
+    /**
+     * 按最新设置与悬浮窗/无障碍权限同步两组悬浮窗：
+     * 审批进度悬浮窗（[AgentOverlayService]）与灵动岛悬浮条（[OverlayBarService]）。
+     * 禁用、无 SYSTEM_ALERT_WINDOW 权限，或无障碍服务未连接时隐藏/停止对应服务。
+     */
+    private fun syncPhoneOverlays(settings: PhoneControlSettings) {
+        val overlayAllowed = Settings.canDrawOverlays(context)
+        if (settings.enabled && overlayAllowed) {
+            AgentOverlayService.show(context)
+        } else {
+            AgentOverlayService.hide(context)
+        }
+        if (settings.enabled && overlayAllowed && PhoneAccessibilityService.isRunning) {
+            OverlayBarService.show(context)
+        } else {
+            OverlayBarService.hide(context)
+        }
     }
 
     /** 应用规则：DENY 不碰 / CONFIRM_EACH_STEP 每步确认 / NORMAL 一般。 */
@@ -2729,7 +2756,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     private fun restartOverlayIfEnabled() {
-        // 悬浮条由 OverlayBarService 依据无障碍/操控状态自管理；此处仅刷新权限状态。
+        syncPhoneOverlays(phoneControlSettingsRepository.snapshot)
     }
 
     /** 拉取模型成功后是否自动移除远端已不存在的本地模型。 */
