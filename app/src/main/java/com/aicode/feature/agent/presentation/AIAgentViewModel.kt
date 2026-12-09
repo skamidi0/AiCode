@@ -1700,17 +1700,59 @@ class AIAgentViewModel @Inject constructor(
             _currentWorkspace.collect { slashCommandRegistry.refresh() }
         }
 
-        // 把当前会话的用户 / 助手消息快照转发给悬浮窗对话总线；TOOL 工具结果不进入对话列表。
+        // 把当前会话消息快照转发给悬浮窗对话总线：用户 / 助手为普通行，
+        // 助手思考与工具调用为可折叠块；按消息顺序保证思考块 → 工具块 → 助手最终消息行。
         viewModelScope.launch {
             messagesState.collectLatest { state ->
                 overlayChatBus.submit(
-                    state.messages.mapNotNull { msg ->
+                    state.messages.flatMap { msg ->
                         when (msg.role) {
-                            MessageRole.USER ->
-                                OverlayChatBus.OverlayChatLine("用户", msg.content, msg.timestamp)
-                            MessageRole.ASSISTANT ->
-                                OverlayChatBus.OverlayChatLine("助手", msg.content, msg.timestamp)
-                            MessageRole.TOOL -> null
+                            MessageRole.USER -> listOf(
+                                OverlayChatBus.OverlayChatLine(
+                                    id = msg.id,
+                                    kind = OverlayChatBus.KIND_USER,
+                                    role = "用户",
+                                    title = null,
+                                    text = msg.content,
+                                    createdAt = msg.timestamp
+                                )
+                            )
+                            MessageRole.ASSISTANT -> buildList {
+                                if (!msg.reasoning.isNullOrBlank()) {
+                                    add(
+                                        OverlayChatBus.OverlayChatLine(
+                                            id = "${msg.id}-thinking",
+                                            kind = OverlayChatBus.KIND_THINKING,
+                                            role = "思考",
+                                            title = "思考过程",
+                                            text = msg.reasoning,
+                                            createdAt = msg.timestamp
+                                        )
+                                    )
+                                }
+                                if (msg.content.isNotBlank()) {
+                                    add(
+                                        OverlayChatBus.OverlayChatLine(
+                                            id = msg.id,
+                                            kind = OverlayChatBus.KIND_ASSISTANT,
+                                            role = "助手",
+                                            title = null,
+                                            text = msg.content,
+                                            createdAt = msg.timestamp
+                                        )
+                                    )
+                                }
+                            }
+                            MessageRole.TOOL -> listOf(
+                                OverlayChatBus.OverlayChatLine(
+                                    id = msg.id,
+                                    kind = OverlayChatBus.KIND_TOOL,
+                                    role = "工具",
+                                    title = msg.toolName?.takeIf { it.isNotBlank() } ?: "工具",
+                                    text = msg.toolArgs?.takeIf { it.isNotBlank() } ?: msg.content,
+                                    createdAt = msg.timestamp
+                                )
+                            )
                         }
                     }
                 )

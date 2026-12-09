@@ -7,16 +7,20 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * 悬浮窗对话总线：把当前会话的用户 / 助手消息快照转发给 Agent 审批悬浮窗的对话标签页。
+ * 悬浮窗对话总线：把当前会话的消息快照转发给 Agent 审批悬浮窗的对话标签页。
  *
- * 只保留最近 [MAX_LINES] 条；单条文本截断到 [MAX_TEXT] 字；不携带图片 base64，
- * 也不复制工具结果大段正文（TOOL 消息不进入对话列表）。总线只做快照转发，不持有渲染状态。
+ * 行类型 [KIND_USER] / [KIND_ASSISTANT] 为普通消息行；[KIND_THINKING] 思考折叠块、
+ * [KIND_TOOL] 工具折叠块。只保留最近 [MAX_LINES] 条；单条正文截断到 [MAX_TEXT] 字；
+ * 不携带图片 base64，也不复制工具结果大段正文。总线只做快照转发，不持有渲染展开状态。
  */
 @Singleton
 class OverlayChatBus @Inject constructor() {
 
     data class OverlayChatLine(
+        val id: String,
+        val kind: String,
         val role: String,
+        val title: String?,
         val text: String,
         val createdAt: Long
     )
@@ -31,8 +35,10 @@ class OverlayChatBus @Inject constructor() {
     fun submit(lines: List<OverlayChatLine>) {
         _state.value = lines
             .mapNotNull { line ->
-                val text = line.text.trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-                line.copy(text = truncate(text))
+                val text = line.text.trim()
+                val title = line.title?.trim().orEmpty()
+                if (text.isEmpty() && title.isEmpty()) return@mapNotNull null
+                line.copy(title = title.ifEmpty { null }, text = truncate(text))
             }
             .takeLast(MAX_LINES)
     }
@@ -43,5 +49,10 @@ class OverlayChatBus @Inject constructor() {
     companion object {
         const val MAX_LINES = 30
         const val MAX_TEXT = 500
+
+        const val KIND_USER = "USER"
+        const val KIND_ASSISTANT = "ASSISTANT"
+        const val KIND_THINKING = "THINKING"
+        const val KIND_TOOL = "TOOL"
     }
 }
