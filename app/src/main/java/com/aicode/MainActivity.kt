@@ -287,10 +287,10 @@ class MainActivity : ComponentActivity() {
         pendingSharedUris = sharedUrisFromIntent(intent)
 
         lifecycleScope.launch {
-            // 总开关开启且已授予悬浮窗权限时，冷启动即恢复审批/进度悬浮窗；灵动岛悬浮条由
+            // 悬浮球开关开启且已授予悬浮窗权限时，冷启动即恢复审批/进度悬浮窗；灵动岛悬浮条由
             // 无障碍服务连接后的生命周期拉起（见 PhoneAccessibilityService）。
             val settings = phoneControlSettings.settingsFlow.first()
-            if (settings.enabled && Settings.canDrawOverlays(this@MainActivity)) {
+            if (settings.overlayEnabled && Settings.canDrawOverlays(this@MainActivity)) {
                 AgentOverlayService.show(this@MainActivity)
             }
         }

@@ -1827,6 +1827,8 @@ fun SettingsScreen(
                     onToggleApprovalNotification = { viewModel.setApprovalNotificationEnabled(it) },
                     phoneControlSettings = phoneControlSettings,
                     onTogglePhoneControlEnabled = { viewModel.setPhoneControlEnabled(it) },
+                    onToggleOverlayEnabled = { viewModel.setOverlayEnabled(it) },
+                    onToggleBackgroundOnly = { viewModel.setOverlayBackgroundOnly(it) },
                     onToggleConfirmSensitive = { viewModel.setPhoneConfirmSensitive(it) },
                     onTogglePreviewEnabled = { viewModel.setPhonePreviewEnabled(it) },
                     onToggleAutoCollapse = {

@@ -2677,6 +2677,19 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    /** 悬浮球总开关：切换时拉起/停止 Agent 悬浮窗；不影响无障碍操作工具。 */
+    fun setOverlayEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            phoneControlSettingsRepository.setOverlayEnabled(enabled)
+            if (enabled) AgentOverlayService.show(context) else AgentOverlayService.hide(context)
+        }
+    }
+
+    /** 后台独占显示开关；视图可见性由服务订阅设置流自行处理，不停止审批链路。 */
+    fun setOverlayBackgroundOnly(enabled: Boolean) {
+        viewModelScope.launch { phoneControlSettingsRepository.setBackgroundOnly(enabled) }
+    }
+
     /**
      * 按最新设置与悬浮窗/无障碍权限同步两组悬浮窗：
      * 审批进度悬浮窗（[AgentOverlayService]）与灵动岛悬浮条（[OverlayBarService]）。
@@ -2684,7 +2697,8 @@ class SettingsViewModel @Inject constructor(
      */
     private fun syncPhoneOverlays(settings: PhoneControlSettings) {
         val overlayAllowed = Settings.canDrawOverlays(context)
-        if (settings.enabled && overlayAllowed) {
+        // 悬浮球开关与手机控制开关相互独立：前者只控制 Agent 悬浮窗，后者才关联无障碍操作工具。
+        if (settings.overlayEnabled && overlayAllowed) {
             AgentOverlayService.show(context)
         } else {
             AgentOverlayService.hide(context)

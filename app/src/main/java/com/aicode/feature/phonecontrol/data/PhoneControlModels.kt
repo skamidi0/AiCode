@@ -74,6 +74,10 @@ data class OverlayPrefs(
 data class PhoneControlSettings(
     /** 总开关：关闭后手机控制页面内容隐藏，读屏/点击不生效。 */
     val enabled: Boolean = false,
+    /** Agent 进度/审批悬浮球总开关；只控制悬浮窗显示，不注册无障碍操作工具。 */
+    val overlayEnabled: Boolean = false,
+    /** 悬浮窗仅在主应用退到后台时显示；前台隐藏视图但不停止审批/进度链路。 */
+    val backgroundOnly: Boolean = false,
     /** 「不碰」应用包名集合。 */
     val denyPackages: Set<String> = DEFAULT_DENY_PACKAGES,
     /** 「每步确认」应用包名集合。 */

@@ -45,6 +45,8 @@ class PhoneControlSettingsRepository @Inject constructor(
         const val MAX_RECENT_ACTIONS = 20
 
         val ENABLED = booleanPreferencesKey("enabled")
+        val OVERLAY_ENABLED = booleanPreferencesKey("agent_overlay_enabled")
+        val BACKGROUND_ONLY = booleanPreferencesKey("phone_overlay_background_only")
         val DENY_PACKAGES = stringPreferencesKey("deny_packages")
         val CONFIRM_PACKAGES = stringPreferencesKey("confirm_packages")
         val CONFIRM_MODE = stringPreferencesKey("confirm_mode")
@@ -63,6 +65,8 @@ class PhoneControlSettingsRepository @Inject constructor(
     val settingsFlow: Flow<PhoneControlSettings> = context.phoneControlDataStore.data.map { prefs ->
         PhoneControlSettings(
             enabled = prefs[ENABLED] ?: false,
+            overlayEnabled = prefs[OVERLAY_ENABLED] ?: false,
+            backgroundOnly = prefs[BACKGROUND_ONLY] ?: false,
             denyPackages = prefs[DENY_PACKAGES]?.let(::decodePackages)
                 ?: PhoneControlSettings.DEFAULT_DENY_PACKAGES,
             confirmPackages = prefs[CONFIRM_PACKAGES]?.let(::decodePackages)
@@ -98,6 +102,16 @@ class PhoneControlSettingsRepository @Inject constructor(
 
     suspend fun setEnabled(enabled: Boolean) {
         context.phoneControlDataStore.edit { it[ENABLED] = enabled }
+    }
+
+    /** 悬浮球总开关：仅控制 Agent 进度/审批悬浮窗，与无障碍操作工具注册相互独立。 */
+    suspend fun setOverlayEnabled(enabled: Boolean) {
+        context.phoneControlDataStore.edit { it[OVERLAY_ENABLED] = enabled }
+    }
+
+    /** 后台独占显示开关；前台隐藏视图，服务与审批链路保持运行。 */
+    suspend fun setBackgroundOnly(enabled: Boolean) {
+        context.phoneControlDataStore.edit { it[BACKGROUND_ONLY] = enabled }
     }
 
     suspend fun setRule(packageName: String, rule: AppRule) {

@@ -251,6 +251,8 @@ internal fun BackgroundRunSection(
     onToggleApprovalNotification: (Boolean) -> Unit,
     phoneControlSettings: PhoneControlSettings,
     onTogglePhoneControlEnabled: (Boolean) -> Unit,
+    onToggleOverlayEnabled: (Boolean) -> Unit,
+    onToggleBackgroundOnly: (Boolean) -> Unit,
     onToggleConfirmSensitive: (Boolean) -> Unit,
     onTogglePreviewEnabled: (Boolean) -> Unit,
     onToggleAutoCollapse: (Boolean) -> Unit,
@@ -276,8 +278,8 @@ internal fun BackgroundRunSection(
     LifecycleResumeEffect(Unit) {
         overlayAllowed = Settings.canDrawOverlays(context)
         onRefreshPhoneControlPermissions()
-        // 回到设置页时按最新开关/权限恢复审批悬浮窗；禁用或权限被收回时由服务自身退出。
-        if (phoneControlSettings.enabled && overlayAllowed) {
+        // 回到设置页时按悬浮球开关/权限恢复审批悬浮窗；禁用或权限被收回时由服务自身退出。
+        if (phoneControlSettings.overlayEnabled && overlayAllowed) {
             AgentOverlayService.show(context)
         } else {
             AgentOverlayService.hide(context)
@@ -447,6 +449,47 @@ internal fun BackgroundRunSection(
             )
             SettingsDivider()
             SettingsRow(
+                icon = FeatherIcons.Monitor,
+                title = stringResource(R.string.settings_overlay_enabled),
+                subtitle = if (overlayAllowed) {
+                    "审批/进度悬浮球；只显示状态，不授予点击、滑动、输入能力"
+                } else {
+                    "缺少悬浮窗权限：先开启“显示在其他应用上层”，再打开悬浮球开关"
+                },
+                onClick = {
+                    if (!overlayAllowed) {
+                        runCatching {
+                            context.startActivity(
+                                Intent(
+                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    Uri.parse("package:${context.packageName}")
+                                )
+                            )
+                        }
+                    }
+                },
+                trailing = {
+                    AppSwitch(
+                        checked = phoneControlSettings.overlayEnabled,
+                        onCheckedChange = { enabled ->
+                            if (enabled && !overlayAllowed) {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(
+                                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                            Uri.parse("package:${context.packageName}")
+                                        )
+                                    )
+                                }
+                            } else {
+                                onToggleOverlayEnabled(enabled)
+                            }
+                        }
+                    )
+                }
+            )
+            SettingsDivider()
+            SettingsRow(
                 icon = FeatherIcons.Activity,
                 title = "允许 AI 操作这台手机",
                 subtitle = if (accessibilityEnabled) {
@@ -523,6 +566,18 @@ internal fun BackgroundRunSection(
                     AppSwitch(
                         checked = phoneControlSettings.overlay.autoCollapse,
                         onCheckedChange = onToggleAutoCollapse
+                    )
+                }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Bell,
+                title = stringResource(R.string.settings_overlay_background_only),
+                subtitle = "主应用前台时隐藏悬浮球；退到后台再显示，审批/进度链路不中断",
+                trailing = {
+                    AppSwitch(
+                        checked = phoneControlSettings.backgroundOnly,
+                        onCheckedChange = onToggleBackgroundOnly
                     )
                 }
             )

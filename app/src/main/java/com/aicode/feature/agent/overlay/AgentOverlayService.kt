@@ -30,6 +30,8 @@ import com.aicode.MainActivity
 import com.aicode.R
 import com.aicode.core.util.FileLogger
 import com.aicode.feature.agent.presentation.notification.AgentApprovalActionReceiver
+import com.aicode.feature.phonecontrol.data.PhoneControlSettings
+import com.aicode.feature.phonecontrol.data.PhoneControlSettingsRepository
 import com.aicode.feature.phonecontrol.domain.PhoneControlStatus
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -48,6 +50,9 @@ import kotlinx.coroutines.launch
  */
 @AndroidEntryPoint
 class AgentOverlayService : Service() {
+
+    @Inject
+    lateinit var settingsRepository: PhoneControlSettingsRepository
 
     @Inject
     lateinit var agentStatus: AgentOverlayStatus
@@ -84,6 +89,8 @@ class AgentOverlayService : Service() {
     private var lastDragUpTime = 0L
     private var expanded = false
     private var foreground = true
+    private var settingsLoaded = false
+    private var currentSettings = PhoneControlSettings()
     private var topInsetPx = 0
 
     private val lifecycleObserver = object : DefaultLifecycleObserver {
@@ -106,6 +113,15 @@ class AgentOverlayService : Service() {
         ProcessLifecycleOwner.get().lifecycle.addObserver(lifecycleObserver)
         if (!startForegroundSafely()) return
 
+        currentSettings = settingsRepository.snapshot
+        settingsLoaded = currentSettings != PhoneControlSettings()
+        scope.launch {
+            settingsRepository.settingsFlow.collectLatest { settings ->
+                currentSettings = settings
+                settingsLoaded = true
+                applyVisibility()
+            }
+        }
         scope.launch {
             agentStatus.state.collectLatest { renderAgent(it) }
         }
@@ -120,6 +136,8 @@ class AgentOverlayService : Service() {
             return START_NOT_STICKY
         }
         refreshForegroundState()
+        currentSettings = settingsRepository.snapshot
+        settingsLoaded = settingsLoaded || currentSettings != PhoneControlSettings()
         if (!Settings.canDrawOverlays(this)) {
             FileLogger.w(TAG, "Agent 悬浮窗未获得 SYSTEM_ALERT_WINDOW 权限，服务退出")
             stopSelf()
@@ -150,14 +168,29 @@ class AgentOverlayService : Service() {
 
     private fun applyVisibility() {
         val overlayPermitted = Settings.canDrawOverlays(this)
-        if (!overlayPermitted) {
-            FileLogger.i(TAG, "Agent 悬浮窗未获得悬浮窗权限，停止显示")
+        if (!currentSettings.overlayEnabled || !overlayPermitted) {
+            FileLogger.i(
+                TAG,
+                "悬浮窗停止显示：enabled=${currentSettings.overlayEnabled}, overlayPermission=$overlayPermitted"
+            )
             handler.removeCallbacksAndMessages(null)
             removeViews()
-            handler.postDelayed({ if (!hasViews()) stopSelf() }, EMPTY_STOP_DELAY_MS)
+            if (settingsLoaded) {
+                handler.postDelayed({ if (!hasViews()) stopSelf() }, EMPTY_STOP_DELAY_MS)
+            }
             return
         }
         handler.removeCallbacksAndMessages(null)
+        // 后台独占：前台隐藏视图，但不停止服务与审批/进度链路；退到后台后由生命周期回调恢复。
+        val shouldShow = !currentSettings.backgroundOnly || !foreground
+        if (!shouldShow) {
+            FileLogger.i(
+                TAG,
+                "悬浮窗在主应用前台隐藏：backgroundOnly=${currentSettings.backgroundOnly}, foreground=$foreground"
+            )
+            removeViews()
+            return
+        }
         reclampExistingViews()
         if (ballView == null && panelView == null) showBall()
         renderAgent(agentStatus.state.value)
