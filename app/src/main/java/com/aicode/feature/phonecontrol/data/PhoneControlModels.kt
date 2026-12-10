@@ -60,7 +60,7 @@ data class OverlayPrefs(
     val autoCollapse: Boolean = true,
     /** 完成后返回本应用（默认关闭）。 */
     val returnAfterDone: Boolean = false,
-    /** 是否显示操控预览小窗（对应 Onvyra previewEnabled）。 */
+    /** 是否显示操控预览小窗（对应 Onvyra previewEnabled，由悬浮条内部消费；设置页不再提供入口）。 */
     val previewEnabled: Boolean = false
 ) {
     companion object {

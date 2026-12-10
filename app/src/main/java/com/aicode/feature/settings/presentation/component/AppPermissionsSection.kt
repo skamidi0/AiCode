@@ -24,6 +24,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
 import com.aicode.core.ui.AdaptiveModalBottomSheet
 import com.aicode.core.ui.AppSwitch
 import com.aicode.core.ui.AppTextField
@@ -45,6 +46,7 @@ import com.aicode.R
 import com.aicode.core.theme.Spacing
 import com.aicode.feature.agent.domain.shizuku.ShizukuState
 import com.aicode.feature.agent.overlay.AgentOverlayService
+import com.aicode.feature.phonecontrol.data.OverlayPrefs
 import com.aicode.feature.phonecontrol.data.PhoneControlSettings
 import com.aicode.feature.phonecontrol.domain.VendorSettings
 import compose.icons.FeatherIcons
@@ -254,8 +256,8 @@ internal fun BackgroundRunSection(
     onToggleOverlayEnabled: (Boolean) -> Unit,
     onToggleBackgroundOnly: (Boolean) -> Unit,
     onToggleConfirmSensitive: (Boolean) -> Unit,
-    onTogglePreviewEnabled: (Boolean) -> Unit,
     onToggleAutoCollapse: (Boolean) -> Unit,
+    onOpacityChange: (Float) -> Unit,
     onAddDenyPackage: (String) -> Unit,
     onRemoveDenyPackage: (String) -> Unit,
     onReleaseControl: () -> Unit,
@@ -321,7 +323,7 @@ internal fun BackgroundRunSection(
             .padding(bottom = Spacing.xl),
         verticalArrangement = Arrangement.spacedBy(Spacing.sm)
     ) {
-        // 操控状态面板（参考 Onvyra 状态行；本地无独立助手连接信号，助手行恒为未连接）。
+        // 操控状态面板：手机操控、无障碍、待机保护三组本地状态行。
         SettingsGroup {
             SettingsRow(
                 icon = if (controlReady) FeatherIcons.CheckCircle else FeatherIcons.AlertCircle,
@@ -329,18 +331,6 @@ internal fun BackgroundRunSection(
                 trailing = {
                     Text(
                         if (controlReady) "就绪" else "尚未就绪",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            )
-            SettingsDivider()
-            SettingsRow(
-                icon = FeatherIcons.Smartphone,
-                title = "手机助手",
-                trailing = {
-                    Text(
-                        "未连接",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -490,6 +480,19 @@ internal fun BackgroundRunSection(
             )
             SettingsDivider()
             SettingsRow(
+                icon = FeatherIcons.Monitor,
+                title = stringResource(R.string.settings_overlay_opacity),
+                trailing = {
+                    Slider(
+                        modifier = Modifier.weight(0.85f),
+                        value = phoneControlSettings.overlay.idleOpacity,
+                        onValueChange = onOpacityChange,
+                        valueRange = OverlayPrefs.MIN_OPACITY..OverlayPrefs.MAX_OPACITY
+                    )
+                }
+            )
+            SettingsDivider()
+            SettingsRow(
                 icon = FeatherIcons.Activity,
                 title = "允许 AI 操作这台手机",
                 subtitle = if (accessibilityEnabled) {
@@ -518,18 +521,6 @@ internal fun BackgroundRunSection(
                     AppSwitch(
                         checked = phoneControlSettings.confirmSensitive,
                         onCheckedChange = onToggleConfirmSensitive
-                    )
-                }
-            )
-            SettingsDivider()
-            SettingsRow(
-                icon = FeatherIcons.Eye,
-                title = "显示操控预览小窗",
-                subtitle = "操控时悬浮显示当前屏幕预览",
-                trailing = {
-                    AppSwitch(
-                        checked = phoneControlSettings.overlay.previewEnabled,
-                        onCheckedChange = onTogglePreviewEnabled
                     )
                 }
             )

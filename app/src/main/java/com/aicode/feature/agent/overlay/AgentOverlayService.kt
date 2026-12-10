@@ -133,6 +133,8 @@ class AgentOverlayService : Service() {
             settingsRepository.settingsFlow.collectLatest { settings ->
                 currentSettings = settings
                 settingsLoaded = true
+                ballView?.alpha = settings.overlay.idleOpacity
+                panelView?.alpha = settings.overlay.idleOpacity
                 applyVisibility()
             }
         }
@@ -228,7 +230,7 @@ class AgentOverlayService : Service() {
                 setColor(0xF21B1D22.toInt())
                 setStroke(dp(1), 0x22FFFFFF.toInt())
             }
-            alpha = 0.7f
+            alpha = currentSettings.overlay.idleOpacity
             setOnClickListener {
                 if (System.currentTimeMillis() - lastDragUpTime > DRAG_CLICK_THRESHOLD_MS) toggle()
             }
@@ -467,7 +469,7 @@ class AgentOverlayService : Service() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(16), dp(18), dp(16))
-            alpha = 0.7f
+            alpha = currentSettings.overlay.idleOpacity
             elevation = dp(12).toFloat()
             background = GradientDrawable().apply {
                 setColor(0xF21B1D22.toInt())

@@ -1094,10 +1094,12 @@ fun AppNavigation(
                                     },
                                     onOpenCharacterSettings = {
                                         settingsEntryTarget = "characters"
+                                        settingsDirectBack = true
                                         navController.navigate("settings")
                                     },
                                     onOpenModelSettings = {
                                         settingsEntryTarget = "providers"
+                                        settingsDirectBack = true
                                         navController.navigate("settings")
                                     },
                                     pluginEntries = headerPluginEntries,

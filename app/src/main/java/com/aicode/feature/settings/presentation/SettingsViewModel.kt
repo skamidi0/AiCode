@@ -2720,11 +2720,13 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { phoneControlSettingsRepository.setConfirmSensitive(enabled) }
     }
 
-    /** 预览小窗开关：仅写入 overlay.previewEnabled。 */
-    fun setPhonePreviewEnabled(enabled: Boolean) {
+    /** 悬浮窗闲置不透明度：仅写入 overlay.idleOpacity，变更由 Agent 悬浮窗与悬浮条各自订阅生效。 */
+    fun setOverlayIdleOpacity(value: Float) {
         viewModelScope.launch {
             val current = phoneControlSettingsRepository.snapshot
-            phoneControlSettingsRepository.setOverlayPrefs(current.overlay.copy(previewEnabled = enabled))
+            phoneControlSettingsRepository.setOverlayPrefs(
+                current.overlay.copy(idleOpacity = value)
+            )
         }
     }
 

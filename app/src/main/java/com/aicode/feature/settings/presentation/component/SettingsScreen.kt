@@ -1830,12 +1830,12 @@ fun SettingsScreen(
                     onToggleOverlayEnabled = { viewModel.setOverlayEnabled(it) },
                     onToggleBackgroundOnly = { viewModel.setOverlayBackgroundOnly(it) },
                     onToggleConfirmSensitive = { viewModel.setPhoneConfirmSensitive(it) },
-                    onTogglePreviewEnabled = { viewModel.setPhonePreviewEnabled(it) },
                     onToggleAutoCollapse = {
                         viewModel.setPhoneOverlayPrefs(
                             viewModel.phoneControlSettings.value.overlay.copy(autoCollapse = it)
                         )
                     },
+                    onOpacityChange = { viewModel.setOverlayIdleOpacity(it) },
                     onAddDenyPackage = { viewModel.setPhonePackageRule(it, AppRule.DENY) },
                     onRemoveDenyPackage = { viewModel.setPhonePackageRule(it, AppRule.NORMAL) },
                     onReleaseControl = viewModel::releasePhoneControl,
