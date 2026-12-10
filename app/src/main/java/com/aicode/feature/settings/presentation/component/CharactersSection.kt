@@ -632,7 +632,7 @@ private data class MtActivity(val packageName: String, val activityName: String)
 private val mtPackageNames = setOf("bin.mt.plus", "bin.mt.plus.canary", "com.mt.manager")
 
 /**
- * 从启动器和分享解析表里动态找 MT。硬编码包名在共存版、改版或厂商 ROM 上可能查不到；
+ * 优先用分享解析表里的 MT Activity（OpenFileActivity），不要退回到 Main 启动页；
  * 分享面板能显示 MT，说明系统解析表里一定存在对应 Activity。
  */
 private fun mtTarget(context: android.content.Context): MtActivity? {
@@ -644,54 +644,49 @@ private fun mtTarget(context: android.content.Context): MtActivity? {
             activity.packageName.contains("mt.plus", ignoreCase = true) ||
             label.contains("MT", ignoreCase = true)
     }
-    val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-    pm.queryIntentActivities(launcher, 0).firstOrNull(::matches)?.let {
-        return MtActivity(it.activityInfo.packageName, it.activityInfo.name)
-    }
     val shareTarget = Intent(Intent.ACTION_SEND).setType("*/*")
     pm.queryIntentActivities(shareTarget, 0).firstOrNull(::matches)?.let {
+        return MtActivity(it.activityInfo.packageName, it.activityInfo.name)
+    }
+    val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+    pm.queryIntentActivities(launcher, 0).firstOrNull(::matches)?.let {
         return MtActivity(it.activityInfo.packageName, it.activityInfo.name)
     }
     return null
 }
 
-/** 直接拉起 MT 管理器；同时给 FileProvider URI、真实绝对路径和常见路径 Extra，兼容不同 MT 版本。 */
+/** 直接拉起 MT 的文件打开页；使用真实文件路径，避免 MT 读不到 FileProvider 授权 URI。 */
 private fun openInMt(context: android.content.Context, file: File, name: String): Boolean {
     val target = mtTarget(context) ?: return false
-    val providerUri = runCatching {
-        FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
-    }.getOrNull()
+    val fileUri = Uri.fromFile(file)
+    val component = if (target.packageName in mtPackageNames) {
+        ComponentName(target.packageName, "bin.mt.plus.OpenFileActivity")
+    } else {
+        ComponentName(target.packageName, target.activityName)
+    }
 
     fun attachExtras(intent: Intent) {
         intent.setPackage(target.packageName)
-        intent.setComponent(ComponentName(target.packageName, target.activityName))
-        providerUri?.let { intent.putExtra(Intent.EXTRA_STREAM, it) }
+        intent.component = component
+        intent.putExtra(Intent.EXTRA_STREAM, fileUri)
         intent.putExtra(Intent.EXTRA_SUBJECT, name)
         intent.putExtra("path", file.absolutePath)
         intent.putExtra("file_path", file.absolutePath)
         intent.putExtra("EXTRA_FILE_PATH", file.absolutePath)
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 
     val viewIntent = Intent(Intent.ACTION_VIEW).apply {
         attachExtras(this)
         addCategory(Intent.CATEGORY_DEFAULT)
-        setDataAndType(Uri.fromFile(file), exportMime(file))
+        setDataAndType(fileUri, exportMime(file))
     }
     runCatching { context.startActivity(viewIntent) }.getOrElse {
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             attachExtras(this)
             type = exportMime(file)
         }
-        runCatching { context.startActivity(sendIntent) }.getOrElse {
-            val launcher = context.packageManager.getLaunchIntentForPackage(target.packageName) ?: return false
-            launcher.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            launcher.putExtra("path", file.absolutePath)
-            launcher.putExtra("file_path", file.absolutePath)
-            launcher.putExtra("EXTRA_FILE_PATH", file.absolutePath)
-            context.startActivity(launcher)
-        }
+        runCatching { context.startActivity(sendIntent) }.getOrElse { return false }
     }
     return true
 }

@@ -54,6 +54,12 @@ data class CharacterCard(
             val normalized = if (value.isBlank() || value.equals("null", ignoreCase = true)) "未命名角色" else value
             return normalized.take(MAX_NAME_LENGTH)
         }
+
+        /** 正文字段里的字面量 null/NULL 清空，避免列表副标题显示成 NULL。 */
+        fun normalizeText(raw: String?): String {
+            val value = raw?.trim().orEmpty()
+            return if (value.equals("null", ignoreCase = true)) "" else value
+        }
     }
 }
 

@@ -54,8 +54,19 @@ class CharacterCardRepository @Inject constructor(
         dir.listFiles { f -> f.isFile && f.name.endsWith(".json") }
             ?.mapNotNull { file ->
                 runCatching {
-                    JSON.decodeFromString(CharacterCard.serializer(), file.readText())
-                        .let { it.copy(name = CharacterCard.normalizeName(it.name)) }
+                    JSON.decodeFromString(CharacterCard.serializer(), file.readText()).let { card ->
+                        card.copy(
+                            name = CharacterCard.normalizeName(card.name),
+                            description = CharacterCard.normalizeText(card.description),
+                            personality = CharacterCard.normalizeText(card.personality),
+                            scenario = CharacterCard.normalizeText(card.scenario),
+                            firstMessage = CharacterCard.normalizeText(card.firstMessage),
+                            exampleDialogue = CharacterCard.normalizeText(card.exampleDialogue),
+                            creatorNotes = CharacterCard.normalizeText(card.creatorNotes),
+                            identityPrompt = CharacterCard.normalizeText(card.identityPrompt),
+                            tags = CharacterCard.normalizeText(card.tags)
+                        )
+                    }
                 }
                     .onFailure { FileLogger.w(TAG, "解析角色卡失败: ${file.name}", it) }
                     .getOrNull()
@@ -171,7 +182,17 @@ class CharacterCardRepository @Inject constructor(
             CharacterCardCodec.isPng(bytes) -> saveAvatarBytes(finalCard.id, bytes)
             else -> null
         }
-        val namedCard = finalCard.copy(name = CharacterCard.normalizeName(finalCard.name))
+        val namedCard = finalCard.copy(
+            name = CharacterCard.normalizeName(finalCard.name),
+            description = CharacterCard.normalizeText(finalCard.description),
+            personality = CharacterCard.normalizeText(finalCard.personality),
+            scenario = CharacterCard.normalizeText(finalCard.scenario),
+            firstMessage = CharacterCard.normalizeText(finalCard.firstMessage),
+            exampleDialogue = CharacterCard.normalizeText(finalCard.exampleDialogue),
+            creatorNotes = CharacterCard.normalizeText(finalCard.creatorNotes),
+            identityPrompt = CharacterCard.normalizeText(finalCard.identityPrompt),
+            tags = CharacterCard.normalizeText(finalCard.tags)
+        )
         val persistedCard = if (avatarPath != null) namedCard.copy(avatarUri = avatarPath) else namedCard
         return if (save(persistedCard)) ImportOutcome(card = persistedCard) else ImportOutcome(error = "保存角色卡失败")
     }
