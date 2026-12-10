@@ -57,8 +57,6 @@ class PhoneControlSettingsRepository @Inject constructor(
         val UNLOCK_SECRETS = booleanPreferencesKey("unlock_secret_fields")
         val UNLOCK_OWN_APP = booleanPreferencesKey("unlock_own_app")
         val OVERLAY_IDLE_OPACITY = floatPreferencesKey("overlay_idle_opacity")
-        val OVERLAY_AUTO_COLLAPSE = booleanPreferencesKey("overlay_auto_collapse")
-        val OVERLAY_RETURN_AFTER_DONE = booleanPreferencesKey("overlay_return_after_done")
         val CONFIRM_SENSITIVE = booleanPreferencesKey("confirm_sensitive")
         val RECENT_ACTIONS = stringPreferencesKey("recent_actions")
     }
@@ -85,9 +83,7 @@ class PhoneControlSettingsRepository @Inject constructor(
             confirmSensitive = prefs[CONFIRM_SENSITIVE] ?: true,
             overlay = OverlayPrefs(
                 idleOpacity = (prefs[OVERLAY_IDLE_OPACITY] ?: OverlayPrefs.DEFAULT_IDLE_OPACITY)
-                    .coerceIn(OverlayPrefs.MIN_OPACITY, OverlayPrefs.MAX_OPACITY),
-                autoCollapse = prefs[OVERLAY_AUTO_COLLAPSE] ?: true,
-                returnAfterDone = prefs[OVERLAY_RETURN_AFTER_DONE] ?: false
+                    .coerceIn(OverlayPrefs.MIN_OPACITY, OverlayPrefs.MAX_OPACITY)
             )
         )
     }
@@ -158,8 +154,6 @@ class PhoneControlSettingsRepository @Inject constructor(
     suspend fun setOverlayPrefs(overlay: OverlayPrefs) {
         context.phoneControlDataStore.edit {
             it[OVERLAY_IDLE_OPACITY] = overlay.idleOpacity.coerceIn(OverlayPrefs.MIN_OPACITY, OverlayPrefs.MAX_OPACITY)
-            it[OVERLAY_AUTO_COLLAPSE] = overlay.autoCollapse
-            it[OVERLAY_RETURN_AFTER_DONE] = overlay.returnAfterDone
         }
     }
 

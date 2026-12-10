@@ -229,34 +229,6 @@ fun PhoneControlScreen(
                     )
                 }
             )
-            SettingsDivider()
-            SettingsRow(
-                icon = FeatherIcons.Circle,
-                title = stringResource(R.string.phone_overlay_auto_collapse),
-                subtitle = stringResource(R.string.phone_overlay_auto_collapse_desc),
-                trailing = {
-                    AppSwitch(
-                        checked = state.settings.overlay.autoCollapse,
-                        onCheckedChange = { on ->
-                            viewModel.setOverlayPrefs(state.settings.overlay.copy(autoCollapse = on))
-                        }
-                    )
-                }
-            )
-            SettingsDivider()
-            SettingsRow(
-                icon = FeatherIcons.RotateCcw,
-                title = stringResource(R.string.phone_overlay_return_after_done),
-                subtitle = stringResource(R.string.phone_overlay_return_after_done_desc),
-                trailing = {
-                    AppSwitch(
-                        checked = state.settings.overlay.returnAfterDone,
-                        onCheckedChange = { on ->
-                            viewModel.setOverlayPrefs(state.settings.overlay.copy(returnAfterDone = on))
-                        }
-                    )
-                }
-            )
         }
 
         // 模块5 最近操作

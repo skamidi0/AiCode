@@ -1,7 +1,5 @@
 package com.aicode.feature.phonecontrol.domain
 
-import android.content.Context
-import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -9,15 +7,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * 手机控制的实时状态：常驻悬浮球徽标为主状态载体，灵动岛作结果兜底面板。
+ * 手机控制的实时状态：由 Agent 审批悬浮窗订阅展示当前操作与最近步骤。
  *
- * 由 [PhoneControlTool] 每次执行读屏/点击/打开应用时上报；悬浮球与灵动岛均订阅
- * [state] 渲染各自的状态展示。
+ * 由 [PhoneControlTool] 每次执行读屏/点击/打开应用时上报。
  */
 @Singleton
-class PhoneControlStatus @Inject constructor(
-    @ApplicationContext private val context: Context
-) {
+class PhoneControlStatus @Inject constructor() {
     data class State(
         /** 是否有操作正在进行。 */
         val active: Boolean = false,
@@ -40,7 +35,7 @@ class PhoneControlStatus @Inject constructor(
 
     /**
      * 开始执行一个操作：记录步骤、更新当前操作。
-     * 进行中状态由常驻悬浮球徽标承担，不再主动拉起灵动岛；灵动岛仅作结果兜底面板。
+     * 进行中状态由 Agent 审批悬浮窗订阅展示。
      */
     fun begin(action: String) {
         val prev = _state.value
@@ -67,7 +62,7 @@ class PhoneControlStatus @Inject constructor(
     }
 
     /**
-     * 以明确的结果结束本轮操作：置完成态并结束 active，供悬浮条展示结果卡片。
+     * 以明确的结果结束本轮操作：置完成态并结束 active，供 Agent 悬浮窗展示结果摘要。
      * [success] 为 null 表示未上报成败（按普通完成处理）。
      */
     fun finish(summary: String?, success: Boolean?) {
@@ -81,9 +76,8 @@ class PhoneControlStatus @Inject constructor(
         )
     }
 
-    /** 清空并隐藏灵动岛。 */
+    /** 清空本轮手机控制状态。 */
     fun clear() {
         _state.value = State()
-        OverlayBarService.hide(context)
     }
 }

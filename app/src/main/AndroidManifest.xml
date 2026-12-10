@@ -106,13 +106,6 @@
             android:foregroundServiceType="dataSync"
             android:stopWithTask="false" />
 
-        <!-- 手机控制悬浮条：读屏时顶部白条，可折叠小球。 -->
-        <service
-            android:name=".feature.phonecontrol.domain.OverlayBarService"
-            android:enabled="true"
-            android:exported="false"
-            android:foregroundServiceType="specialUse" />
-
         <service
             android:name=".feature.phonecontrol.domain.PhoneAccessibilityService"
             android:exported="true"

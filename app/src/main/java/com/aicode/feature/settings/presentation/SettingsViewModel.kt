@@ -98,7 +98,6 @@ import com.aicode.feature.phonecontrol.data.PhoneControlSettings
 import com.aicode.feature.phonecontrol.data.PhoneControlSettingsRepository
 import com.aicode.feature.agent.overlay.AgentOverlayService
 import com.aicode.feature.phonecontrol.domain.A11yKeeper
-import com.aicode.feature.phonecontrol.domain.OverlayBarService
 import com.aicode.feature.phonecontrol.domain.PermissionGranter
 import com.aicode.feature.phonecontrol.domain.PhoneAccessibilityService
 import com.aicode.feature.settings.data.repository.LanguageSettingsRepository
@@ -2691,9 +2690,8 @@ class SettingsViewModel @Inject constructor(
     }
 
     /**
-     * 按最新设置与悬浮窗/无障碍权限同步两组悬浮窗：
-     * 审批进度悬浮窗（[AgentOverlayService]）与灵动岛悬浮条（[OverlayBarService]）。
-     * 禁用、无 SYSTEM_ALERT_WINDOW 权限，或无障碍服务未连接时隐藏/停止对应服务。
+     * 按最新设置与悬浮窗权限同步审批进度悬浮窗（[AgentOverlayService]）；
+     * 禁用或无 SYSTEM_ALERT_WINDOW 权限时隐藏/停止该服务。
      */
     private fun syncPhoneOverlays(settings: PhoneControlSettings) {
         val overlayAllowed = Settings.canDrawOverlays(context)
@@ -2702,11 +2700,6 @@ class SettingsViewModel @Inject constructor(
             AgentOverlayService.show(context)
         } else {
             AgentOverlayService.hide(context)
-        }
-        if (settings.enabled && overlayAllowed && PhoneAccessibilityService.isRunning) {
-            OverlayBarService.show(context)
-        } else {
-            OverlayBarService.hide(context)
         }
     }
 

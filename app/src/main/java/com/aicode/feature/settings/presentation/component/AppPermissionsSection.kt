@@ -256,7 +256,6 @@ internal fun BackgroundRunSection(
     onToggleOverlayEnabled: (Boolean) -> Unit,
     onToggleBackgroundOnly: (Boolean) -> Unit,
     onToggleConfirmSensitive: (Boolean) -> Unit,
-    onToggleAutoCollapse: (Boolean) -> Unit,
     onOpacityChange: (Float) -> Unit,
     onAddDenyPackage: (String) -> Unit,
     onRemoveDenyPackage: (String) -> Unit,
@@ -548,17 +547,6 @@ internal fun BackgroundRunSection(
                 title = "Root 一键授权",
                 subtitle = "需要设备已 root 并授予 su；授权系统写入并开启无障碍服务",
                 onClick = onGrantRoot
-            )
-            SettingsDivider()
-            SettingsRow(
-                icon = FeatherIcons.Bell,
-                title = stringResource(R.string.settings_overlay_auto_collapse),
-                trailing = {
-                    AppSwitch(
-                        checked = phoneControlSettings.overlay.autoCollapse,
-                        onCheckedChange = onToggleAutoCollapse
-                    )
-                }
             )
             SettingsDivider()
             SettingsRow(

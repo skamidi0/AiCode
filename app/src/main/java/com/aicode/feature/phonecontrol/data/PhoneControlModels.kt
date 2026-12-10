@@ -52,14 +52,10 @@ data class PhoneUnlocks(
         get() = listOf(systemPages, secretFields, ownApp).count { it }
 }
 
-/** 悬浮条配置。 */
+/** 审批悬浮窗配置。 */
 data class OverlayPrefs(
     /** 闲置时不透明度（0.3~1，默认 0.7）。 */
-    val idleOpacity: Float = DEFAULT_IDLE_OPACITY,
-    /** 闲置时自动收起成小球（默认开启）。 */
-    val autoCollapse: Boolean = true,
-    /** 完成后返回本应用（默认关闭）。 */
-    val returnAfterDone: Boolean = false
+    val idleOpacity: Float = DEFAULT_IDLE_OPACITY
 ) {
     companion object {
         const val DEFAULT_IDLE_OPACITY = 0.7f
