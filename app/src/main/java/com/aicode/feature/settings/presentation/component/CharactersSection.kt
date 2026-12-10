@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
+import android.os.Environment
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Check
 import compose.icons.feathericons.Cpu
@@ -105,6 +106,7 @@ internal fun CharactersSection(
     var bindingCard by remember { mutableStateOf<CharacterCard?>(null) }
     var memoryCard by remember { mutableStateOf<CharacterCard?>(null) }
     var exportPickerOpen by remember { mutableStateOf(false) }
+    var pendingExport by remember { mutableStateOf<Pair<CharacterCard, File>?>(null) }
 
     val importPicker = rememberLauncherForActivityResult(MultipleGetContentContract()) { uris ->
         if (uris.isNotEmpty()) onImport(uris)
@@ -259,8 +261,38 @@ internal fun CharactersSection(
             cards = cards,
             onDismiss = { exportPickerOpen = false },
             onPick = { card ->
-                onExport(card) { file -> shareFile(context, file, card.name) }
+                onExport(card) { file -> pendingExport = card to file }
                 exportPickerOpen = false
+            }
+        )
+    }
+
+    pendingExport?.let { (card, file) ->
+        val publicFile = remember(file) { copyToPublicExport(file, card.name) }
+        AlertDialog(
+            onDismissRequest = { pendingExport = null },
+            title = { Text("导出角色卡") },
+            text = {
+                Text(
+                    if (publicFile != null) {
+                        "JSON 已保存到：\n${publicFile.absolutePath}\n可直接用 MT 管理器定位打开，也可以走系统分享。"
+                    } else {
+                        "文件已导出；若 MT 无法定位，可改用系统分享保存。"
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val target = publicFile ?: file
+                    if (!openInMt(context, target, card.name)) shareFile(context, target, card.name)
+                    pendingExport = null
+                }) { Text("MT 管理器") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    shareFile(context, file, card.name)
+                    pendingExport = null
+                }) { Text("系统分享") }
             }
         )
     }
@@ -376,7 +408,7 @@ private fun CardExportSheet(
                 }
             }
             Text(
-                text = "导出的 JSON 会把头像编码为 data URL；再次导入这份 JSON 即可恢复头像。",
+                text = "导出的 JSON 会把头像编码为 data URL；再次导入这份 JSON 即可恢复头像。MT 通道会先复制到公共 Documents 目录再定位打开。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = Spacing.sm)
@@ -538,6 +570,49 @@ private fun shareFile(context: android.content.Context, file: File, name: String
         }
         context.startActivity(Intent.createChooser(intent, "分享角色卡"))
     }
+}
+
+/** 复制一份到公共 Documents 目录：MT 管理器能直接按真实路径定位，不再依赖缓存目录的临时授权。 */
+private fun copyToPublicExport(source: File, cardName: String): File? = runCatching {
+    val dir = File(
+        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
+        "SKML/角色卡"
+    )
+    if (!dir.exists() && !dir.mkdirs()) return null
+    val safeName = cardName.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().ifEmpty { "character-card" }
+    val target = File(dir, "$safeName.json")
+    source.copyTo(target, overwrite = true)
+    target
+}.getOrNull()
+
+private fun mtPackage(context: android.content.Context): String? = listOf(
+    "bin.mt.plus",
+    "bin.mt.plus.canary",
+    "com.mt.manager"
+).firstNotNullOfOrNull { pkg ->
+    runCatching { context.packageManager.getPackageInfo(pkg, 0) }.map { pkg }.getOrNull()
+}
+
+/** 直接拉起 MT 管理器；同时给 FileProvider URI、真实绝对路径和常见路径 Extra，兼容不同 MT 版本。 */
+private fun openInMt(context: android.content.Context, file: File, name: String): Boolean {
+    val pkg = mtPackage(context) ?: return false
+    return runCatching {
+        val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setPackage(pkg)
+            addCategory(Intent.CATEGORY_DEFAULT)
+            setDataAndType(uri, "application/json")
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, name)
+            putExtra("path", file.absolutePath)
+            putExtra("file_path", file.absolutePath)
+            putExtra("EXTRA_FILE_PATH", file.absolutePath)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+        true
+    }.getOrDefault(false)
 }
 
 @Composable
