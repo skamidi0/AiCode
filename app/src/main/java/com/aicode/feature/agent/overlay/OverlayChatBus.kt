@@ -7,11 +7,11 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * 悬浮窗对话总线：把当前会话的思考块与工具调用折叠块快照转发给 Agent 审批悬浮窗的对话标签页。
+ * 悬浮窗对话总线：把当前会话的思考块、普通消息和工具调用折叠块快照转发给 Agent 审批悬浮窗。
  *
- * 行类型 [KIND_THINKING] 思考折叠块、[KIND_TOOL] 工具折叠块；用户消息与助手最终消息不进入面板。
- * 只保留最近 [MAX_LINES] 条；单条正文截断到 [MAX_TEXT] 字；不携带图片 base64，也不复制工具结果
- * 大段正文。总线只做快照转发，不持有渲染展开状态。
+ * 面板只保留最近一条思考（默认折叠）、最近一条普通会话消息和最近一条工具调用；
+ * 单条正文截断到 [MAX_TEXT] 字；不携带图片 base64，也不复制工具结果大段正文。
+ * 总线只做快照转发，不持有渲染展开状态。
  */
 @Singleton
 class OverlayChatBus @Inject constructor() {
@@ -33,24 +33,26 @@ class OverlayChatBus @Inject constructor() {
      * 流式增量重复推送不会造成重复气泡。
      */
     fun submit(lines: List<OverlayChatLine>) {
-        _state.value = lines
-            .mapNotNull { line ->
-                val text = line.text.trim()
-                val title = line.title?.trim().orEmpty()
-                if (text.isEmpty() && title.isEmpty()) return@mapNotNull null
-                line.copy(title = title.ifEmpty { null }, text = truncate(text))
-            }
-            .takeLast(MAX_LINES)
+        val cleaned = lines.mapNotNull { line ->
+            val text = line.text.trim()
+            val title = line.title?.trim().orEmpty()
+            if (text.isEmpty() && title.isEmpty()) return@mapNotNull null
+            line.copy(title = title.ifEmpty { null }, text = truncate(text))
+        }
+        val latestThinking = cleaned.lastOrNull { it.kind == KIND_THINKING }
+        val latestMessage = cleaned.lastOrNull { it.kind != KIND_THINKING && it.kind != KIND_TOOL }
+        val latestTool = cleaned.lastOrNull { it.kind == KIND_TOOL }
+        _state.value = listOfNotNull(latestThinking, latestMessage, latestTool)
     }
 
     private fun truncate(text: String): String =
         if (text.length <= MAX_TEXT) text else text.take(MAX_TEXT) + "…"
 
     companion object {
-        const val MAX_LINES = 12
         const val MAX_TEXT = 500
 
         const val KIND_THINKING = "THINKING"
+        const val KIND_MESSAGE = "MESSAGE"
         const val KIND_TOOL = "TOOL"
     }
 }

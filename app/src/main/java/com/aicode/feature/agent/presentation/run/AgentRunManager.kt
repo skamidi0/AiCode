@@ -408,26 +408,38 @@ class AgentRunManager @Inject constructor(
                                     detail = it.take(1200)
                                 )
                             }
-                            val toolEntries = toolMap[session.sessionId].orEmpty().values.mapIndexedNotNull { index, output ->
+                            val latestAssistantMessage = streamingAssistants.value[session.sessionId]?.content.orEmpty().trim()
+                            val messageEntry = latestAssistantMessage.takeIf { it.isNotBlank() }?.let {
+                                AgentOverlayStatus.DetailEntry(
+                                    id = "${session.sessionId}-message",
+                                    kind = "MESSAGE",
+                                    title = "会话消息",
+                                    detail = it.take(240)
+                                )
+                            }
+                            val latestToolOutput = toolMap[session.sessionId].orEmpty().values.lastOrNull()
+                            val toolEntries = latestToolOutput?.let { output ->
                                 val name = output.toolName.trim()
-                                if (name.isBlank()) return@mapIndexedNotNull null
+                                if (name.isBlank()) return@let emptyList()
                                 val args = output.toolArgs.replace(Regex("\\s+"), " ").trim().take(360)
                                 val progress = output.text.replace(Regex("\\s+"), " ").trim().take(240)
                                 val detail = listOfNotNull(args.ifBlank { null }, progress.ifBlank { null })
                                     .joinToString("\n")
                                     .ifBlank { "工具执行中" }
-                                AgentOverlayStatus.DetailEntry(
-                                    id = "${session.sessionId}-tool-${output.messageId}-$index",
-                                    kind = "TOOL",
-                                    title = context.getString(toolRunningLabelRes(name)),
-                                    detail = detail
+                                listOf(
+                                    AgentOverlayStatus.DetailEntry(
+                                        id = "${session.sessionId}-tool-${output.messageId}",
+                                        kind = "TOOL",
+                                        title = context.getString(toolRunningLabelRes(name)),
+                                        detail = detail
+                                    )
                                 )
-                            }.take(5)
+                            }.orEmpty()
                             AgentOverlayStatus.RunningView(
                                 sessionId = session.sessionId,
                                 title = session.title,
                                 label = session.statusLabel,
-                                entries = listOfNotNull(reasoningEntry) + toolEntries
+                                entries = listOfNotNull(reasoningEntry, messageEntry) + toolEntries
                             )
                         }
                     )

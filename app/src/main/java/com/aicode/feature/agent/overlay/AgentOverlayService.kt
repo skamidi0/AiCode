@@ -390,7 +390,8 @@ class AgentOverlayService : Service() {
     }
 
     private fun buildCollapsibleChatRow(line: OverlayChatBus.OverlayChatLine): LinearLayout {
-        val expanded = line.id in expandedEntryIds
+        val isThinking = line.kind == OverlayChatBus.KIND_THINKING
+        val expanded = !isThinking && line.id in expandedEntryIds
         val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(6), 0, dp(6))
@@ -429,6 +430,7 @@ class AgentOverlayService : Service() {
             )
         )
         header.setOnClickListener {
+            if (isThinking) return@setOnClickListener
             if (!expandedEntryIds.add(line.id)) expandedEntryIds.remove(line.id)
             renderChat()
         }
@@ -751,14 +753,16 @@ class AgentOverlayService : Service() {
     }
 
     private fun addDetailRow(container: LinearLayout, entry: AgentOverlayStatus.DetailEntry) {
-        val isExpanded = entry.id in expandedEntryIds
+        val isThinking = entry.kind == "THINKING"
+        val isExpanded = !isThinking && entry.id in expandedEntryIds
         val header = TextView(this).apply {
             text = (if (isExpanded) "▾ " else "▸ ") + entry.title
-            setTextColor(if (entry.kind == "THINKING") 0xFFBFDBFE.toInt() else 0xFFD1D5DB.toInt())
+            setTextColor(if (isThinking) 0xFFBFDBFE.toInt() else 0xFFD1D5DB.toInt())
             textSize = 13f
             maxLines = 1
             setPadding(0, dp(6), 0, dp(2))
             setOnClickListener {
+                if (isThinking) return@setOnClickListener
                 if (!expandedEntryIds.add(entry.id)) expandedEntryIds.remove(entry.id)
                 renderAgent(agentStatus.state.value)
             }

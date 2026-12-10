@@ -1700,16 +1700,25 @@ class AIAgentViewModel @Inject constructor(
             _currentWorkspace.collect { slashCommandRegistry.refresh() }
         }
 
-        // 悬浮窗对话页只展示助手思考块与工具调用折叠块；用户消息与助手最终消息不进入面板。
+        // 悬浮窗对话页只保留最近一条思考（默认折叠）、最近一条会话消息和最近一条工具调用。
         viewModelScope.launch {
             messagesState.collectLatest { state ->
                 overlayChatBus.submit(
                     state.messages.flatMap { msg ->
                         when (msg.role) {
-                            MessageRole.USER -> emptyList()
-                            MessageRole.ASSISTANT ->
+                            MessageRole.USER -> listOf(
+                                OverlayChatBus.OverlayChatLine(
+                                    id = msg.id,
+                                    kind = OverlayChatBus.KIND_MESSAGE,
+                                    role = "用户",
+                                    title = "会话消息",
+                                    text = msg.content,
+                                    createdAt = msg.timestamp
+                                )
+                            )
+                            MessageRole.ASSISTANT -> buildList {
                                 if (!msg.reasoning.isNullOrBlank()) {
-                                    listOf(
+                                    add(
                                         OverlayChatBus.OverlayChatLine(
                                             id = "${msg.id}-thinking",
                                             kind = OverlayChatBus.KIND_THINKING,
@@ -1719,9 +1728,20 @@ class AIAgentViewModel @Inject constructor(
                                             createdAt = msg.timestamp
                                         )
                                     )
-                                } else {
-                                    emptyList()
                                 }
+                                if (msg.content.isNotBlank()) {
+                                    add(
+                                        OverlayChatBus.OverlayChatLine(
+                                            id = msg.id,
+                                            kind = OverlayChatBus.KIND_MESSAGE,
+                                            role = "助手",
+                                            title = "会话消息",
+                                            text = msg.content,
+                                            createdAt = msg.timestamp
+                                        )
+                                    )
+                                }
+                            }
                             MessageRole.TOOL -> listOf(
                                 OverlayChatBus.OverlayChatLine(
                                     id = msg.id,
