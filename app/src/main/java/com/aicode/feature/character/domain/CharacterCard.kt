@@ -290,7 +290,8 @@ object CharacterCardCodec {
 
         // 正文被头部/标题裁空时，回退整份文件，避免导入后一片空白。
         val finalBody = body.ifBlank { raw }
-        val finalName = (name?.takeIf { it.isNotBlank() } ?: fallbackName).take(CharacterCard.MAX_NAME_LENGTH)
+        val finalName = (name?.takeIf { it.isNotBlank() } ?: fallbackName ?: "未命名角色")
+            .take(CharacterCard.MAX_NAME_LENGTH)
         val now = System.currentTimeMillis()
         return CharacterCard(
             id = newId(),

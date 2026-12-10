@@ -1,6 +1,8 @@
 package com.aicode.feature.settings.presentation.component
 
 import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -182,7 +184,12 @@ internal fun CharactersSection(
                         onToggleActive = { onSetActive(if (card.id == activeId) null else card.id) },
                         onBindModel = { bindingCard = card },
                         onBindMemory = { memoryCard = card },
-                        onShare = { onExport(card, "zip") { file -> shareFile(context, file, card.name) } },
+                        onShare = {
+                            onExport(card, "zip") { file ->
+                                val publicFile = copyToPublicExport(file, card.name) ?: file
+                                shareFile(context, publicFile, card.name)
+                            }
+                        },
                         onDelete = { cardToDelete = card.id }
                     )
                     }
@@ -284,7 +291,10 @@ internal fun CharactersSection(
             confirmButton = {
                 TextButton(onClick = {
                     val target = publicFile ?: file
-                    if (!openInMt(context, target, card.name)) shareFile(context, target, card.name)
+                    if (!openInMt(context, target, card.name)) {
+                        Toast.makeText(context, "未能拉起 MT，文件路径：${target.absolutePath}", Toast.LENGTH_LONG).show()
+                        shareFile(context, target, card.name)
+                    }
                     pendingExport = null
                 }) { Text("MT 管理器") }
             },
@@ -585,6 +595,9 @@ private fun shareFile(context: android.content.Context, file: File, name: String
             type = exportMime(file)
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_SUBJECT, name)
+            putExtra("path", file.absolutePath)
+            putExtra("file_path", file.absolutePath)
+            putExtra("EXTRA_FILE_PATH", file.absolutePath)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(Intent.createChooser(intent, "分享角色卡"))
@@ -604,7 +617,8 @@ private fun copyToPublicExport(source: File, cardName: String): File? = runCatch
         "SKML/角色卡"
     )
     if (!dir.exists() && !dir.mkdirs()) return null
-    val safeName = cardName.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().ifEmpty { "character-card" }
+    val rawName = cardName.orEmpty().trim()
+    val safeName = rawName.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifEmpty { "character-card" }
     val extension = source.extension.lowercase().ifBlank { "json" }
     val target = File(dir, "$safeName.$extension")
     source.copyTo(target, overwrite = true)
@@ -622,13 +636,16 @@ private fun mtPackage(context: android.content.Context): String? = listOf(
 /** 直接拉起 MT 管理器；同时给 FileProvider URI、真实绝对路径和常见路径 Extra，兼容不同 MT 版本。 */
 private fun openInMt(context: android.content.Context, file: File, name: String): Boolean {
     val pkg = mtPackage(context) ?: return false
+    val launcher = runCatching { context.packageManager.getLaunchIntentForPackage(pkg) }.getOrNull()
+        ?: return false
     return runCatching {
-        val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
-        val intent = Intent(Intent.ACTION_VIEW).apply {
+        val providerUri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
+        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+            launcher.component?.let { setComponent(it) }
             setPackage(pkg)
             addCategory(Intent.CATEGORY_DEFAULT)
-            setDataAndType(uri, exportMime(file))
-            putExtra(Intent.EXTRA_STREAM, uri)
+            setDataAndType(Uri.fromFile(file), exportMime(file))
+            putExtra(Intent.EXTRA_STREAM, providerUri)
             putExtra(Intent.EXTRA_SUBJECT, name)
             putExtra("path", file.absolutePath)
             putExtra("file_path", file.absolutePath)
@@ -636,7 +653,13 @@ private fun openInMt(context: android.content.Context, file: File, name: String)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(intent)
+        runCatching { context.startActivity(viewIntent) }.getOrElse {
+            launcher.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            launcher.putExtra("path", file.absolutePath)
+            launcher.putExtra("file_path", file.absolutePath)
+            launcher.putExtra("EXTRA_FILE_PATH", file.absolutePath)
+            context.startActivity(launcher)
+        }
         true
     }.getOrDefault(false)
 }

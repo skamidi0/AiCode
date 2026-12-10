@@ -245,7 +245,8 @@ class CharacterCardRepository @Inject constructor(
         } ?: card
         val json = CharacterCardCodec.toJson(exportedCard).toByteArray(Charsets.UTF_8)
         val exports = File(context.cacheDir, "character_exports").apply { mkdirs() }
-        val safeName = card.name.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifEmpty { "character-card" }
+        val rawName = card.name.orEmpty().trim()
+        val safeName = rawName.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifEmpty { "character-card" }
         val avatarBytes = card.avatarUri?.let { path ->
             runCatching { File(path).takeIf { it.exists() && it.length() > 0 }?.readBytes() }.getOrNull()
         }
