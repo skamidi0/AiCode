@@ -809,11 +809,9 @@ class AgentOverlayService : Service() {
                 state.active -> 0xFF93C5FD.toInt()
                 else -> 0xFF9CA3AF.toInt()
             })
-            if (pendingCount > 0) {
-                showPanel()
-                switchTab(TAB_APPROVAL)
-            }
-            return
+            if (pendingCount == 0) return
+            showPanel()
+            switchTab(TAB_APPROVAL)
         }
         if (activeTab == TAB_APPROVAL) {
             panelSubtitle?.text = when {
