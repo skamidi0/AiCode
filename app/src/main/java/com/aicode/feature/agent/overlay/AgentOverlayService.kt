@@ -158,6 +158,21 @@ class AgentOverlayService : Service() {
             }
         }
         scope.launch {
+            askUserQuestionManager.pendingQuestion.collectLatest { question ->
+                pendingQuestion = question
+                if (question == null) {
+                    lastQuestionId = null
+                    selectedByQuestion.clear()
+                    customByQuestion.clear()
+                } else if (question.id != lastQuestionId) {
+                    lastQuestionId = question.id
+                    selectedByQuestion.clear()
+                    customByQuestion.clear()
+                }
+                renderAgent(agentStatus.state.value)
+            }
+        }
+        scope.launch {
             agentStatus.state.collectLatest { renderAgent(it) }
         }
         scope.launch {
@@ -165,17 +180,6 @@ class AgentOverlayService : Service() {
         }
         scope.launch {
             overlayChatBus.state.collectLatest { renderChat() }
-        }
-        scope.launch {
-            askUserQuestionManager.pendingQuestion.collectLatest { question ->
-                pendingQuestion = question
-                if (question?.id != lastQuestionId) {
-                    lastQuestionId = question?.id
-                    selectedByQuestion.clear()
-                    customByQuestion.clear()
-                }
-                renderAgent(agentStatus.state.value)
-            }
         }
     }
 
@@ -880,8 +884,9 @@ class AgentOverlayService : Service() {
         row.visibility = View.GONE
         questionContainer?.visibility = View.GONE
         if (pending == null) return
-        if (pending.kind == "QUESTION") {
-            pendingQuestion?.let { renderQuestion(it) }
+        if (pending.kind.equals("QUESTION", ignoreCase = true)) {
+            val question = pendingQuestion ?: askUserQuestionManager.pendingQuestion.value
+            question?.let { renderQuestion(it) }
             return
         }
         if (pending.requestId == null) return
@@ -1116,10 +1121,7 @@ class AgentOverlayService : Service() {
         panelAllowButton = null
         panelRejectButton = null
         questionContainer = null
-        pendingQuestion = null
-        lastQuestionId = null
-        selectedByQuestion.clear()
-        customByQuestion.clear()
+        // 待回答问题保留到面板重建完成；问题结束由 question 状态流置 null 后清空。
         chatScroll = null
         chatColumn = null
         chatEmptyState = null
