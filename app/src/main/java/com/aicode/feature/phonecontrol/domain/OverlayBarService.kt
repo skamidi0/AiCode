@@ -19,7 +19,6 @@ import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
@@ -62,30 +61,18 @@ class OverlayBarService : Service() {
     private var windowManager: WindowManager? = null
     private var barView: View? = null
     private var barParams: WindowManager.LayoutParams? = null
-    private var previewView: LinearLayout? = null
-    private var previewParams: WindowManager.LayoutParams? = null
-    private var previewContent: LinearLayout? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val handler = Handler(Looper.getMainLooper())
     private val foldRunnable = Runnable { foldToBall() }
     private val resultCollapseRunnable = Runnable { foldToBall() }
     private val settleRunnable = Runnable { settleWhenIdle() }
-    private val previewPollRunnable = Runnable { refreshPreviewAndReschedule() }
     private var subscribed = false
 
     private var idleOpacity = OverlayPrefs.DEFAULT_IDLE_OPACITY
     private var autoCollapse = true
     private var returnAfterDone = false
-    private var previewEnabled = false
     private var folded = false
     private var topInsetPx = 0
-
-    // 预览小窗拖拽状态
-    private var previewDragging = false
-    private var previewTouchStartX = 0f
-    private var previewTouchStartY = 0f
-    private var previewInitialX = 0
-    private var previewInitialY = 0
 
     companion object {
         const val ACTION_SHOW = "com.aicode.phonecontrol.OVERLAY_BAR_SHOW"
@@ -99,9 +86,6 @@ class OverlayBarService : Service() {
 
         /** 折叠成小球且无活动后多久停自身（避免残留小球）。 */
         private const val SETTLE_IDLE_MS = 30_000L
-
-        /** 预览小窗刷新无障碍快照的间隔。 */
-        private const val PREVIEW_POLL_MS = 500L
 
         /** 显示灵动岛（无悬浮窗权限时忽略）。 */
         fun show(context: Context) {
@@ -138,12 +122,10 @@ class OverlayBarService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_HIDE) {
-            hidePreview()
             stopSelf()
             return START_NOT_STICKY
         }
         if (!Settings.canDrawOverlays(this)) {
-            hidePreview()
             stopSelf()
             return START_NOT_STICKY
         }
@@ -152,14 +134,13 @@ class OverlayBarService : Service() {
 
     /**
      * 订阅式应用最新设置：同步透明度/折叠/完成后返回等 prefs，并按总开关、无障碍连接、
-     * 悬浮窗权限决定悬浮条与预览小窗的去留；设置后续变化也会实时生效。
+     * 悬浮窗权限决定悬浮条的去留；设置后续变化也会实时生效。
      */
     private fun applySettings(settings: PhoneControlSettings) {
         idleOpacity = settings.overlay.idleOpacity
             .coerceIn(OverlayPrefs.MIN_OPACITY, OverlayPrefs.MAX_OPACITY)
         autoCollapse = settings.overlay.autoCollapse
         returnAfterDone = settings.overlay.returnAfterDone
-        previewEnabled = settings.overlay.previewEnabled
 
         val eligible = settings.enabled &&
             PhoneAccessibilityService.isRunning &&
@@ -169,15 +150,12 @@ class OverlayBarService : Service() {
             barView = null
             barParams = null
             folded = false
-            hidePreview()
             stopSelf()
             return
         }
         showBar()
         (barView as? PanelView)?.alpha = idleOpacity
         (barView as? BallView)?.alpha = idleOpacity
-        previewView?.alpha = idleOpacity
-        if (previewEnabled) showPreview() else hidePreview()
     }
 
     private fun render(state: PhoneControlStatus.State) {
@@ -315,153 +293,6 @@ class OverlayBarService : Service() {
         runCatching { startActivity(open) }
     }
 
-    /** 开启无障碍快照预览小窗（普通 TYPE_APPLICATION_OVERLAY 悬浮窗，不创建虚拟显示）。 */
-    private fun showPreview() {
-        if (previewView != null) return
-        val wm = windowManager
-            ?: (getSystemService(Context.WINDOW_SERVICE) as WindowManager).also { windowManager = it }
-
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(20).toFloat()
-                setColor(0xF2111111.toInt())
-            }
-            alpha = idleOpacity
-        }
-        val header = TextView(this).apply {
-            text = "屏幕预览 · 界面快照"
-            setTextColor(0xFFFFFFFF.toInt())
-            textSize = 13f
-            setPadding(0, 0, 0, dp(6))
-        }
-        previewContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val scroll = ScrollView(this).apply {
-            isVerticalScrollBarEnabled = false
-            addView(previewContent)
-        }
-        container.addView(header)
-        container.addView(
-            scroll,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-        )
-
-        val metrics = resources.displayMetrics
-        val params = WindowManager.LayoutParams(
-            metrics.widthPixels - dp(32),
-            (metrics.heightPixels * 0.30f).toInt(),
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = dp(16)
-            y = dp(120)
-        }
-        attachPreviewDrag(container, params)
-        runCatching { wm.addView(container, params) }
-            .onFailure { hidePreview(); stopSelf(); return }
-        previewView = container
-        previewParams = params
-        refreshPreviewContent()
-        handler.postDelayed(previewPollRunnable, PREVIEW_POLL_MS)
-    }
-
-    private fun hidePreview() {
-        handler.removeCallbacks(previewPollRunnable)
-        previewView?.let { runCatching { windowManager?.removeView(it) } }
-        previewView = null
-        previewParams = null
-        previewContent = null
-    }
-
-    private fun refreshPreviewAndReschedule() {
-        if (previewView == null) return
-        refreshPreviewContent()
-        handler.postDelayed(previewPollRunnable, PREVIEW_POLL_MS)
-    }
-
-    private fun refreshPreviewContent() {
-        val content = previewContent ?: return
-        content.removeAllViews()
-        val state = status.state.value
-        PhoneScreenSnapshot.packageName?.takeIf { it.isNotBlank() }?.let {
-            content.addView(previewRow("应用：$it", 0xFFFFFFFF.toInt(), 13f, topMargin = false))
-        }
-        state.currentAction?.takeIf { it.isNotBlank() }?.let {
-            content.addView(previewRow("动作：$it", 0xFF3B82F6.toInt(), 12f))
-        }
-        state.recentSteps.take(3).forEach { step ->
-            content.addView(previewRow("· $step", 0xFFD1D5DB.toInt(), 12f))
-        }
-        val nodes = PhoneScreenSnapshot.nodes().filter { previewLabel(it).isNotBlank() }
-        if (nodes.isEmpty()) {
-            content.addView(previewRow("暂无可读界面节点", 0xFF9CA3AF.toInt(), 12f))
-        } else {
-            nodes.take(14).forEach { node ->
-                val marker = when {
-                    node.editable -> "✎"
-                    node.clickable -> "▸"
-                    else -> "·"
-                }
-                content.addView(previewRow("$marker ${previewLabel(node)}", 0xFFD1D5DB.toInt(), 12f))
-            }
-        }
-    }
-
-    private fun previewLabel(node: PhoneNodeSnapshot): String =
-        node.text?.takeIf { it.isNotBlank() }
-            ?: node.contentDescription?.takeIf { it.isNotBlank() }
-            ?: node.className?.substringAfterLast('.').orEmpty()
-
-    private fun previewRow(text: String, color: Int, size: Float, topMargin: Boolean = true): TextView =
-        TextView(this).apply {
-            this.text = text
-            setTextColor(color)
-            textSize = size
-            setPadding(0, if (topMargin) dp(3) else 0, 0, dp(3))
-            maxLines = 2
-        }
-
-    private fun attachPreviewDrag(view: View, params: WindowManager.LayoutParams) {
-        view.setOnTouchListener { _, event ->
-            when (event.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    previewDragging = true
-                    previewTouchStartX = event.rawX
-                    previewTouchStartY = event.rawY
-                    previewInitialX = params.x
-                    previewInitialY = params.y
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    if (!previewDragging) return@setOnTouchListener false
-                    params.x = (previewInitialX + event.rawX - previewTouchStartX).toInt()
-                    params.y = (previewInitialY + event.rawY - previewTouchStartY).toInt()
-                    clampPreview(params)
-                    runCatching { windowManager?.updateViewLayout(view, params) }
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> previewDragging = false
-            }
-            false
-        }
-    }
-
-    private fun clampPreview(params: WindowManager.LayoutParams) {
-        val metrics = resources.displayMetrics
-        val view = previewView
-        val width = view?.width ?: params.width
-        val height = view?.height ?: params.height
-        params.x = params.x.coerceIn(0, (metrics.widthPixels - width).coerceAtLeast(0))
-        params.y = params.y.coerceIn(
-            topInsetPx,
-            (metrics.heightPixels - height).coerceAtLeast(topInsetPx)
-        )
-    }
-
     private fun statusBarHeightPx(): Int {
         val res = resources
         val id = res.getIdentifier("status_bar_height", "dimen", "android")
@@ -476,7 +307,6 @@ class OverlayBarService : Service() {
         barView?.let { runCatching { windowManager?.removeView(it) } }
         barView = null
         barParams = null
-        hidePreview()
         scope.cancel()
         super.onDestroy()
     }

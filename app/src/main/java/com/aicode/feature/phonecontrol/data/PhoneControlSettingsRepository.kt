@@ -59,7 +59,6 @@ class PhoneControlSettingsRepository @Inject constructor(
         val OVERLAY_IDLE_OPACITY = floatPreferencesKey("overlay_idle_opacity")
         val OVERLAY_AUTO_COLLAPSE = booleanPreferencesKey("overlay_auto_collapse")
         val OVERLAY_RETURN_AFTER_DONE = booleanPreferencesKey("overlay_return_after_done")
-        val OVERLAY_PREVIEW_ENABLED = booleanPreferencesKey("overlay_preview_enabled")
         val CONFIRM_SENSITIVE = booleanPreferencesKey("confirm_sensitive")
         val RECENT_ACTIONS = stringPreferencesKey("recent_actions")
     }
@@ -88,8 +87,7 @@ class PhoneControlSettingsRepository @Inject constructor(
                 idleOpacity = (prefs[OVERLAY_IDLE_OPACITY] ?: OverlayPrefs.DEFAULT_IDLE_OPACITY)
                     .coerceIn(OverlayPrefs.MIN_OPACITY, OverlayPrefs.MAX_OPACITY),
                 autoCollapse = prefs[OVERLAY_AUTO_COLLAPSE] ?: true,
-                returnAfterDone = prefs[OVERLAY_RETURN_AFTER_DONE] ?: false,
-                previewEnabled = prefs[OVERLAY_PREVIEW_ENABLED] ?: false
+                returnAfterDone = prefs[OVERLAY_RETURN_AFTER_DONE] ?: false
             )
         )
     }
@@ -162,7 +160,6 @@ class PhoneControlSettingsRepository @Inject constructor(
             it[OVERLAY_IDLE_OPACITY] = overlay.idleOpacity.coerceIn(OverlayPrefs.MIN_OPACITY, OverlayPrefs.MAX_OPACITY)
             it[OVERLAY_AUTO_COLLAPSE] = overlay.autoCollapse
             it[OVERLAY_RETURN_AFTER_DONE] = overlay.returnAfterDone
-            it[OVERLAY_PREVIEW_ENABLED] = overlay.previewEnabled
         }
     }
 

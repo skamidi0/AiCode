@@ -59,9 +59,7 @@ data class OverlayPrefs(
     /** 闲置时自动收起成小球（默认开启）。 */
     val autoCollapse: Boolean = true,
     /** 完成后返回本应用（默认关闭）。 */
-    val returnAfterDone: Boolean = false,
-    /** 是否显示操控预览小窗（对应 Onvyra previewEnabled，由悬浮条内部消费；设置页不再提供入口）。 */
-    val previewEnabled: Boolean = false
+    val returnAfterDone: Boolean = false
 ) {
     companion object {
         const val DEFAULT_IDLE_OPACITY = 0.7f
