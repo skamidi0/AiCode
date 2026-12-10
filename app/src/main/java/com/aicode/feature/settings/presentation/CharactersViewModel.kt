@@ -135,7 +135,7 @@ class CharactersViewModel @Inject constructor(
             val previous = existingId?.let { id -> _cards.value.firstOrNull { it.id == id } }
             val card = CharacterCard(
                 id = existingId ?: CharacterCardCodec.newId(),
-                name = name.trim().take(CharacterCard.MAX_NAME_LENGTH),
+                name = CharacterCard.normalizeName(name),
                 description = description,
                 personality = personality,
                 scenario = scenario,

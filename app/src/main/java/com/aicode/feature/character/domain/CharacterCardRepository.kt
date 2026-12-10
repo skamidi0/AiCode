@@ -53,7 +53,10 @@ class CharacterCardRepository @Inject constructor(
     fun listAll(): List<CharacterCard> = runCatching {
         dir.listFiles { f -> f.isFile && f.name.endsWith(".json") }
             ?.mapNotNull { file ->
-                runCatching { JSON.decodeFromString(CharacterCard.serializer(), file.readText()) }
+                runCatching {
+                    JSON.decodeFromString(CharacterCard.serializer(), file.readText())
+                        .let { it.copy(name = CharacterCard.normalizeName(it.name)) }
+                }
                     .onFailure { FileLogger.w(TAG, "解析角色卡失败: ${file.name}", it) }
                     .getOrNull()
             }
@@ -168,7 +171,8 @@ class CharacterCardRepository @Inject constructor(
             CharacterCardCodec.isPng(bytes) -> saveAvatarBytes(finalCard.id, bytes)
             else -> null
         }
-        val persistedCard = if (avatarPath != null) finalCard.copy(avatarUri = avatarPath) else finalCard
+        val namedCard = finalCard.copy(name = CharacterCard.normalizeName(finalCard.name))
+        val persistedCard = if (avatarPath != null) namedCard.copy(avatarUri = avatarPath) else namedCard
         return if (save(persistedCard)) ImportOutcome(card = persistedCard) else ImportOutcome(error = "保存角色卡失败")
     }
 
@@ -245,7 +249,7 @@ class CharacterCardRepository @Inject constructor(
         } ?: card
         val json = CharacterCardCodec.toJson(exportedCard).toByteArray(Charsets.UTF_8)
         val exports = File(context.cacheDir, "character_exports").apply { mkdirs() }
-        val rawName = card.name.orEmpty().trim()
+        val rawName = CharacterCard.normalizeName(card.name)
         val safeName = rawName.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifEmpty { "character-card" }
         val avatarBytes = card.avatarUri?.let { path ->
             runCatching { File(path).takeIf { it.exists() && it.length() > 0 }?.readBytes() }.getOrNull()

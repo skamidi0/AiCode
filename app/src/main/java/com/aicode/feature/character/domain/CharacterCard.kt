@@ -47,6 +47,13 @@ data class CharacterCard(
     companion object {
         const val MAX_NAME_LENGTH = 40
         const val MAX_FIELD_LENGTH = 4_000
+
+        /** 空名、字面量 null/NULL 统一兜底，避免导出文件名变成 NULL.zip。 */
+        fun normalizeName(raw: String?): String {
+            val value = raw?.trim().orEmpty()
+            val normalized = if (value.isBlank() || value.equals("null", ignoreCase = true)) "未命名角色" else value
+            return normalized.take(MAX_NAME_LENGTH)
+        }
     }
 }
 
@@ -290,8 +297,7 @@ object CharacterCardCodec {
 
         // 正文被头部/标题裁空时，回退整份文件，避免导入后一片空白。
         val finalBody = body.ifBlank { raw }
-        val finalName = (name?.takeIf { it.isNotBlank() } ?: fallbackName ?: "未命名角色")
-            .take(CharacterCard.MAX_NAME_LENGTH)
+        val finalName = CharacterCard.normalizeName(name?.takeIf { it.isNotBlank() } ?: fallbackName)
         val now = System.currentTimeMillis()
         return CharacterCard(
             id = newId(),
