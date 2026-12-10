@@ -439,7 +439,7 @@ class AgentRunManager @Inject constructor(
                                 sessionId = session.sessionId,
                                 title = session.title,
                                 label = session.statusLabel,
-                                entries = listOfNotNull(reasoningEntry, messageEntry) + toolEntries
+                                entries = listOfNotNull(reasoningEntry) + toolEntries + listOfNotNull(messageEntry)
                             )
                         }
                     )

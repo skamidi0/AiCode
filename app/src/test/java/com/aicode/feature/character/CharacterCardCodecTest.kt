@@ -52,6 +52,17 @@ class CharacterCardCodecTest {
     // ---------- JSON：第三方别名 ----------
 
     @Test
+    fun json_avatar_data_url_round_trips() {
+        val avatar = "data:image/png;base64,QUJD"
+        val exported = CharacterCardCodec.toJson(
+            CharacterCard(id = "card_test", name = "头像卡", avatarUri = avatar)
+        )
+        val parsed = CharacterCardCodec.parseJson(exported)
+        assertNotNull(parsed)
+        assertEquals(avatar, parsed!!.avatarUri)
+    }
+
+    @Test
     fun third_party_alias_keys_are_recognized() {
         val card = CharacterCardCodec.parseJson(
             """

@@ -74,7 +74,7 @@ class AgentOverlayService : Service() {
     private var panelSubtitle: TextView? = null
     private var panelStatus: TextView? = null
     private var panelStatusContainer: LinearLayout? = null
-    private val expandedEntryIds = mutableSetOf<String>()
+    private val collapsedEntryIds = mutableSetOf<String>()
     private var panelPending: TextView? = null
     private var panelPhone: TextView? = null
     private var panelApprovalRow: LinearLayout? = null
@@ -390,7 +390,7 @@ class AgentOverlayService : Service() {
     }
 
     private fun buildCollapsibleChatRow(line: OverlayChatBus.OverlayChatLine): LinearLayout {
-        val expanded = line.id in expandedEntryIds
+        val expanded = line.id !in collapsedEntryIds
         val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(6), 0, dp(6))
@@ -429,7 +429,7 @@ class AgentOverlayService : Service() {
             )
         )
         header.setOnClickListener {
-            if (!expandedEntryIds.add(line.id)) expandedEntryIds.remove(line.id)
+            if (!collapsedEntryIds.add(line.id)) collapsedEntryIds.remove(line.id)
             renderChat()
         }
         outer.addView(header)
@@ -752,7 +752,7 @@ class AgentOverlayService : Service() {
 
     private fun addDetailRow(container: LinearLayout, entry: AgentOverlayStatus.DetailEntry) {
         val isThinking = entry.kind == "THINKING"
-        val isExpanded = entry.id in expandedEntryIds
+        val isExpanded = entry.id !in collapsedEntryIds
         val header = TextView(this).apply {
             text = (if (isExpanded) "▾ " else "▸ ") + entry.title
             setTextColor(if (isThinking) 0xFFBFDBFE.toInt() else 0xFFD1D5DB.toInt())
@@ -760,7 +760,7 @@ class AgentOverlayService : Service() {
             maxLines = 1
             setPadding(0, dp(6), 0, dp(2))
             setOnClickListener {
-                if (!expandedEntryIds.add(entry.id)) expandedEntryIds.remove(entry.id)
+                if (!collapsedEntryIds.add(entry.id)) collapsedEntryIds.remove(entry.id)
                 renderAgent(agentStatus.state.value)
             }
         }

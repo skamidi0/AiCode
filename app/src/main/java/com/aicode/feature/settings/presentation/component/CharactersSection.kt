@@ -104,6 +104,7 @@ internal fun CharactersSection(
     var cardToDelete by remember { mutableStateOf<String?>(null) }
     var bindingCard by remember { mutableStateOf<CharacterCard?>(null) }
     var memoryCard by remember { mutableStateOf<CharacterCard?>(null) }
+    var exportPickerOpen by remember { mutableStateOf(false) }
 
     val importPicker = rememberLauncherForActivityResult(MultipleGetContentContract()) { uris ->
         if (uris.isNotEmpty()) onImport(uris)
@@ -210,6 +211,15 @@ internal fun CharactersSection(
                     }
                 }
             )
+            if (cards.isNotEmpty()) {
+                SettingsDivider()
+                SettingsRow(
+                    icon = FeatherIcons.Share2,
+                    title = "导出角色卡（带头像）",
+                    subtitle = "选择角色卡，JSON 文件会连同头像图片一起导出",
+                    onClick = { exportPickerOpen = true }
+                )
+            }
         }
 
         Text(
@@ -240,6 +250,17 @@ internal fun CharactersSection(
             onPick = { providerId, model ->
                 onBind(card.id, providerId, model)
                 bindingCard = null
+            }
+        )
+    }
+
+    if (exportPickerOpen) {
+        CardExportSheet(
+            cards = cards,
+            onDismiss = { exportPickerOpen = false },
+            onPick = { card ->
+                onExport(card) { file -> shareFile(context, file, card.name) }
+                exportPickerOpen = false
             }
         )
     }
@@ -320,6 +341,50 @@ private fun CardBindingSheet(
     }
 }
 
+/** 角色卡导出选择器：每张卡单独导出，头像随 JSON 一起打包。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CardExportSheet(
+    cards: List<CharacterCard>,
+    onDismiss: () -> Unit,
+    onPick: (CharacterCard) -> Unit
+) {
+    AdaptiveModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = Spacing.lg)
+                .padding(bottom = Spacing.xl),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+        ) {
+            Text(
+                text = "导出角色卡（带头像）",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(vertical = Spacing.md)
+            )
+            SettingsGroup {
+                cards.forEachIndexed { index, card ->
+                    if (index > 0) SettingsDivider()
+                    SettingsRow(
+                        icon = FeatherIcons.User,
+                        title = card.name,
+                        subtitle = if (!card.avatarUri.isNullOrBlank()) "头像已随卡导出" else "未设置头像",
+                        onClick = { onPick(card) }
+                    )
+                }
+            }
+            Text(
+                text = "导出的 JSON 会把头像编码为 data URL；再次导入这份 JSON 即可恢复头像。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = Spacing.sm)
+            )
+        }
+    }
+}
+
 /**
  * 角色卡列表行：头像 + 名称/副标题（各限一行）+ 启用勾选 + 溢出菜单。
  * 之前把分享/删除/绑定/记忆四个按钮全排在行尾，剩余宽度被挤到十几 dp，中文被迫逐字竖排，故收敛为菜单。
@@ -389,7 +454,7 @@ private fun CharacterCardRow(
                     onClick = { menuOpen = false; onBindMemory() }
                 )
                 DropdownMenuItem(
-                    text = { Text(stringResource(R.string.characters_export)) },
+                    text = { Text("导出角色卡（带头像）") },
                     onClick = { menuOpen = false; onShare() }
                 )
                 DropdownMenuItem(
