@@ -1047,7 +1047,7 @@ class AgentOverlayService : Service() {
             container.addView(block)
         }
 
-        val needsInputFocus = questions.indices.any { idx ->
+        val needsInputFocus = question.questions.indices.any { idx ->
             selectedByQuestion[idx]?.contains(OTHER_SENTINEL) == true
         }
         updatePanelFocusable(needsInputFocus)
