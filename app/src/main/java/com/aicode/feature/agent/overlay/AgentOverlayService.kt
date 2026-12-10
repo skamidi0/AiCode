@@ -381,45 +381,10 @@ class AgentOverlayService : Service() {
         val lines = overlayChatBus.state.value
         column.removeAllViews()
         lines.forEach { line ->
-            val row = when (line.kind) {
-                OverlayChatBus.KIND_THINKING, OverlayChatBus.KIND_TOOL ->
-                    buildCollapsibleChatRow(line)
-                else -> buildPlainChatRow(line)
-            }
-            column.addView(row)
+            column.addView(buildCollapsibleChatRow(line))
         }
         chatEmptyState?.visibility = if (lines.isEmpty()) View.VISIBLE else View.GONE
         chatScroll?.post { chatScroll?.fullScroll(View.FOCUS_DOWN) }
-    }
-
-    private fun buildPlainChatRow(line: OverlayChatBus.OverlayChatLine): LinearLayout {
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(6), 0, dp(6))
-        }
-        val badge = chatBadge(line)
-        val text = TextView(this).apply {
-            text = line.text
-            textSize = 13f
-            setTextColor(0xFFE5E7EB.toInt())
-            setLineSpacing(dp(3).toFloat(), 1f)
-        }
-        row.addView(
-            badge,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginEnd = dp(8) }
-        )
-        row.addView(
-            text,
-            LinearLayout.LayoutParams(
-                0,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                1f
-            )
-        )
-        return row
     }
 
     private fun buildCollapsibleChatRow(line: OverlayChatBus.OverlayChatLine): LinearLayout {
@@ -492,8 +457,6 @@ class AgentOverlayService : Service() {
     }
 
     private fun chatBadgeColor(kind: String): Int = when (kind) {
-        OverlayChatBus.KIND_USER -> 0xFFBFDBFE.toInt()
-        OverlayChatBus.KIND_ASSISTANT -> 0xFFBBF7D0.toInt()
         OverlayChatBus.KIND_THINKING -> 0xFFDDD6FE.toInt()
         OverlayChatBus.KIND_TOOL -> 0xFFFCD34D.toInt()
         else -> 0xFF9CA3AF.toInt()

@@ -7,11 +7,11 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * 悬浮窗对话总线：把当前会话的消息快照转发给 Agent 审批悬浮窗的对话标签页。
+ * 悬浮窗对话总线：把当前会话的思考块与工具调用折叠块快照转发给 Agent 审批悬浮窗的对话标签页。
  *
- * 行类型 [KIND_USER] / [KIND_ASSISTANT] 为普通消息行；[KIND_THINKING] 思考折叠块、
- * [KIND_TOOL] 工具折叠块。只保留最近 [MAX_LINES] 条；单条正文截断到 [MAX_TEXT] 字；
- * 不携带图片 base64，也不复制工具结果大段正文。总线只做快照转发，不持有渲染展开状态。
+ * 行类型 [KIND_THINKING] 思考折叠块、[KIND_TOOL] 工具折叠块；用户消息与助手最终消息不进入面板。
+ * 只保留最近 [MAX_LINES] 条；单条正文截断到 [MAX_TEXT] 字；不携带图片 base64，也不复制工具结果
+ * 大段正文。总线只做快照转发，不持有渲染展开状态。
  */
 @Singleton
 class OverlayChatBus @Inject constructor() {
@@ -47,11 +47,9 @@ class OverlayChatBus @Inject constructor() {
         if (text.length <= MAX_TEXT) text else text.take(MAX_TEXT) + "…"
 
     companion object {
-        const val MAX_LINES = 30
+        const val MAX_LINES = 12
         const val MAX_TEXT = 500
 
-        const val KIND_USER = "USER"
-        const val KIND_ASSISTANT = "ASSISTANT"
         const val KIND_THINKING = "THINKING"
         const val KIND_TOOL = "TOOL"
     }

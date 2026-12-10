@@ -2,6 +2,7 @@ package com.aicode.feature.character.domain
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -66,7 +67,11 @@ object CharacterCardCodec {
         // 老 v1 与部分第三方导出用 char_name/char_persona/world_scenario/char_greeting 等，都要认。
         val name = data.firstStr("name", "char_name", "nickname")?.trim().orEmpty()
         if (name.isBlank()) return null
-        val systemPrompt = data.firstStr("system_prompt", "systemPrompt", "post_history_instructions", "postHistoryInstructions")
+        val identityPrompt = data.firstStr(
+            "identityPrompt", "identity_prompt",
+            "system_prompt", "systemPrompt",
+            "post_history_instructions", "postHistoryInstructions"
+        )?.trim().orEmpty().take(MAX_IDENTITY_LENGTH)
         return CharacterCard(
             id = newId(),
             name = name.take(CharacterCard.MAX_NAME_LENGTH),
@@ -76,7 +81,8 @@ object CharacterCardCodec {
             firstMessage = data.firstStr("first_mes", "char_greeting", "first_message").orEmpty(),
             exampleDialogue = data.firstStr("mes_example", "example_dialogue", "examples").orEmpty(),
             creatorNotes = data.firstStr("creator_notes", "creatorcomment").orEmpty(),
-            identityPrompt = systemPrompt.orEmpty(),
+            identityPrompt = identityPrompt,
+            tags = data.parseTags(),
             createdAt = System.currentTimeMillis(),
             updatedAt = System.currentTimeMillis()
         )
@@ -94,6 +100,8 @@ object CharacterCardCodec {
             put("first_mes", card.firstMessage)
             put("mes_example", card.exampleDialogue)
             put("creator_notes", card.creatorNotes)
+            if (card.identityPrompt.isNotBlank()) put("identityPrompt", card.identityPrompt)
+            if (card.tags.isNotBlank()) put("tags", card.tags)
         }
     }.let { JSON.encodeToString(JsonObject.serializer(), it) }
 
@@ -200,6 +208,21 @@ object CharacterCardCodec {
     /** 依次尝试多个键，返回第一个非空字符串。 */
     private fun JsonObject.firstStr(vararg keys: String): String? =
         keys.firstNotNullOfOrNull { key -> str(key)?.takeIf { it.isNotBlank() } }
+
+    /** tags 兼容逗号/顿号分隔字符串与字符串数组；归一化为逗号分隔字符串，空则空串。 */
+    private fun JsonObject.parseTags(): String {
+        val el = this["tags"] ?: return ""
+        return when (el) {
+            is JsonArray -> el.mapNotNull { item ->
+                (item as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()
+            }.filter { it.isNotEmpty() }.joinToString(",")
+            is JsonPrimitive -> el.content.split(',', '，', '、')
+                .map { it.trim().trim('"', '\'') }
+                .filter { it.isNotEmpty() }
+                .joinToString(",")
+            else -> ""
+        }
+    }
 
     /** 身份正文上限：比常规字段宽松，长设定文档也能整份塞进来。 */
     const val MAX_IDENTITY_LENGTH = 32_000
