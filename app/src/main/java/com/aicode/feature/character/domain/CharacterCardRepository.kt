@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.util.Base64
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -81,7 +82,17 @@ class CharacterCardRepository @Inject constructor(
 
         val existing = listAll().firstOrNull { it.name.equals(card.name, ignoreCase = true) }
         val finalCard = if (existing != null) card.copy(id = existing.id) else card
-        return if (save(finalCard)) ImportOutcome(card = finalCard) else ImportOutcome(error = "保存角色卡失败")
+        val avatarPath = when {
+            finalCard.avatarUri != null && finalCard.avatarUri.startsWith("data:") -> {
+                val avatarBytes = decodeDataUrl(finalCard.avatarUri)
+                    ?: return ImportOutcome(error = "角色卡头像解码失败")
+                saveAvatarBytes(finalCard.id, avatarBytes)
+            }
+            CharacterCardCodec.isPng(bytes) -> saveAvatarBytes(finalCard.id, bytes)
+            else -> null
+        }
+        val persistedCard = if (avatarPath != null) finalCard.copy(avatarUri = avatarPath) else finalCard
+        return if (save(persistedCard)) ImportOutcome(card = persistedCard) else ImportOutcome(error = "保存角色卡失败")
     }
 
     /** 从 content URI 猜文件名（去掉扩展名），作为 md/txt 卡的兜底角色名。 */
@@ -100,12 +111,37 @@ class CharacterCardRepository @Inject constructor(
      * 返回绝对路径；失败返回 null。
      */
     fun saveAvatar(cardId: String, uri: Uri): String? = runCatching {
+        val bytes = com.aicode.core.util.PickedUriReader.openInput(context, uri)?.use { it.readBytes() }
+            ?: return null
+        saveAvatarBytes(cardId, bytes)
+    }.getOrNull()
+
+    private fun saveAvatarBytes(cardId: String, bytes: ByteArray): String? {
+        if (bytes.isEmpty()) return null
         val dir = File(context.filesDir, "character_avatars").apply { mkdirs() }
         val target = File(dir, "$cardId.img")
-        com.aicode.core.util.PickedUriReader.openInput(context, uri)?.use { input ->
-            target.outputStream().use { output -> input.copyTo(output) }
-        } ?: return null
-        if (target.length() == 0L) { target.delete(); null } else target.absolutePath
+        target.outputStream().use { it.write(bytes) }
+        return target.absolutePath
+    }
+
+    private fun decodeDataUrl(dataUrl: String): ByteArray? {
+        val comma = dataUrl.indexOf(',')
+        if (comma < 0) return null
+        return runCatching { Base64.getDecoder().decode(dataUrl.substring(comma + 1)) }.getOrNull()
+    }
+
+    private fun avatarDataUrl(path: String): String? = runCatching {
+        val file = File(path)
+        if (!file.exists() || file.length() == 0L) return null
+        val bytes = file.readBytes()
+        val mime = when {
+            bytes.size >= 8 && bytes[0] == 0x89.toByte() && bytes[1] == 'P'.code.toByte() -> "image/png"
+            bytes.size >= 3 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() -> "image/jpeg"
+            bytes.size >= 12 && bytes.copyOfRange(0, 12).decodeToString().startsWith("RIFF") &&
+                bytes.copyOfRange(8, 12).decodeToString() == "WEBP" -> "image/webp"
+            else -> "image/png"
+        }
+        "data:$mime;base64," + Base64.getEncoder().encodeToString(bytes)
     }.getOrNull()
 
     /** 删除角色时一并清掉头像副本。 */
@@ -113,12 +149,15 @@ class CharacterCardRepository @Inject constructor(
         runCatching { File(context.filesDir, "character_avatars/$cardId.img").delete() }
     }
 
-    /** 导出为酒馆 v2 JSON 文件（放 cache 供分享），返回文件。 */
+    /** 导出为酒馆 v2 JSON 文件（放 cache 供分享），头像以 data URL 一并写入；返回文件。 */
     fun exportToFile(card: CharacterCard): File? = runCatching {
+        val exportedCard = card.avatarUri?.let { path ->
+            avatarDataUrl(path)?.let { card.copy(avatarUri = it) }
+        } ?: card
         val exports = File(context.cacheDir, "character_exports").apply { mkdirs() }
         val safeName = card.name.replace(Regex("[\\\\/:*?\"<>|]"), "_")
         File(exports, "$safeName.json").apply {
-            writeText(CharacterCardCodec.toJson(card))
+            writeText(CharacterCardCodec.toJson(exportedCard))
         }
     }.getOrNull()
 }

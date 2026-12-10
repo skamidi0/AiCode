@@ -72,6 +72,7 @@ object CharacterCardCodec {
             "system_prompt", "systemPrompt",
             "post_history_instructions", "postHistoryInstructions"
         )?.trim().orEmpty().take(MAX_IDENTITY_LENGTH)
+        val avatar = data.firstStr("avatar", "avatarUri", "avatar_url")?.takeIf { it.startsWith("data:") }
         return CharacterCard(
             id = newId(),
             name = name.take(CharacterCard.MAX_NAME_LENGTH),
@@ -81,6 +82,7 @@ object CharacterCardCodec {
             firstMessage = data.firstStr("first_mes", "char_greeting", "first_message").orEmpty(),
             exampleDialogue = data.firstStr("mes_example", "example_dialogue", "examples").orEmpty(),
             creatorNotes = data.firstStr("creator_notes", "creatorcomment").orEmpty(),
+            avatarUri = avatar,
             identityPrompt = identityPrompt,
             tags = data.parseTags(),
             createdAt = System.currentTimeMillis(),
@@ -102,6 +104,9 @@ object CharacterCardCodec {
             put("creator_notes", card.creatorNotes)
             if (card.identityPrompt.isNotBlank()) put("identityPrompt", card.identityPrompt)
             if (card.tags.isNotBlank()) put("tags", card.tags)
+            if (!card.avatarUri.isNullOrBlank() && card.avatarUri.startsWith("data:")) {
+                put("avatar", card.avatarUri)
+            }
         }
     }.let { JSON.encodeToString(JsonObject.serializer(), it) }
 

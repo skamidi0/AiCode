@@ -632,9 +632,11 @@ fun SettingsScreen(
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
     val expanded = maxWidth >= SettingsTwoPaneMinWidth
 
-    // 聊天页直达的 MCP / 插件 / 技能一级分区：返回直接退出设置页，不再先回设置首页菜单。
+    // 聊天页直达的模型 / 角色 / MCP / 插件 / 技能一级分区：返回直接退出设置页，不再先回设置首页菜单。
     val directTopLevelSection = directSectionBack &&
-        (section == SettingsSection.Mcp || section == SettingsSection.Plugins || section == SettingsSection.Skills)
+        (section == SettingsSection.Providers || section == SettingsSection.Characters ||
+            section == SettingsSection.Mcp || section == SettingsSection.Plugins ||
+            section == SettingsSection.Skills)
 
     // 返回目标：null 表示没有上一层，返回动作交还上层导航（退出设置页）。
     // 大屏左菜单常驻，一级分区页没有「上一层」——回菜单只会得到一个空占位。
