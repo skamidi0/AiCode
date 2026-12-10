@@ -260,8 +260,12 @@ class AgentOverlayService : Service() {
             setOnClickListener {
                 if (System.currentTimeMillis() - lastDragUpTime > DRAG_CLICK_THRESHOLD_MS) toggle()
             }
-            setOnTouchListener { _, event -> handleBallTouch(event); true }
-            contentDescription = "Agent 悬浮窗，拖动移动位置，点击展开或收起，长按关闭"
+            setOnTouchListener { _, event ->
+                handleBallTouch(event)
+                // 返回 false，把 UP 事件交还给 View 的点击处理；返回 true 会吞掉 OnClickListener。
+                false
+            }
+            contentDescription = "Agent 悬浮窗，拖动移动位置，点击展开或收起"
         }
         val minTop = topInsetPx + dp(12)
         val params = WindowManager.LayoutParams(
