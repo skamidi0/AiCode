@@ -229,6 +229,21 @@ fun PhoneControlScreen(
                     )
                 }
             )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Sliders,
+                title = stringResource(R.string.phone_overlay_ball_size),
+                onClick = { showOpacitySheet = true },
+                trailing = {
+                    Text(
+                        text = stringResource(
+                            R.string.phone_overlay_size_dp, state.settings.overlay.ballSizeDp
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.semanticColors.subtleText
+                    )
+                }
+            )
         }
 
         // 模块5 最近操作
@@ -417,6 +432,7 @@ private fun OpacitySheet(
     onDismiss: () -> Unit
 ) {
     var opacity by remember { mutableStateOf(current.idleOpacity) }
+    var ballSizeDp by remember { mutableStateOf(current.ballSizeDp) }
     AdaptiveModalBottomSheet(onDismissRequest = onDismiss) {
         Column(modifier = Modifier.padding(bottom = Spacing.lg)) {
             Text(
@@ -435,11 +451,27 @@ private fun OpacitySheet(
                 color = MaterialTheme.semanticColors.subtleText,
                 modifier = Modifier.padding(horizontal = Spacing.lg)
             )
+            Text(
+                text = stringResource(R.string.phone_overlay_ball_size),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.md)
+            )
+            Slider(
+                value = ballSizeDp.toFloat(),
+                onValueChange = { ballSizeDp = it.roundToInt() },
+                valueRange = OverlayPrefs.MIN_BALL_SIZE_DP.toFloat()..OverlayPrefs.MAX_BALL_SIZE_DP.toFloat()
+            )
+            Text(
+                text = stringResource(R.string.phone_overlay_size_dp, ballSizeDp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.semanticColors.subtleText,
+                modifier = Modifier.padding(horizontal = Spacing.lg)
+            )
             SettingsRow(
                 icon = null,
                 title = stringResource(R.string.phone_apply),
                 onClick = {
-                    onApply(current.copy(idleOpacity = opacity))
+                    onApply(current.copy(idleOpacity = opacity, ballSizeDp = ballSizeDp))
                     onDismiss()
                 }
             )

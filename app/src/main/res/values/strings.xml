@@ -2661,6 +2661,8 @@
         <string name="phone_overlay_failed_title">操作失败</string>
         <string name="phone_overlay_finish">完成</string>
         <string name="phone_overlay_idle_opacity">闲置时不透明度</string>
+        <string name="phone_overlay_ball_size">悬浮球大小</string>
+        <string name="phone_overlay_size_dp">%1$d dp</string>
         <string name="phone_overlay_notification_text">点开顶部灵动岛查看 AI 思考过程</string>
         <string name="phone_overlay_notification_title">AI 正在操作手机</string>
         <string name="phone_overlay_recent_action">最近操作</string>

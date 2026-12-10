@@ -884,7 +884,19 @@ class AgentOverlayService : Service() {
         if (pending == null) return
         if (pending.kind.equals("QUESTION", ignoreCase = true)) {
             val question = pendingQuestion ?: askUserQuestionManager.pendingQuestion.value
-            question?.let { renderQuestion(it) }
+            if (question != null) {
+                renderQuestion(question)
+            } else {
+                questionContainer?.removeAllViews()
+                questionContainer?.visibility = View.VISIBLE
+                val placeholder = TextView(this).apply {
+                    text = "正在加载问题选项…"
+                    textSize = 13f
+                    setTextColor(0xFFE5E7EB.toInt())
+                    setPadding(0, dp(8), 0, dp(8))
+                }
+                questionContainer?.addView(placeholder)
+            }
             return
         }
         if (pending.requestId == null) return
@@ -1035,6 +1047,11 @@ class AgentOverlayService : Service() {
             container.addView(block)
         }
 
+        val needsInputFocus = questions.indices.any { idx ->
+            selectedByQuestion[idx]?.contains(OTHER_SENTINEL) == true
+        }
+        updatePanelFocusable(needsInputFocus)
+
         val actions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(10), 0, 0)
@@ -1079,6 +1096,17 @@ class AgentOverlayService : Service() {
             state.resultSummary?.let { add("结果：$it") }
             addAll(state.recentSteps.drop(1).take(5))
         }.distinct().joinToString("\n").ifBlank { "手机控制已结束" }
+    }
+
+    private fun updatePanelFocusable(focusable: Boolean) {
+        val panel = panelView ?: return
+        val params = panel.layoutParams as? WindowManager.LayoutParams ?: return
+        params.flags = if (focusable) {
+            params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        } else {
+            params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        }
+        runCatching { windowManager.updateViewLayout(panel, params) }
     }
 
     private fun openMainApp() {

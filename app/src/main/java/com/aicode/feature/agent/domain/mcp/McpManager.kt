@@ -220,7 +220,6 @@ class McpManager @Inject constructor(
                     extraHeaders = cfg.headers,
                     authorizationProvider = { oauthManager.cachedToken(cfg.name) }
                 )
-                )
                 else -> StreamableHttpTransport(
                     endpoint = cfg.url.orEmpty(),
                     client = okHttpClient,
