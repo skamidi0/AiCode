@@ -1833,6 +1833,7 @@ fun SettingsScreen(
                     onToggleBackgroundOnly = { viewModel.setOverlayBackgroundOnly(it) },
                     onToggleConfirmSensitive = { viewModel.setPhoneConfirmSensitive(it) },
                     onOpacityChange = { viewModel.setOverlayIdleOpacity(it) },
+                    onBallSizeChange = { viewModel.setOverlayBallSize(it) },
                     onAddDenyPackage = { viewModel.setPhonePackageRule(it, AppRule.DENY) },
                     onRemoveDenyPackage = { viewModel.setPhonePackageRule(it, AppRule.NORMAL) },
                     onReleaseControl = viewModel::releasePhoneControl,

@@ -39,6 +39,7 @@ import com.aicode.feature.agent.domain.tool.question.SingleAnswer
 import com.aicode.feature.agent.domain.tool.question.UserQuestionAnswer
 import com.aicode.feature.agent.domain.tool.question.AskUserQuestionManager
 import com.aicode.feature.agent.presentation.notification.AgentApprovalActionReceiver
+import com.aicode.feature.phonecontrol.data.OverlayPrefs
 import com.aicode.feature.phonecontrol.data.PhoneControlSettings
 import com.aicode.feature.phonecontrol.data.PhoneControlSettingsRepository
 import com.aicode.feature.phonecontrol.domain.PhoneControlStatus
@@ -106,6 +107,7 @@ class AgentOverlayService : Service() {
     private var panelInitialY = 0
     private var panelDragging = false
     private var lastDragUpTime = 0L
+    private var idleDockRunnable: Runnable? = null
     private var expanded = false
     private var foreground = true
     private var settingsLoaded = false
@@ -150,6 +152,8 @@ class AgentOverlayService : Service() {
                 settingsLoaded = true
                 ballView?.alpha = settings.overlay.idleOpacity
                 panelView?.alpha = settings.overlay.idleOpacity
+                applyBallSize()
+                resetIdleDockTimer()
                 applyVisibility()
             }
         }
@@ -244,10 +248,12 @@ class AgentOverlayService : Service() {
 
     private fun showBall() {
         removeViews()
-        val size = dp(48)
+        val sizeDp = currentSettings.overlay.ballSizeDp
+            .coerceIn(OverlayPrefs.MIN_BALL_SIZE_DP, OverlayPrefs.MAX_BALL_SIZE_DP)
+        val size = dp(sizeDp)
         val ball = TextView(this).apply {
             text = "AI"
-            textSize = 15f
+            textSize = 15f * (sizeDp / OverlayPrefs.DEFAULT_BALL_SIZE_DP.toFloat())
             gravity = android.view.Gravity.CENTER
             setTextColor(0xFF93C5FD.toInt())
             elevation = dp(8).toFloat()
@@ -289,6 +295,7 @@ class AgentOverlayService : Service() {
         clampOverlayPosition(params, ball, minTop)
         runCatching { windowManager.updateViewLayout(ball, params) }
         expanded = false
+        resetIdleDockTimer()
     }
 
     private fun handleBallTouch(event: MotionEvent) {
@@ -302,6 +309,7 @@ class AgentOverlayService : Service() {
                 initialX = params.x
                 initialY = params.y
                 dragging = false
+                resetIdleDockTimer()
             }
             MotionEvent.ACTION_MOVE -> {
                 val dx = (event.rawX - touchStartX).toInt()
@@ -320,6 +328,7 @@ class AgentOverlayService : Service() {
                     scope.launch { settingsRepository.setOverlayPosition(params.x, params.y) }
                 }
                 dragging = false
+                resetIdleDockTimer()
             }
         }
     }
@@ -355,6 +364,50 @@ class AgentOverlayService : Service() {
                 panelDragging = false
             }
         }
+    }
+
+    private fun resetIdleDockTimer() {
+        idleDockRunnable?.let { handler.removeCallbacks(it) }
+        idleDockRunnable = null
+        if (ballView == null || panelView != null || expanded) return
+        val runnable = Runnable { dockBallToEdge() }
+        idleDockRunnable = runnable
+        handler.postDelayed(runnable, IDLE_DOCK_DELAY_MS)
+    }
+
+    private fun dockBallToEdge() {
+        val ball = ballView ?: return
+        if (panelView != null || expanded) return
+        val params = ball.layoutParams as? WindowManager.LayoutParams ?: return
+        val screenWidth = resources.displayMetrics.widthPixels
+        val viewWidth = if (ball.width > 0) ball.width else params.width
+        val centerX = params.x + viewWidth / 2
+        val hiddenOffset = viewWidth / 3
+        params.x = if (centerX >= screenWidth / 2) {
+            screenWidth - viewWidth + hiddenOffset
+        } else {
+            -hiddenOffset
+        }
+        val minTop = topInsetPx + dp(12)
+        val screenHeight = resources.displayMetrics.heightPixels
+        params.y = params.y.coerceIn(minTop, (screenHeight - viewWidth).coerceAtLeast(minTop))
+        runCatching { windowManager.updateViewLayout(ball, params) }
+        scope.launch { settingsRepository.setOverlayPosition(params.x, params.y) }
+    }
+
+    private fun applyBallSize() {
+        val ball = ballView ?: return
+        val params = ball.layoutParams as? WindowManager.LayoutParams ?: return
+        val sizeDp = currentSettings.overlay.ballSizeDp
+            .coerceIn(OverlayPrefs.MIN_BALL_SIZE_DP, OverlayPrefs.MAX_BALL_SIZE_DP)
+        val size = dp(sizeDp)
+        params.width = size
+        params.height = size
+        ball.textSize = 15f * (sizeDp / OverlayPrefs.DEFAULT_BALL_SIZE_DP.toFloat())
+        (ball.background as? GradientDrawable)?.cornerRadius = size / 2f
+        val minTop = topInsetPx + dp(12)
+        clampOverlayPosition(params, ball, minTop)
+        runCatching { windowManager.updateViewLayout(ball, params) }
     }
 
     private fun toggle() {
@@ -727,6 +780,8 @@ class AgentOverlayService : Service() {
         panelAllowButton = allowButton
         panelRejectButton = rejectButton
         questionContainer = questionContainerLayout
+        idleDockRunnable?.let { handler.removeCallbacks(it) }
+        idleDockRunnable = null
         expanded = true
         panel.setOnTouchListener { _, event ->
             handlePanelTouch(event)
@@ -1072,6 +1127,7 @@ class AgentOverlayService : Service() {
         approvalScroll = null
         tabChat = null
         tabApproval = null
+        idleDockRunnable = null
         activeTab = TAB_CHAT
     }
 
@@ -1145,7 +1201,8 @@ class AgentOverlayService : Service() {
         val screenWidth = resources.displayMetrics.widthPixels
         val screenHeight = resources.displayMetrics.heightPixels
         val viewWidth = if (view.width > 0) view.width else params.width
-        params.x = params.x.coerceIn(0, (screenWidth - viewWidth).coerceAtLeast(0))
+        val minX = -viewWidth / 3
+        params.x = params.x.coerceIn(minX, (screenWidth - viewWidth).coerceAtLeast(0))
         params.y = if (view.height > 0) {
             params.y.coerceIn(minTop, (screenHeight - view.height).coerceAtLeast(minTop))
         } else {
@@ -1161,6 +1218,7 @@ class AgentOverlayService : Service() {
         private const val NOTIFICATION_ID = 1010
         private const val EMPTY_STOP_DELAY_MS = 1_500L
         private const val DRAG_CLICK_THRESHOLD_MS = 250L
+        private const val IDLE_DOCK_DELAY_MS = 3_000L
         private const val TAB_CHAT = 0
         private const val TAB_APPROVAL = 1
         private const val OTHER_SENTINEL = "\u0000__other__"

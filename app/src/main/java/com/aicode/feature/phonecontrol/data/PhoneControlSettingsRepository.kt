@@ -57,6 +57,7 @@ class PhoneControlSettingsRepository @Inject constructor(
         val UNLOCK_SECRETS = booleanPreferencesKey("unlock_secret_fields")
         val UNLOCK_OWN_APP = booleanPreferencesKey("unlock_own_app")
         val OVERLAY_IDLE_OPACITY = floatPreferencesKey("overlay_idle_opacity")
+        val OVERLAY_BALL_SIZE = intPreferencesKey("overlay_ball_size_dp")
         val CONFIRM_SENSITIVE = booleanPreferencesKey("confirm_sensitive")
         val RECENT_ACTIONS = stringPreferencesKey("recent_actions")
     }
@@ -83,7 +84,9 @@ class PhoneControlSettingsRepository @Inject constructor(
             confirmSensitive = prefs[CONFIRM_SENSITIVE] ?: true,
             overlay = OverlayPrefs(
                 idleOpacity = (prefs[OVERLAY_IDLE_OPACITY] ?: OverlayPrefs.DEFAULT_IDLE_OPACITY)
-                    .coerceIn(OverlayPrefs.MIN_OPACITY, OverlayPrefs.MAX_OPACITY)
+                    .coerceIn(OverlayPrefs.MIN_OPACITY, OverlayPrefs.MAX_OPACITY),
+                ballSizeDp = (prefs[OVERLAY_BALL_SIZE] ?: OverlayPrefs.DEFAULT_BALL_SIZE_DP)
+                    .coerceIn(OverlayPrefs.MIN_BALL_SIZE_DP, OverlayPrefs.MAX_BALL_SIZE_DP)
             )
         )
     }
@@ -154,6 +157,8 @@ class PhoneControlSettingsRepository @Inject constructor(
     suspend fun setOverlayPrefs(overlay: OverlayPrefs) {
         context.phoneControlDataStore.edit {
             it[OVERLAY_IDLE_OPACITY] = overlay.idleOpacity.coerceIn(OverlayPrefs.MIN_OPACITY, OverlayPrefs.MAX_OPACITY)
+            it[OVERLAY_BALL_SIZE] = overlay.ballSizeDp
+                .coerceIn(OverlayPrefs.MIN_BALL_SIZE_DP, OverlayPrefs.MAX_BALL_SIZE_DP)
         }
     }
 

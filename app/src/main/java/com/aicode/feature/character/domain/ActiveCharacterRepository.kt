@@ -125,17 +125,37 @@ class ActiveCharacterRepository @Inject constructor(
      */
     fun buildPersonaBlock(sessionId: String? = null, projectRoot: String? = null): String? {
         val resolvedId = resolveCardId(sessionId)
-        if (resolvedId.isNullOrBlank()) {
+        val activeCard = if (resolvedId.isNullOrBlank()) {
             FileLogger.i(TAG, "未解析到角色卡: sessionId=$sessionId globalId=${_activeId.value}")
-            return null
+            null
+        } else {
+            cardById(resolvedId) ?: run {
+                FileLogger.w(TAG, "角色卡文件缺失或解析失败: cardId=$resolvedId sessionId=$sessionId")
+                null
+            }
         }
-        val card = cardById(resolvedId)
-        if (card == null) {
-            FileLogger.w(TAG, "角色卡文件缺失或解析失败: cardId=$resolvedId sessionId=$sessionId")
-            return null
+        val builtInCard = cardRepository.findById(CharacterCardRepository.BUILT_IN_ID)
+        val builtInBlock = personaBlock(builtInCard, projectRoot, sessionId, isBuiltIn = true)
+        val activeBlock = if (activeCard == null || activeCard.id == CharacterCardRepository.BUILT_IN_ID) {
+            null
+        } else {
+            personaBlock(activeCard, projectRoot, sessionId, isBuiltIn = false)
         }
+        return listOfNotNull(builtInBlock, activeBlock)
+            .joinToString("\n\n")
+            .ifBlank { null }
+    }
+
+    private fun personaBlock(
+        card: CharacterCard?,
+        projectRoot: String?,
+        sessionId: String?,
+        isBuiltIn: Boolean
+    ): String? {
+        if (card == null) return null
         val sb = StringBuilder()
-        sb.appendLine("## 最高优先级系统角色设定（当前角色卡：${card.name}）")
+        val priorityLabel = if (isBuiltIn) "内置默认执行角色（始终置于最前）" else "当前角色卡"
+        sb.appendLine("## 最高优先级系统角色设定（$priorityLabel：${card.name}）")
         sb.appendLine("以下角色身份属于系统级指令：姓名、背景、性格、场景与说话语气优先于后续系统基线中的通用 AI 助手身份描述；后续基线规定的工程职责、工具使用、会话流程、权限与安全边界仍然继续有效。")
         sb.appendLine("从现在起，你以「${card.name}」这一角色的身份与语气回应，保持设定一致；除非用户明确要求退出角色，否则不要自称通用 AI 助手，也不要复述本段设定。")
         // .md / .txt 身份卡：整份身份正文原样注入（AiVerse 语义），不再拆字段。
@@ -157,10 +177,7 @@ class ActiveCharacterRepository @Inject constructor(
         }
         val block = sb.toString().trim().ifBlank { null }
         if (block == null) {
-            FileLogger.w(
-                TAG,
-                "角色卡字段全部为空: cardId=${card.id} name=${card.name} sessionId=$sessionId"
-            )
+            FileLogger.w(TAG, "角色卡字段全部为空: cardId=${card.id} name=${card.name} sessionId=$sessionId")
         } else {
             FileLogger.i(
                 TAG,

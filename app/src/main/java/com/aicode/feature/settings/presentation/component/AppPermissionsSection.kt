@@ -257,6 +257,7 @@ internal fun BackgroundRunSection(
     onToggleBackgroundOnly: (Boolean) -> Unit,
     onToggleConfirmSensitive: (Boolean) -> Unit,
     onOpacityChange: (Float) -> Unit,
+    onBallSizeChange: (Int) -> Unit,
     onAddDenyPackage: (String) -> Unit,
     onRemoveDenyPackage: (String) -> Unit,
     onReleaseControl: () -> Unit,
@@ -487,6 +488,20 @@ internal fun BackgroundRunSection(
                         value = phoneControlSettings.overlay.idleOpacity,
                         onValueChange = onOpacityChange,
                         valueRange = OverlayPrefs.MIN_OPACITY..OverlayPrefs.MAX_OPACITY
+                    )
+                }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Smartphone,
+                title = "悬浮球大小",
+                subtitle = "当前 ${phoneControlSettings.overlay.ballSizeDp} dp",
+                trailing = {
+                    Slider(
+                        modifier = Modifier.weight(0.85f),
+                        value = phoneControlSettings.overlay.ballSizeDp.toFloat(),
+                        onValueChange = { onBallSizeChange(it.toInt()) },
+                        valueRange = OverlayPrefs.MIN_BALL_SIZE_DP.toFloat()..OverlayPrefs.MAX_BALL_SIZE_DP.toFloat()
                     )
                 }
             )

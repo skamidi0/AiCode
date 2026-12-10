@@ -2722,6 +2722,21 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    /** 悬浮球图标边长：变更由 Agent 悬浮窗订阅后即时重排。 */
+    fun setOverlayBallSize(sizeDp: Int) {
+        viewModelScope.launch {
+            val current = phoneControlSettingsRepository.snapshot
+            phoneControlSettingsRepository.setOverlayPrefs(
+                current.overlay.copy(
+                    ballSizeDp = sizeDp.coerceIn(
+                        OverlayPrefs.MIN_BALL_SIZE_DP,
+                        OverlayPrefs.MAX_BALL_SIZE_DP
+                    )
+                )
+            )
+        }
+    }
+
     /** 释放操作：清空本轮操控状态并隐藏悬浮条；不停止无障碍服务本身。 */
     fun releasePhoneControl() {
         phoneControlStatus.clear()

@@ -55,12 +55,17 @@ data class PhoneUnlocks(
 /** 审批悬浮窗配置。 */
 data class OverlayPrefs(
     /** 闲置时不透明度（0.3~1，默认 0.7）。 */
-    val idleOpacity: Float = DEFAULT_IDLE_OPACITY
+    val idleOpacity: Float = DEFAULT_IDLE_OPACITY,
+    /** 悬浮球图标边长（dp，默认 48）。 */
+    val ballSizeDp: Int = DEFAULT_BALL_SIZE_DP
 ) {
     companion object {
         const val DEFAULT_IDLE_OPACITY = 0.7f
         const val MIN_OPACITY = 0.3f
         const val MAX_OPACITY = 1f
+        const val DEFAULT_BALL_SIZE_DP = 48
+        const val MIN_BALL_SIZE_DP = 36
+        const val MAX_BALL_SIZE_DP = 72
     }
 }
 
