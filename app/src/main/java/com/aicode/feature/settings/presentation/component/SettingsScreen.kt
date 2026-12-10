@@ -1559,7 +1559,7 @@ fun SettingsScreen(
                         onSave = charactersViewModel::saveCard,
                         onDelete = charactersViewModel::delete,
                         onImport = charactersViewModel::importFromUris,
-                        onExport = charactersViewModel::export,
+                        onExport = charactersViewModel::exportArchive,
                         activeId = charActiveId,
                         modelOptions = charModelOptions,
                         onSetActive = charactersViewModel::setActive,

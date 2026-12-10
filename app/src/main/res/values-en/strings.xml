@@ -2250,7 +2250,7 @@
     <string name="characters_new">New character card</string>
     <string name="characters_edit">Edit character card</string>
     <string name="characters_import">Import from file (JSON / PNG)</string>
-    <string name="characters_import_desc">SillyTavern v1/v2 JSON, PNG with chara chunk, and .md / .txt identity cards</string>
+    <string name="characters_import_desc">SillyTavern v1/v2 JSON, PNG with chara chunk, .md / .txt identity cards, and ZIP / 7z archives</string>
     <string name="characters_save">Save</string>
     <string name="characters_export">Export</string>
     <string name="characters_delete_title">Delete character card</string>
@@ -2262,7 +2262,7 @@
     <string name="characters_field_scenario">Scenario</string>
     <string name="characters_field_first">First message</string>
     <string name="characters_field_example">Example dialogue</string>
-    <string name="characters_footer_hint">Exports as SillyTavern v2 JSON; PNG import reads the embedded chara chunk; bind a model via the chip icon.</string>
+    <string name="characters_footer_hint">Export SillyTavern v2 JSON, ZIP, or 7z migration packages; PNG import reads the embedded chara chunk; bind a model via the chip icon.</string>
 
     <string name="characters_field_identity">Identity prompt</string>
     <string name="characters_import_md">Import .md/.txt</string>

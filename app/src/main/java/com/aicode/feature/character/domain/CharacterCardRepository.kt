@@ -9,8 +9,18 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.Json
+import org.apache.commons.compress.archivers.sevenz.SevenZArchiveEntry
+import org.apache.commons.compress.archivers.sevenz.SevenZFile
+import org.apache.commons.compress.archivers.sevenz.SevenZOutputFile
+import org.apache.commons.compress.utils.SeekableInMemoryByteChannel
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
 import java.util.Base64
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -26,6 +36,11 @@ class CharacterCardRepository @Inject constructor(
 ) {
     companion object {
         private const val TAG = "CharacterCardRepository"
+        private const val MAX_ENTRY_BYTES = 2 * 1024 * 1024
+        private const val MAX_ARCHIVE_BYTES = 24 * 1024 * 1024
+        private const val MAX_ARCHIVE_ENTRIES = 64
+        private val AVATAR_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp", "gif")
+        private val CARD_EXTENSIONS = setOf("json", "png", "md", "txt")
         private val JSON = Json { ignoreUnknownKeys = true; prettyPrint = true; encodeDefaults = true }
     }
 
@@ -66,18 +81,79 @@ class CharacterCardRepository @Inject constructor(
     /** 导入结果：成功时带卡片，失败时带可直接展示的错误文案。 */
     data class ImportOutcome(val card: CharacterCard? = null, val error: String? = null)
 
-    fun importFromUri(uri: Uri): ImportOutcome {
+    fun importFromUri(uri: Uri): ImportOutcome = importArchiveUri(uri).firstOrNull()
+        ?: ImportOutcome(error = "不是有效的角色卡（支持 JSON / PNG / .md / .txt / ZIP / 7z）")
+
+    /** 导入压缩包或单文件；ZIP / 7z 内的多张角色卡会逐张返回。 */
+    fun importArchiveUri(uri: Uri): List<ImportOutcome> {
         val bytes = runCatching {
             PickedUriReader.openInput(context, uri)?.use { it.readBytes() }
-        }.getOrNull() ?: return ImportOutcome(error = "无法读取所选文件")
+        }.getOrNull() ?: return listOf(ImportOutcome(error = "无法读取所选文件"))
+        if (bytes.size > MAX_ARCHIVE_BYTES) return listOf(ImportOutcome(error = "压缩包超过 24 MB，已拒绝导入"))
+        return runCatching { importBytes(bytes, displayNameOf(uri)) }
+            .getOrElse { listOf(ImportOutcome(error = "读取压缩包失败：${it.message ?: "文件格式损坏"}")) }
+    }
 
+    private fun importBytes(bytes: ByteArray, fallbackName: String?): List<ImportOutcome> = when {
+        isZipArchive(bytes) -> importZip(bytes)
+        isSevenZArchive(bytes) -> importSevenZ(bytes)
+        else -> listOf(importSingle(bytes, fallbackName, null))
+    }
+
+    private fun importZip(bytes: ByteArray): List<ImportOutcome> {
+        val entries = mutableListOf<Pair<String, ByteArray>>()
+        ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                if (!entry.isDirectory) entries += entry.name to readCapped(zip)
+                zip.closeEntry()
+            }
+        }
+        return importEntries(entries)
+    }
+
+    private fun importSevenZ(bytes: ByteArray): List<ImportOutcome> {
+        val entries = mutableListOf<Pair<String, ByteArray>>()
+        SeekableInMemoryByteChannel(bytes).use { channel ->
+            SevenZFile(channel).use { archive ->
+                while (true) {
+                    val entry = archive.nextEntry ?: break
+                    entries += (entry.name ?: "") to readSevenZCapped(archive, entry)
+                }
+            }
+        }
+        return importEntries(entries)
+    }
+
+    private fun importEntries(entries: List<Pair<String, ByteArray>>): List<ImportOutcome> {
+        if (entries.size > MAX_ARCHIVE_ENTRIES) throw IOException("压缩包条目过多")
+        val avatars = entries
+            .filter { extensionOf(it.first) in AVATAR_EXTENSIONS }
+            .associate { (name, data) -> baseNameOf(name) to data }
+        val results = mutableListOf<ImportOutcome>()
+        entries
+            .filter { extensionOf(it.first) in CARD_EXTENSIONS }
+            .forEach { (name, data) ->
+                val fallbackName = name.substringAfterLast('/').substringBeforeLast('.')
+                val avatar = avatars[baseNameOf(name)] ?: avatars["avatar"]
+                results += importSingle(data, fallbackName, avatar)
+            }
+        return results.ifEmpty {
+            listOf(ImportOutcome(error = "压缩包内没有有效的角色卡（JSON / PNG / MD / TXT）"))
+        }
+    }
+
+    private fun importSingle(
+        bytes: ByteArray,
+        fallbackName: String?,
+        archiveAvatar: ByteArray?
+    ): ImportOutcome {
         val text = bytes.toString(Charsets.UTF_8)
         val card = if (CharacterCardCodec.isPng(bytes)) {
             CharacterCardCodec.parsePng(bytes)
         } else {
-            // 先按酒馆 JSON 试；失败再按 .md / .txt 身份卡解析（AiVerse 风格）。
             CharacterCardCodec.parseJson(text)
-                ?: CharacterCardCodec.parseMarkdown(text, displayNameOf(uri) ?: "未命名角色")
+                ?: CharacterCardCodec.parseMarkdown(text, fallbackName ?: "未命名角色")
         } ?: return ImportOutcome(error = "不是有效的角色卡（支持酒馆 JSON / 带 chara 段的 PNG / .md / .txt）")
 
         val existing = listAll().firstOrNull { it.name.equals(card.name, ignoreCase = true) }
@@ -88,6 +164,7 @@ class CharacterCardRepository @Inject constructor(
                     ?: return ImportOutcome(error = "角色卡头像解码失败")
                 saveAvatarBytes(finalCard.id, avatarBytes)
             }
+            archiveAvatar != null && archiveAvatar.isNotEmpty() -> saveAvatarBytes(finalCard.id, archiveAvatar)
             CharacterCardCodec.isPng(bytes) -> saveAvatarBytes(finalCard.id, bytes)
             else -> null
         }
@@ -160,4 +237,110 @@ class CharacterCardRepository @Inject constructor(
             writeText(CharacterCardCodec.toJson(exportedCard))
         }
     }.getOrNull()
+
+    /** 导出 ZIP / 7z 迁移包：JSON 内仍带 data URL 头像，包内同时保留独立头像文件。 */
+    fun exportToArchive(card: CharacterCard, format: String): File? = runCatching {
+        val exportedCard = card.avatarUri?.let { path ->
+            avatarDataUrl(path)?.let { card.copy(avatarUri = it) }
+        } ?: card
+        val json = CharacterCardCodec.toJson(exportedCard).toByteArray(Charsets.UTF_8)
+        val exports = File(context.cacheDir, "character_exports").apply { mkdirs() }
+        val safeName = card.name.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifEmpty { "character-card" }
+        val avatarBytes = card.avatarUri?.let { path ->
+            runCatching { File(path).takeIf { it.exists() && it.length() > 0 }?.readBytes() }.getOrNull()
+        }
+        val avatarExt = avatarExtension(avatarBytes)
+        when (format.lowercase()) {
+            "7z" -> File(exports, "$safeName.7z").also { writeSevenZ(it, "$safeName.json", json, avatarBytes, avatarExt) }
+            else -> File(exports, "$safeName.zip").also { writeZip(it, "$safeName.json", json, avatarBytes, avatarExt) }
+        }
+    }.getOrNull()
+
+    private fun writeZip(
+        target: File,
+        jsonName: String,
+        json: ByteArray,
+        avatar: ByteArray?,
+        avatarExt: String
+    ) {
+        ZipOutputStream(target.outputStream().buffered()).use { zip ->
+            zip.putNextEntry(ZipEntry(jsonName))
+            zip.write(json)
+            zip.closeEntry()
+            if (avatar != null && avatar.isNotEmpty()) {
+                zip.putNextEntry(ZipEntry("avatar.$avatarExt"))
+                zip.write(avatar)
+                zip.closeEntry()
+            }
+        }
+    }
+
+    private fun writeSevenZ(
+        target: File,
+        jsonName: String,
+        json: ByteArray,
+        avatar: ByteArray?,
+        avatarExt: String
+    ) {
+        SevenZOutputFile(target).use { archive ->
+            fun writeEntry(name: String, bytes: ByteArray) {
+                val entry = SevenZArchiveEntry()
+                entry.setName(name)
+                archive.putArchiveEntry(entry)
+                archive.write(bytes)
+                archive.closeArchiveEntry()
+            }
+            writeEntry(jsonName, json)
+            if (avatar != null && avatar.isNotEmpty()) writeEntry("avatar.$avatarExt", avatar)
+        }
+    }
+
+    private fun avatarExtension(bytes: ByteArray?): String {
+        if (bytes == null || bytes.isEmpty()) return "png"
+        return when {
+            bytes.size >= 8 && bytes[0] == 0x89.toByte() && bytes[1] == 'P'.code.toByte() -> "png"
+            bytes.size >= 3 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() -> "jpg"
+            bytes.size >= 12 && bytes.copyOfRange(0, 12).decodeToString().startsWith("RIFF") &&
+                bytes.copyOfRange(8, 12).decodeToString() == "WEBP" -> "webp"
+            else -> "png"
+        }
+    }
+
+    private fun extensionOf(name: String): String =
+        name.substringAfterLast('.', "").trim().lowercase()
+
+    private fun baseNameOf(name: String): String =
+        name.substringBeforeLast('.').trim().lowercase()
+
+    private fun isZipArchive(bytes: ByteArray): Boolean = bytes.size >= 4 &&
+        bytes[0] == 0x50.toByte() && bytes[1] == 0x4B.toByte()
+
+    private fun isSevenZArchive(bytes: ByteArray): Boolean = bytes.size >= 6 &&
+        bytes[0].toInt() and 0xFF == 0x37 && bytes[1].toInt() and 0xFF == 0x7A &&
+        bytes[2].toInt() and 0xFF == 0xBC && bytes[3].toInt() and 0xFF == 0xAF &&
+        bytes[4].toInt() and 0xFF == 0x27 && bytes[5].toInt() and 0xFF == 0x1C
+
+    private fun readCapped(input: InputStream): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (out.size() < MAX_ENTRY_BYTES) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            out.write(buffer, 0, read)
+        }
+        if (out.size() >= MAX_ENTRY_BYTES) throw IOException("压缩包条目过大")
+        return out.toByteArray()
+    }
+
+    private fun readSevenZCapped(archive: SevenZFile, entry: SevenZArchiveEntry): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (out.size() < MAX_ENTRY_BYTES) {
+            val read = archive.read(buffer, 0, buffer.size)
+            if (read < 0) break
+            out.write(buffer, 0, read)
+        }
+        if (out.size() >= MAX_ENTRY_BYTES) throw IOException("压缩包条目过大")
+        return out.toByteArray()
+    }
 }

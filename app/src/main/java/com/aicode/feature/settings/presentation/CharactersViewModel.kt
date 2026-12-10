@@ -192,7 +192,9 @@ class CharactersViewModel @Inject constructor(
     fun importFromUris(uris: List<Uri>) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
-            val outcomes = withContext(Dispatchers.IO) { uris.map { repository.importFromUri(it) } }
+            val outcomes = withContext(Dispatchers.IO) {
+                uris.flatMap { repository.importArchiveUri(it) }
+            }
             refresh()
             val errors = outcomes.mapNotNull { it.error }
             val cards = outcomes.mapNotNull { it.card }
@@ -214,9 +216,9 @@ class CharactersViewModel @Inject constructor(
         }
     }
 
-    fun export(card: CharacterCard, onReady: (File) -> Unit) {
+    fun exportArchive(card: CharacterCard, format: String, onReady: (File) -> Unit) {
         viewModelScope.launch {
-            val file = withContext(Dispatchers.IO) { repository.exportToFile(card) }
+            val file = withContext(Dispatchers.IO) { repository.exportToArchive(card, format) }
             if (file != null) onReady(file) else _message.value = "导出角色卡失败"
         }
     }

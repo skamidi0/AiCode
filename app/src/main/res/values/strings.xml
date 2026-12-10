@@ -2277,7 +2277,7 @@
     <string name="characters_new">新建角色卡</string>
     <string name="characters_edit">编辑角色卡</string>
     <string name="characters_import">从文件导入（JSON / PNG）</string>
-    <string name="characters_import_desc">支持酒馆 v1/v2 JSON、带 chara 段的 PNG，以及 .md / .txt 身份卡</string>
+    <string name="characters_import_desc">支持酒馆 v1/v2 JSON、带 chara 段的 PNG、.md / .txt 身份卡，以及 ZIP / 7z 压缩包</string>
     <string name="characters_save">保存</string>
     <string name="characters_export">导出</string>
     <string name="characters_delete_title">删除角色卡</string>
@@ -2289,7 +2289,7 @@
     <string name="characters_field_scenario">场景</string>
     <string name="characters_field_first">开场白</string>
     <string name="characters_field_example">示例对话</string>
-    <string name="characters_footer_hint">导出为酒馆 v2 JSON；PNG 导入会读取图片里的 chara 段；模型绑定点行尾芯片图标选择。</string>
+    <string name="characters_footer_hint">可导出酒馆 v2 JSON、ZIP 或 7z 迁移包；PNG 导入会读取图片里的 chara 段；模型绑定点行尾芯片图标选择。</string>
 
     <string name="characters_field_identity">身份 Prompt</string>
     <string name="characters_import_md">导入 .md/.txt</string>

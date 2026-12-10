@@ -91,7 +91,7 @@ internal fun CharactersSection(
     ) -> Unit,
     onDelete: (String) -> Unit,
     onImport: (List<android.net.Uri>) -> Unit,
-    onExport: (CharacterCard, (File) -> Unit) -> Unit,
+    onExport: (CharacterCard, String, (File) -> Unit) -> Unit,
     activeId: String? = null,
     modelOptions: List<CharactersViewModel.ModelOption> = emptyList(),
     onSetActive: (String?) -> Unit = {},
@@ -182,7 +182,7 @@ internal fun CharactersSection(
                         onToggleActive = { onSetActive(if (card.id == activeId) null else card.id) },
                         onBindModel = { bindingCard = card },
                         onBindMemory = { memoryCard = card },
-                        onShare = { onExport(card) { file -> shareFile(context, file, card.name) } },
+                        onShare = { onExport(card, "zip") { file -> shareFile(context, file, card.name) } },
                         onDelete = { cardToDelete = card.id }
                     )
                     }
@@ -260,8 +260,8 @@ internal fun CharactersSection(
         CardExportSheet(
             cards = cards,
             onDismiss = { exportPickerOpen = false },
-            onPick = { card ->
-                onExport(card) { file -> pendingExport = card to file }
+            onPick = { card, format ->
+                onExport(card, format) { file -> pendingExport = card to file }
                 exportPickerOpen = false
             }
         )
@@ -379,8 +379,9 @@ private fun CardBindingSheet(
 private fun CardExportSheet(
     cards: List<CharacterCard>,
     onDismiss: () -> Unit,
-    onPick: (CharacterCard) -> Unit
+    onPick: (CharacterCard, String) -> Unit
 ) {
+    var selectedCard by remember { mutableStateOf<CharacterCard?>(null) }
     AdaptiveModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
@@ -403,12 +404,30 @@ private fun CardExportSheet(
                         icon = FeatherIcons.User,
                         title = card.name,
                         subtitle = if (!card.avatarUri.isNullOrBlank()) "头像已随卡导出" else "未设置头像",
-                        onClick = { onPick(card) }
+                        onClick = { selectedCard = card }
+                    )
+                }
+            }
+            selectedCard?.let { card ->
+                SettingsDivider()
+                SettingsGroup {
+                    SettingsRow(
+                        icon = FeatherIcons.Database,
+                        title = "导出 ZIP 包",
+                        subtitle = "包含角色卡 JSON 与独立头像文件",
+                        onClick = { onPick(card, "zip") }
+                    )
+                    SettingsDivider()
+                    SettingsRow(
+                        icon = FeatherIcons.Database,
+                        title = "导出 7z 包",
+                        subtitle = "压缩率更高，适合跨设备迁移",
+                        onClick = { onPick(card, "7z") }
                     )
                 }
             }
             Text(
-                text = "导出的 JSON 会把头像编码为 data URL；再次导入这份 JSON 即可恢复头像。MT 通道会先复制到公共 Documents 目录再定位打开。",
+                text = "导出的 JSON 会把头像编码为 data URL；再次导入这份 JSON、ZIP 或 7z 即可恢复头像。MT 通道会先复制到公共 Documents 目录再定位打开。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = Spacing.sm)
@@ -558,18 +577,24 @@ private fun firstMeaningfulLine(text: String, maxLength: Int = 26): String? =
         .firstOrNull { line -> line.isNotBlank() && line.length >= 3 && line.any { it.isLetterOrDigit() } }
         ?.let { line -> if (line.length > maxLength) line.take(maxLength) + "…" else line }
 
-/** 用 FileProvider 把导出的 JSON 交给系统分享面板。 */
+/** 用 FileProvider 把导出的角色卡交给系统分享面板。 */
 private fun shareFile(context: android.content.Context, file: File, name: String) {
     runCatching {
         val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
         val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/json"
+            type = exportMime(file)
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_SUBJECT, name)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(Intent.createChooser(intent, "分享角色卡"))
     }
+}
+
+private fun exportMime(file: File): String = when (file.extension.lowercase()) {
+    "zip" -> "application/zip"
+    "7z" -> "application/x-7z-compressed"
+    else -> "application/json"
 }
 
 /** 复制一份到公共 Documents 目录：MT 管理器能直接按真实路径定位，不再依赖缓存目录的临时授权。 */
@@ -580,7 +605,8 @@ private fun copyToPublicExport(source: File, cardName: String): File? = runCatch
     )
     if (!dir.exists() && !dir.mkdirs()) return null
     val safeName = cardName.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().ifEmpty { "character-card" }
-    val target = File(dir, "$safeName.json")
+    val extension = source.extension.lowercase().ifBlank { "json" }
+    val target = File(dir, "$safeName.$extension")
     source.copyTo(target, overwrite = true)
     target
 }.getOrNull()
@@ -601,7 +627,7 @@ private fun openInMt(context: android.content.Context, file: File, name: String)
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setPackage(pkg)
             addCategory(Intent.CATEGORY_DEFAULT)
-            setDataAndType(uri, "application/json")
+            setDataAndType(uri, exportMime(file))
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_SUBJECT, name)
             putExtra("path", file.absolutePath)
