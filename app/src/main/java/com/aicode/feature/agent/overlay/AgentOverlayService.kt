@@ -8,6 +8,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.MotionEvent
 import android.os.Build
 import android.os.Handler
@@ -18,6 +20,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -30,6 +33,11 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import com.aicode.MainActivity
 import com.aicode.R
 import com.aicode.core.util.FileLogger
+import com.aicode.feature.agent.domain.tool.question.PendingUserQuestion
+import com.aicode.feature.agent.domain.tool.question.QuestionItem
+import com.aicode.feature.agent.domain.tool.question.SingleAnswer
+import com.aicode.feature.agent.domain.tool.question.UserQuestionAnswer
+import com.aicode.feature.agent.domain.tool.question.AskUserQuestionManager
 import com.aicode.feature.agent.presentation.notification.AgentApprovalActionReceiver
 import com.aicode.feature.phonecontrol.data.PhoneControlSettings
 import com.aicode.feature.phonecontrol.data.PhoneControlSettingsRepository
@@ -46,8 +54,7 @@ import kotlinx.coroutines.launch
 /**
  * Agent 进度/审批悬浮窗。
  *
- * 只展示现有 Agent 运行状态和待审批摘要；审批操作仍回到主 App 的 Compose 面板完成，
- * 提问类事项需要输入内容，不适合在原生浮窗里重复实现。
+ * 展示 Agent 运行状态、授权审批和结构化提问；浮窗内可直接选择授权、计划确认或提问选项。
  */
 @AndroidEntryPoint
 class AgentOverlayService : Service() {
@@ -63,6 +70,9 @@ class AgentOverlayService : Service() {
 
     @Inject
     lateinit var overlayChatBus: OverlayChatBus
+
+    @Inject
+    lateinit var askUserQuestionManager: AskUserQuestionManager
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val handler = Handler(Looper.getMainLooper())
@@ -80,6 +90,11 @@ class AgentOverlayService : Service() {
     private var panelApprovalRow: LinearLayout? = null
     private var panelAllowButton: TextView? = null
     private var panelRejectButton: TextView? = null
+    private var questionContainer: LinearLayout? = null
+    private var pendingQuestion: PendingUserQuestion? = null
+    private var lastQuestionId: String? = null
+    private val selectedByQuestion = mutableMapOf<Int, MutableList<String>>()
+    private val customByQuestion = mutableMapOf<Int, String>()
     private var touchStartX = 0f
     private var touchStartY = 0f
     private var initialX = 0
@@ -146,6 +161,17 @@ class AgentOverlayService : Service() {
         }
         scope.launch {
             overlayChatBus.state.collectLatest { renderChat() }
+        }
+        scope.launch {
+            askUserQuestionManager.pendingQuestion.collectLatest { question ->
+                pendingQuestion = question
+                if (question?.id != lastQuestionId) {
+                    lastQuestionId = question?.id
+                    selectedByQuestion.clear()
+                    customByQuestion.clear()
+                }
+                renderAgent(agentStatus.state.value)
+            }
         }
     }
 
@@ -587,10 +613,16 @@ class AgentOverlayService : Service() {
         val rejectButton = pillButton("拒绝", false)
         approvalRow.addView(allowButton, rowWeightParams())
         approvalRow.addView(rejectButton, rowWeightParams())
+        val questionContainerLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setPadding(0, dp(10), 0, 0)
+        }
         approvalBodyLayout.addView(statusContainer)
         approvalBodyLayout.addView(pending)
         approvalBodyLayout.addView(phone)
         approvalBodyLayout.addView(approvalRow)
+        approvalBodyLayout.addView(questionContainerLayout)
         approvalScroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
             addView(approvalBody)
@@ -690,6 +722,7 @@ class AgentOverlayService : Service() {
         panelApprovalRow = approvalRow
         panelAllowButton = allowButton
         panelRejectButton = rejectButton
+        questionContainer = questionContainerLayout
         expanded = true
         panel.setOnTouchListener { _, event ->
             handlePanelTouch(event)
@@ -713,6 +746,10 @@ class AgentOverlayService : Service() {
                 state.active -> 0xFF93C5FD.toInt()
                 else -> 0xFF9CA3AF.toInt()
             })
+            if (pendingCount > 0) {
+                showPanel()
+                switchTab(TAB_APPROVAL)
+            }
             return
         }
         if (activeTab == TAB_APPROVAL) {
@@ -749,6 +786,9 @@ class AgentOverlayService : Service() {
             "等待审批：\n" + state.pending.joinToString("\n") { "${it.title} · ${it.label}" }
         }
         renderApproval(state.pending.firstOrNull())
+        if (state.pending.isNotEmpty() && activeTab != TAB_APPROVAL) {
+            switchTab(TAB_APPROVAL)
+        }
     }
 
     private fun addDetailRow(container: LinearLayout, entry: AgentOverlayStatus.DetailEntry) {
@@ -778,10 +818,14 @@ class AgentOverlayService : Service() {
 
     private fun renderApproval(pending: AgentOverlayStatus.PendingView?) {
         val row = panelApprovalRow ?: return
-        if (pending == null || pending.kind == "QUESTION" || pending.requestId == null) {
-            row.visibility = View.GONE
+        row.visibility = View.GONE
+        questionContainer?.visibility = View.GONE
+        if (pending == null) return
+        if (pending.kind == "QUESTION") {
+            pendingQuestion?.let { renderQuestion(it) }
             return
         }
+        if (pending.requestId == null) return
         row.visibility = View.VISIBLE
         val allowChoice: String
         val rejectChoice: String
@@ -808,6 +852,159 @@ class AgentOverlayService : Service() {
         }
         runCatching { sendBroadcast(intent) }
             .onFailure { FileLogger.w(TAG, "悬浮窗审批广播发送失败", it) }
+    }
+
+    private fun renderQuestion(question: PendingUserQuestion) {
+        val container = questionContainer ?: return
+        container.removeAllViews()
+        container.visibility = View.VISIBLE
+
+        question.questions.forEachIndexed { idx, item ->
+            selectedByQuestion.putIfAbsent(idx, mutableListOf())
+            customByQuestion.putIfAbsent(idx, "")
+
+            val block = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(6), 0, dp(6))
+            }
+            val headerRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            if (item.header.isNotBlank()) {
+                val chip = TextView(this).apply {
+                    text = item.header
+                    textSize = 11f
+                    setTextColor(0xFFBFDBFE.toInt())
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(8).toFloat()
+                        setColor(0xFF1E3A5F.toInt())
+                    }
+                    setPadding(dp(8), dp(3), dp(8), dp(3))
+                }
+                headerRow.addView(chip, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(8) })
+            }
+            val title = TextView(this).apply {
+                text = item.question
+                textSize = 13f
+                setTextColor(0xFFE5E7EB.toInt())
+            }
+            headerRow.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            block.addView(headerRow)
+
+            val options = item.options.map { it.label } + OTHER_SENTINEL
+            options.forEachIndexed { optionIndex, label ->
+                val selected = selectedByQuestion[idx]?.contains(label) == true
+                val optionRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(8), dp(8), dp(8), dp(8))
+                    background = questionOptionBackground(selected)
+                }
+                val marker = TextView(this).apply {
+                    text = if (item.multiSelect) {
+                        if (selected) "☑" else "☐"
+                    } else {
+                        if (selected) "◉" else "○"
+                    }
+                    textSize = 15f
+                    setTextColor(0xFFBFDBFE.toInt())
+                    setPadding(0, 0, dp(8), 0)
+                }
+                val textColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                val optionLabel = TextView(this).apply {
+                    text = if (label == OTHER_SENTINEL) "其他" else label
+                    textSize = 13f
+                    setTextColor(0xFFE5E7EB.toInt())
+                }
+                val description = TextView(this).apply {
+                    text = if (label == OTHER_SENTINEL) "输入自定义答案" else item.options.getOrNull(optionIndex)?.description.orEmpty()
+                    textSize = 11f
+                    setTextColor(0xFF9CA3AF.toInt())
+                    setPadding(0, dp(2), 0, 0)
+                }
+                textColumn.addView(optionLabel)
+                textColumn.addView(description)
+                optionRow.addView(marker)
+                optionRow.addView(textColumn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                optionRow.setOnClickListener {
+                    val next = selectedByQuestion[idx]?.toMutableList() ?: mutableListOf()
+                    if (item.multiSelect) {
+                        if (selected) next.remove(label) else next.add(label)
+                    } else {
+                        next.clear()
+                        next.add(label)
+                    }
+                    selectedByQuestion[idx] = next
+                    renderQuestion(question)
+                }
+                block.addView(optionRow)
+
+                if (label == OTHER_SENTINEL && selected) {
+                    val input = EditText(this).apply {
+                        setText(customByQuestion[idx].orEmpty())
+                        hint = "输入自定义答案"
+                        textSize = 12f
+                        setTextColor(0xFFE5E7EB.toInt())
+                        setHintTextColor(0xFF9CA3AF.toInt())
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(10).toFloat()
+                            setColor(0xFF2A2D33.toInt())
+                        }
+                        setPadding(dp(10), dp(8), dp(10), dp(8))
+                        singleLine = true
+                        addTextChangedListener(object : TextWatcher {
+                            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                            override fun afterTextChanged(s: Editable?) {
+                                customByQuestion[idx] = s?.toString().orEmpty()
+                            }
+                        })
+                    }
+                    block.addView(input, LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(6) })
+                }
+            }
+            container.addView(block)
+        }
+
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(10), 0, 0)
+        }
+        val skipButton = pillButton("补充", false)
+        val confirmButton = pillButton("确认", true)
+        skipButton.setOnClickListener {
+            askUserQuestionManager.resolve(question.id, UserQuestionAnswer(emptyList()))
+        }
+        confirmButton.setOnClickListener { confirmQuestion(question) }
+        actions.addView(skipButton, rowWeightParams())
+        actions.addView(confirmButton, rowWeightParams())
+        container.addView(actions)
+    }
+
+    private fun confirmQuestion(question: PendingUserQuestion) {
+        val answers = question.questions.mapIndexed { idx, item ->
+            val selected = selectedByQuestion[idx].orEmpty()
+            val customText = customByQuestion[idx]
+                ?.takeIf { it.isNotBlank() && OTHER_SENTINEL in selected }
+            SingleAnswer(
+                question = item.question,
+                selected = selected.filter { it != OTHER_SENTINEL },
+                customText = customText
+            )
+        }
+        askUserQuestionManager.resolve(question.id, UserQuestionAnswer(answers))
+    }
+
+    private fun questionOptionBackground(selected: Boolean): GradientDrawable = GradientDrawable().apply {
+        cornerRadius = dp(10).toFloat()
+        setColor(if (selected) 0x332563EB else 0xFF2A2D33.toInt())
     }
 
     private fun renderPhone(state: PhoneControlStatus.State) {
@@ -859,6 +1056,11 @@ class AgentOverlayService : Service() {
         panelApprovalRow = null
         panelAllowButton = null
         panelRejectButton = null
+        questionContainer = null
+        pendingQuestion = null
+        lastQuestionId = null
+        selectedByQuestion.clear()
+        customByQuestion.clear()
         chatScroll = null
         chatColumn = null
         chatEmptyState = null
@@ -957,6 +1159,7 @@ class AgentOverlayService : Service() {
         private const val DRAG_CLICK_THRESHOLD_MS = 250L
         private const val TAB_CHAT = 0
         private const val TAB_APPROVAL = 1
+        private const val OTHER_SENTINEL = "\u0000__other__"
         const val ACTION_HIDE = "com.aicode.action.HIDE_AGENT_OVERLAY"
 
         fun show(context: Context) {
