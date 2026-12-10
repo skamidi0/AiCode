@@ -35,6 +35,7 @@ class CharacterCardRepository @Inject constructor(
     @param:ApplicationContext private val context: Context
 ) {
     companion object {
+        const val BUILT_IN_ID = "builtin-control-assistant"
         private const val TAG = "CharacterCardRepository"
         private const val MAX_ENTRY_BYTES = 2 * 1024 * 1024
         private const val MAX_ARCHIVE_BYTES = 24 * 1024 * 1024
@@ -49,6 +50,33 @@ class CharacterCardRepository @Inject constructor(
 
     private val _revision = MutableStateFlow(0L)
     val revision: StateFlow<Long> = _revision.asStateFlow()
+
+    init {
+        seedBuiltInCard()
+    }
+
+    fun findById(id: String): CharacterCard? = listAll().firstOrNull { it.id == id }
+
+    private fun seedBuiltInCard() = runCatching {
+        val cardFile = File(dir, "$BUILT_IN_ID.json")
+        if (cardFile.exists()) return@runCatching
+        val identityPrompt = context.assets
+            .open("characters/default-control-assistant.md")
+            .bufferedReader()
+            .use { it.readText() }
+        val now = System.currentTimeMillis()
+        save(
+            CharacterCard(
+                id = BUILT_IN_ID,
+                name = "总控执行助手",
+                description = "严谨、主动、守边界的默认执行助手：先读记忆、分析任务、查找技能，并在用户授权范围内执行。",
+                identityPrompt = identityPrompt,
+                tags = "执行助手,默认角色",
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+    }.onFailure { FileLogger.w(TAG, "内置默认角色卡写入失败", it) }
 
     fun listAll(): List<CharacterCard> = runCatching {
         dir.listFiles { f -> f.isFile && f.name.endsWith(".json") }

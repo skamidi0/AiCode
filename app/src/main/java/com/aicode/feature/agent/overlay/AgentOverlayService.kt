@@ -234,8 +234,7 @@ class AgentOverlayService : Service() {
             setOnClickListener {
                 if (System.currentTimeMillis() - lastDragUpTime > DRAG_CLICK_THRESHOLD_MS) toggle()
             }
-            setOnLongClickListener { closeOverlay(); true }
-            setOnTouchListener { _, event -> handleBallTouch(event); false }
+            setOnTouchListener { _, event -> handleBallTouch(event); true }
             contentDescription = "Agent 悬浮窗，拖动移动位置，点击展开或收起，长按关闭"
         }
         val minTop = topInsetPx + dp(12)
@@ -285,11 +284,12 @@ class AgentOverlayService : Service() {
                     runCatching { windowManager.updateViewLayout(ball, params) }
                 }
             }
-            MotionEvent.ACTION_UP -> {
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (dragging) {
                     lastDragUpTime = System.currentTimeMillis()
                     scope.launch { settingsRepository.setOverlayPosition(params.x, params.y) }
                 }
+                dragging = false
             }
         }
     }
@@ -317,11 +317,12 @@ class AgentOverlayService : Service() {
                     runCatching { windowManager.updateViewLayout(panel, params) }
                 }
             }
-            MotionEvent.ACTION_UP -> {
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (panelDragging) {
                     lastDragUpTime = System.currentTimeMillis()
                     scope.launch { settingsRepository.setOverlayPosition(params.x, params.y) }
                 }
+                panelDragging = false
             }
         }
     }
@@ -548,7 +549,7 @@ class AgentOverlayService : Service() {
         header.addView(closeButton)
         header.setOnTouchListener { _, event ->
             handlePanelTouch(event)
-            false
+            true
         }
 
         val approvalBodyLayout = LinearLayout(this).apply {
@@ -692,7 +693,7 @@ class AgentOverlayService : Service() {
         expanded = true
         panel.setOnTouchListener { _, event ->
             handlePanelTouch(event)
-            false
+            true
         }
         switchTab(TAB_CHAT)
         renderPhone(phoneStatus.state.value)

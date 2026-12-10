@@ -30,7 +30,8 @@ import javax.inject.Singleton
 class ActiveCharacterRepository @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val chatSessionDao: ChatSessionDao,
-    private val memoryRepository: MemoryRepository
+    private val memoryRepository: MemoryRepository,
+    private val cardRepository: CharacterCardRepository
 ) {
     private companion object {
         const val TAG = "ActiveCharacterRepo"
@@ -57,6 +58,15 @@ class ActiveCharacterRepository @Inject constructor(
                     _sessionRoles.value = sessions
                         .mapNotNull { s -> s.roleId?.let { s.id to it } }
                         .toMap()
+                }
+            }
+        }
+        scope.launch {
+            runCatching {
+                if (!prefs.contains(KEY_ID)) {
+                    cardRepository.findById(CharacterCardRepository.BUILT_IN_ID)?.let { card ->
+                        setActive(card.id)
+                    }
                 }
             }
         }
