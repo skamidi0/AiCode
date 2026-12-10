@@ -955,7 +955,7 @@ class AgentOverlayService : Service() {
                             setColor(0xFF2A2D33.toInt())
                         }
                         setPadding(dp(10), dp(8), dp(10), dp(8))
-                        singleLine = true
+                        setSingleLine(true)
                         addTextChangedListener(object : TextWatcher {
                             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
                             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
