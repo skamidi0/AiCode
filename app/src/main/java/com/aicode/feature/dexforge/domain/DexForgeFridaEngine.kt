@@ -338,8 +338,7 @@ object DexForgeFridaEngine {
 
         val assetPath = "dexforge/frida/$BUNDLED_ARCH/frida-inject.xz"
         val assetAvailable = runCatching {
-            context.assets.open(assetPath).use { it.readBytes(1) }
-            true
+            context.assets.open(assetPath).use { true }
         }.getOrDefault(false)
         if (!assetAvailable) {
             logs.add("APK 内未找到内置 frida-inject，走官方下载")
