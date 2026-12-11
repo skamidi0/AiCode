@@ -69,6 +69,11 @@ object DexForgeRunner {
         DexForgeFridaEngine.setup(context)
     }
 
+    suspend fun inspectTerminalRuntimes(runtimes: List<TerminalRuntime>): List<TerminalRuntime> =
+        withContext(Dispatchers.IO) {
+            DexForgeFridaEngine.inspectTerminalRuntimes(runtimes)
+        }
+
     suspend fun run(context: Context, request: DexForgeRequest): DexForgeResult = withContext(Dispatchers.IO) {
         val log = DexForgeRunLog()
         val pkg = request.packageName.trim()
@@ -166,7 +171,7 @@ object DexForgeRunner {
                 appendLine("cli：${detected.cliPath.ifBlank { "未找到" }}")
                 appendLine("inject：${detected.injectPath.ifBlank { "未找到" }}")
                 appendLine("Python 宿主：${detected.hostPythonPath.ifBlank { "未找到" }}${if (detected.hostVersion.isNotBlank()) "（frida $detected.hostVersion）" else ""}")
-                append("可回到 Frida 页点击“一键配齐 Frida”；脚本模式失败后可选择 Root 原生内存引擎。")
+                append("可在 Termux-X / Termux / ZeroTermux 部署 Python 宿主，或在 /data/local/tmp 与终端 usr/bin 放置原生 frida-server、frida-inject；脚本模式失败后可选择 Root 原生内存引擎。")
             }
             return DexForgeResult(
                 ok = false,

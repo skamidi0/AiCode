@@ -22,8 +22,20 @@ data class TerminalRuntime(
     val downloadUrl: String,
     val sourceUrl: String,
     val recommendedVersion: String,
-    val description: String
-)
+    val description: String,
+    val hostPythonPath: String = "",
+    val hostVersion: String = "",
+    val serverPath: String = "",
+    val cliPath: String = "",
+    val injectPath: String = ""
+) {
+    val hasHostPython: Boolean get() = hostPythonPath.isNotBlank()
+    val hasHost: Boolean get() = hostPythonPath.isNotBlank() && hostVersion.isNotBlank()
+    val hasServer: Boolean get() = serverPath.isNotBlank()
+    val hasCli: Boolean get() = cliPath.isNotBlank()
+    val hasInject: Boolean get() = injectPath.isNotBlank()
+    val hasTerminalClient: Boolean get() = hasServer || hasCli || hasInject
+}
 
 object DexForgeTerminalRuntimes {
 

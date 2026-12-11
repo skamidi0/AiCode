@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -38,6 +39,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.aicode.core.theme.Spacing
 import com.aicode.feature.dexforge.domain.DexForgeAppInfo
 import com.aicode.feature.dexforge.domain.DexForgeEngine
@@ -105,17 +107,11 @@ fun DexForgeSection() {
 
     LaunchedEffect(rootStatus?.ready, selectedEngine) {
         if (rootStatus?.ready != true || selectedEngine != DexForgeEngine.FRIDA) return@LaunchedEffect
-        if (fridaEnv != null || detectingFrida || settingUp || setupResult != null) return@LaunchedEffect
+        if (fridaEnv != null || detectingFrida) return@LaunchedEffect
         detectingFrida = true
-        val detected = DexForgeRunner.detectFridaEnv()
-        fridaEnv = detected
+        fridaEnv = DexForgeRunner.detectFridaEnv()
+        terminalRuntimes = DexForgeRunner.inspectTerminalRuntimes(DexForgeTerminalRuntimes.detect(context))
         detectingFrida = false
-        if (detected != null && !detected.usable) {
-            settingUp = true
-            setupResult = DexForgeRunner.setupFrida(context)
-            fridaEnv = setupResult?.env ?: fridaEnv
-            settingUp = false
-        }
     }
 
     LaunchedEffect(selectedEngine, context) {
@@ -300,6 +296,7 @@ fun DexForgeSection() {
             )
         }
         if (selectedEngine == DexForgeEngine.FRIDA) {
+            val deployedHosts = terminalRuntimes.count { it.hasHost }
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
                 Text("Frida 环境", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                 Text(
@@ -314,29 +311,17 @@ fun DexForgeSection() {
                         scope.launch {
                             detectingFrida = true
                             fridaEnv = DexForgeRunner.detectFridaEnv()
-                            terminalRuntimes = DexForgeTerminalRuntimes.detect(context)
+                            terminalRuntimes = DexForgeRunner.inspectTerminalRuntimes(DexForgeTerminalRuntimes.detect(context))
                             detectingFrida = false
                         }
                     }
                 ) { Text(if (detectingFrida) "检测中…" else "检测") }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(
-                    enabled = rootStatus?.ready == true && !settingUp,
-                    onClick = {
-                        scope.launch {
-                            settingUp = true
-                            setupResult = DexForgeRunner.setupFrida(context)
-                            fridaEnv = setupResult?.env ?: fridaEnv
-                            terminalRuntimes = DexForgeTerminalRuntimes.detect(context)
-                            settingUp = false
-                        }
-                    }
-                ) { Text(if (settingUp) "配齐中…" else "一键配齐 Frida") }
-                if (rootStatus?.ready != true) {
-                    Text("需要 Root", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                }
-            }
+            Text(
+                "终端 Python 宿主：$deployedHosts/${terminalRuntimes.size} 已部署；每张卡片会单独显示该终端的完成状态。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             FridaWizardPanel(state = setupResult, rootReady = rootStatus?.ready == true, runtimes = terminalRuntimes)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
@@ -558,22 +543,22 @@ private fun FridaWizardPanel(
         detectedServerVersion.isNotBlank() ->
             "检测到已有 frida-server $detectedServerVersion；frida-inject 和 Python frida 绑定跟随这个版本，避免 server 与客户端版本错配。"
         else ->
-            "未检测到已有 server；向导使用默认 Frida $fridaVersion，下载文件跟随这个版本；Python 绑定仅在兼容 wheel 可用时对齐该版本。"
+            "未检测到已有 server；向导使用默认 Frida $fridaVersion，下载文件跟随这个版本；Python 绑定在终端内用同版本 devkit 本地生成并对齐该版本。"
     }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         if (state == null) {
             Text(
-                "“一键配齐 Frida”会先检测 Root、ABI/架构和已有 server 版本；缺失的 server/inject 自动从官方 Release 下载解压，复制到 /data/local/tmp、赋 755 权限后复测。APK 不内置这两个二进制，首次使用需联网；Termux-X 只在你想让 Python 宿主直接接收 Frida DEX/SO 时才需要。",
+                "Python frida 绑定部署在 Termux-X、官方 Termux 或 ZeroTermux 内；frida-server、frida-inject 是 Android 原生二进制，可放在 /data/local/tmp，也可放在终端 usr/bin。下面每张卡片单独检测该终端内的 python3、frida 绑定和客户端二进制。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
-                "仍先走内存扫描的原因：frida-server 只是后端，缺少 CLI/inject 入口时不能发起 Hook；Root 内存扫描不依赖 Frida 客户端。",
+                "缺少 Python 宿主时，Root 内存雕刻和原生 frida-inject 通道仍可独立工作；缺少 CLI/inject 入口时不能发起 Hook。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             if (!rootReady) {
-                Text("向导需要 Root；未 Root 时请继续使用内存扫描或备用静态提取。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                Text("读取终端私有前缀和 /data/local/tmp 需要 Root；未 Root 时请继续使用内存扫描或备用静态提取。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
             TerminalRuntimePanel(runtimes, fridaVersion)
             return
@@ -655,7 +640,7 @@ private fun TerminalRuntimePanel(runtimes: List<TerminalRuntime>, fridaVersion: 
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         Text("终端应用（Termux-X / 官方 Termux / ZeroTermux）", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
         Text(
-            "Termux-X、官方 Termux、ZeroTermux 都是 Termux 兼容 Linux 环境，部署命令相同。每张卡片按钮排成一排：启动、下载、源码、部署指导（可展开）；指导默认收起，展开后命令可逐条复制。",
+            "Termux-X、官方 Termux、ZeroTermux 都是 Termux 兼容 Linux 环境，部署命令相同。每张卡片单独显示 Python 宿主部署结果；按钮排成一排：启动、下载、源码、部署指导（可展开）；指导默认收起，展开后命令可逐条复制。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -680,7 +665,7 @@ private fun TerminalRuntimePanel(runtimes: List<TerminalRuntime>, fridaVersion: 
         }
 
         Text(
-            "frida-server / frida-inject 由 App 向导释放到 /data/local/tmp，不依赖 Termux 或 Python。Python 宿主不可用时，Root 内存雕刻和原生 frida-inject 通道仍可独立工作。",
+            "frida-server / frida-inject 是 Android 原生二进制，可放在 /data/local/tmp 或终端 usr/bin，不依赖 Python。Python 宿主不可用时，Root 内存雕刻和原生 frida-inject 通道仍可独立工作。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -719,6 +704,7 @@ private fun TerminalRuntimeCard(
         Text(runtime.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("扫描前缀：$prefixDir/files/usr/bin", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("推荐：${runtime.recommendedVersion}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TerminalRuntimeStatus(runtime)
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -727,20 +713,32 @@ private fun TerminalRuntimeCard(
             OutlinedButton(
                 modifier = Modifier.weight(1f),
                 enabled = runtime.installed && runtime.launchable,
+                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp),
                 onClick = { DexForgeTerminalRuntimes.launch(context, runtime) }
-            ) { Text("启动", maxLines = 1) }
+            ) {
+                CompactButtonText("启动")
+            }
             OutlinedButton(
                 modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp),
                 onClick = { uriHandler.openUri(runtime.downloadUrl) }
-            ) { Text("下载", maxLines = 1) }
+            ) {
+                CompactButtonText("下载")
+            }
             TextButton(
                 modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp),
                 onClick = { uriHandler.openUri(runtime.sourceUrl) }
-            ) { Text("源码", maxLines = 1) }
+            ) {
+                CompactButtonText("源码")
+            }
             OutlinedButton(
                 modifier = Modifier.weight(1.45f),
+                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp),
                 onClick = onToggle
-            ) { Text(if (expanded) "收起（可展开）" else "部署指导（可展开）", maxLines = 1) }
+            ) {
+                CompactButtonText(if (expanded) "收起(可展开)" else "部署指导(可展开)")
+            }
         }
 
         if (expanded) {
@@ -764,6 +762,44 @@ private fun TerminalRuntimeCard(
             )
         }
     }
+}
+
+@Composable
+private fun TerminalRuntimeStatus(runtime: TerminalRuntime) {
+    val statusText = when {
+        !runtime.installed -> "终端未安装；部署命令暂不可用"
+        runtime.hasHost -> "Python 宿主部署完成 · frida ${runtime.hostVersion}"
+        runtime.hasHostPython -> "部署未完成：python3 已找到，frida 绑定导入失败"
+        else -> "部署未完成：缺少 python3 或 frida 绑定"
+    }
+    val statusColor = when {
+        !runtime.installed -> MaterialTheme.colorScheme.error
+        runtime.hasHost -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.error
+    }
+    Text(statusText, style = MaterialTheme.typography.bodySmall, color = statusColor)
+
+    val clients = buildList {
+        if (runtime.hasServer) add("server ✓")
+        if (runtime.hasCli) add("cli ✓")
+        if (runtime.hasInject) add("inject ✓")
+    }
+    Text(
+        if (clients.isEmpty()) "终端内未检测到 frida-server / frida / frida-inject" else clients.joinToString(" · "),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+@Composable
+private fun CompactButtonText(label: String) {
+    Text(
+        label,
+        fontSize = 11.sp,
+        lineHeight = 13.sp,
+        maxLines = 1,
+        softWrap = false
+    )
 }
 
 private fun deploymentCommands(fridaVersion: String): List<String> = listOf(

@@ -98,6 +98,26 @@ object DexForgeFridaEngine {
         )
     }
 
+    /** 逐台检测终端前缀内的 Python 宿主、server、CLI 与 inject，用于卡片展示各自部署结果。 */
+    suspend fun inspectTerminalRuntimes(runtimes: List<TerminalRuntime>): List<TerminalRuntime> =
+        withContext(Dispatchers.IO) {
+            runtimes.map { runtime ->
+                if (!runtime.installed || runtime.dataDir.isBlank()) return@map runtime
+                val binDir = "${runtime.dataDir}/files/usr/bin"
+                val pythonPath = firstExecutable(listOf("$binDir/python3"))
+                val serverPath = firstExecutable(listOf("$binDir/frida-server"))
+                val cliPath = firstExecutable(listOf("$binDir/frida"))
+                val injectPath = firstExecutable(listOf("$binDir/frida-inject"))
+                runtime.copy(
+                    hostPythonPath = pythonPath,
+                    hostVersion = fridaPythonVersion(pythonPath),
+                    serverPath = serverPath,
+                    cliPath = cliPath,
+                    injectPath = injectPath
+                )
+            }
+        }
+
     suspend fun ensureServer(env: DexForgeFridaEnv): DexForgeFridaEnv {
         if (!env.hasServer || env.running) return env
         RootShell.run("nohup ${quote(env.serverPath)} -D >/dev/null 2>&1 &", 10_000L)
