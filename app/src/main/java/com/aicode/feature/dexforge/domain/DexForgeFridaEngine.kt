@@ -69,9 +69,11 @@ object DexForgeFridaEngine {
             "ps -A -o NAME 2>/dev/null | grep -i frida | grep -v grep",
             10_000L
         ).output.trim().lowercase().contains("frida")
-        val version = if (cliPath.isNotBlank()) {
-            RootShell.run("${quote(cliPath)} --version 2>/dev/null", 10_000L).output.trim()
-        } else ""
+        val version = when {
+            cliPath.isNotBlank() -> versionOf(cliPath)
+            serverPath.isNotBlank() -> versionOf(serverPath)
+            else -> ""
+        }
         DexForgeFridaEnv(
             serverPath = serverPath,
             cliPath = cliPath,
@@ -140,16 +142,24 @@ object DexForgeFridaEngine {
             var current = env
 
             if (installMissingServer && !current.hasServer) {
-                log("未找到 frida-server，准备下载 $selectedVersion Android $arch")
-                val serverAsset = downloadAsset(
+                log("未找到 frida-server，优先释放内置 $selectedVersion Android $arch；缺失时再官方下载")
+                val serverWorkDir = File(context.cacheDir, "frida-setup")
+                val bundledServer = releaseBundledBinary(
+                    context,
+                    "frida-server",
+                    arch,
+                    selectedVersion,
+                    logs
+                )
+                val serverAsset = bundledServer ?: downloadAsset(
                     kind = "frida-server",
                     version = selectedVersion,
                     arch = arch,
-                    workDir = File(context.cacheDir, "frida-setup"),
+                    workDir = serverWorkDir,
                     logs = logs
                 ) ?: return@withContext failure(
-                    title = "frida-server 下载失败",
-                    detail = "请检查网络，或手动从 $releaseUrl 下载 frida-server-$selectedVersion-android-$arch.xz。",
+                    title = "frida-server 准备失败",
+                    detail = "内置 frida-server 不存在或版本/架构不匹配，官方下载也不可达；请检查网络，或手动从 $releaseUrl 下载 frida-server-$selectedVersion-android-$arch.xz。",
                     env = current,
                     logs = logs,
                     deviceAbi = deviceAbi,
@@ -173,6 +183,7 @@ object DexForgeFridaEngine {
                         serverUrl = serverUrl
                     )
                 }
+                serverAsset.first.delete()
                 log("frida-server 已放到 /data/local/tmp/frida-server")
             } else if (current.hasServer) {
                 log("已检测到 server：${current.serverPath}")
@@ -326,9 +337,23 @@ object DexForgeFridaEngine {
         arch: String,
         expectedVersion: String,
         logs: MutableList<String>
+    ): Pair<File, String>? = releaseBundledBinary(
+        context,
+        "frida-inject",
+        arch,
+        expectedVersion,
+        logs
+    )
+
+    private suspend fun releaseBundledBinary(
+        context: Context,
+        kind: String,
+        arch: String,
+        expectedVersion: String,
+        logs: MutableList<String>
     ): Pair<File, String>? = withContext(Dispatchers.IO) {
         if (arch != BUNDLED_ARCH) {
-            logs.add("内置客户端仅打包 arm64，当前 $arch 走官方下载")
+            logs.add("内置 $kind 仅打包 arm64，当前 $arch 走官方下载")
             return@withContext null
         }
         if (expectedVersion != BUNDLED_FRIDA_VERSION) {
@@ -336,33 +361,33 @@ object DexForgeFridaEngine {
             return@withContext null
         }
 
-        val assetPath = "dexforge/frida/$BUNDLED_ARCH/frida-inject.xz"
+        val assetPath = "dexforge/frida/$BUNDLED_ARCH/$kind.xz"
         val assetAvailable = runCatching {
             context.assets.open(assetPath).use { true }
         }.getOrDefault(false)
         if (!assetAvailable) {
-            logs.add("APK 内未找到内置 frida-inject，走官方下载")
+            logs.add("APK 内未找到内置 $kind，走官方下载")
             return@withContext null
         }
 
         runCatching {
             val workDir = File(context.cacheDir, "frida-setup")
             workDir.mkdirs()
-            val compressed = File(workDir, "frida-inject.xz")
+            val compressed = File(workDir, "$kind.xz")
             context.assets.open(assetPath).use { input ->
                 compressed.outputStream().buffered().use { output -> input.copyTo(output) }
             }
-            val plain = File(workDir, "frida-inject")
+            val plain = File(workDir, kind)
             XZInputStream(compressed.inputStream().buffered()).use { input ->
                 plain.outputStream().buffered().use { output -> input.copyTo(output) }
             }
             plain.setExecutable(true, false)
             plain.setReadable(true, false)
             compressed.delete()
-            logs.add("已从 APK 释放内置 frida-inject：${plain.length() / 1024} KB")
-            plain to "bundled://frida-inject/$BUNDLED_FRIDA_VERSION/$BUNDLED_ARCH"
+            logs.add("已从 APK 释放内置 $kind：${plain.length() / 1024} KB")
+            plain to "bundled://$kind/$BUNDLED_FRIDA_VERSION/$BUNDLED_ARCH"
         }.onFailure {
-            logs.add("内置 frida-inject 解压失败：${it.message ?: it.javaClass.simpleName}")
+            logs.add("内置 $kind 解压失败：${it.message ?: it.javaClass.simpleName}")
         }.getOrNull()
     }
 

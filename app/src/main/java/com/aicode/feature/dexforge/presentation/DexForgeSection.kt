@@ -96,6 +96,21 @@ fun DexForgeSection() {
         detectingRoot = false
     }
 
+    LaunchedEffect(rootStatus?.ready, selectedEngine) {
+        if (rootStatus?.ready != true || selectedEngine != DexForgeEngine.FRIDA) return@LaunchedEffect
+        if (fridaEnv != null || detectingFrida || settingUp || setupResult != null) return@LaunchedEffect
+        detectingFrida = true
+        val detected = DexForgeRunner.detectFridaEnv()
+        fridaEnv = detected
+        detectingFrida = false
+        if (detected != null && !detected.usable) {
+            settingUp = true
+            setupResult = DexForgeRunner.setupFrida(context)
+            fridaEnv = setupResult?.env ?: fridaEnv
+            settingUp = false
+        }
+    }
+
     fun saveSettings() {
         settings.targetPackage = packageName
         settings.engine = selectedEngine.id
@@ -302,7 +317,7 @@ fun DexForgeSection() {
                             settingUp = false
                         }
                     }
-                ) { Text(if (settingUp) "释放中…" else "一键释放内置客户端") }
+                ) { Text(if (settingUp) "配齐中…" else "一键配齐 Frida") }
                 if (rootStatus?.ready != true) {
                     Text("需要 Root", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
@@ -518,12 +533,12 @@ private fun FridaWizardPanel(state: DexForgeFridaSetupResult?, rootReady: Boolea
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         if (state == null) {
             Text(
-                "向导优先释放 APK 内置的 arm64 frida-inject；版本不匹配、架构不符或内置文件缺失时，才从 Frida 官方 GitHub Release 下载兜底。",
+                "进入页面会自动复测；缺 inject 时释放内置 frida-inject，缺 server 时释放同版本内置 frida-server，再启动复测。Termux-X 和 frida-tools 不需要安装。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
-                "现在先推荐内存扫描的原因：frida-server 只是后端，缺少 CLI/inject 入口时不能发起 Hook；Root 内存扫描不依赖 Frida 客户端。",
+                "仍先走内存扫描的原因：frida-server 只是后端，缺少 CLI/inject 入口时不能发起 Hook；Root 内存扫描不依赖 Frida 客户端。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

@@ -165,7 +165,7 @@ object DexForgeRunner {
                 appendLine("server：${detected.serverPath.ifBlank { "未找到" }}")
                 appendLine("cli：${detected.cliPath.ifBlank { "未找到" }}")
                 appendLine("inject：${detected.injectPath.ifBlank { "未找到" }}")
-                append("可在 Termux 安装 frida-tools，或将 frida-server / frida-inject 放到 /data/local/tmp；脚本模式失败后可选择 Root 原生内存引擎。")
+                append("可回到 Frida 页点击“一键配齐 Frida”；脚本模式失败后可选择 Root 原生内存引擎。")
             }
             return DexForgeResult(
                 ok = false,
