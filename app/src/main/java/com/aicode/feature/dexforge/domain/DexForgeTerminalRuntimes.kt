@@ -39,27 +39,27 @@ object DexForgeTerminalRuntimes {
 
     private val catalogs = listOf(
         Catalog(
+            id = "termux-x",
+            name = "Termux-X",
+            packageIds = listOf("com.termux-x", "com.termux"),
+            downloadUrl = "https://termux-x.com/online/downloads",
+            sourceUrl = "https://github.com/skilfulwriter/Termux-X",
+            recommendedVersion = "以官网下载页展示版本为准",
+            description = "增强终端；仅在需要 Python 宿主接收 Frida 回传的 DEX/SO 时使用，App 会扫描它的原生 usr 前缀。"
+        ),
+        Catalog(
             id = "termux",
             name = "Termux（官方）",
             packageIds = listOf("com.termux"),
             downloadUrl = "https://f-droid.org/packages/com.termux/",
             sourceUrl = "https://github.com/termux/termux-app",
             recommendedVersion = "F-Droid 官方最新版",
-            description = "官方 Termux 终端与 Linux 环境；若与 Termux-X/ZeroTermux 同为 com.termux 包名，通常不能共存。"
-        ),
-        Catalog(
-            id = "termux-x",
-            name = "Termux-X",
-            packageIds = listOf("com.termux", "com.termux-x"),
-            downloadUrl = "https://xheishou.com/xheishou-download",
-            sourceUrl = "https://github.com/skilfulwriter/Termux-X",
-            recommendedVersion = "以官网下载页展示版本为准",
-            description = "基于 ZeroTermux 的增强终端；Frida Python 宿主可使用它的原生 usr 前缀。"
+            description = "官方 Termux 终端与 Linux 环境；与 Termux-X/ZeroTermux 若共用包名，通常不能同时安装。"
         ),
         Catalog(
             id = "zerotermux",
             name = "ZeroTermux",
-            packageIds = listOf("com.termux", "com.zerotermux"),
+            packageIds = listOf("com.zerotermux", "com.termux"),
             downloadUrl = "https://od.ixcmstudio.cn/repository/main/ZeroTermux/",
             sourceUrl = "https://github.com/hanxinhao000/ZeroTermux",
             recommendedVersion = "以 GitHub Release / 镜像页为准",
@@ -120,7 +120,8 @@ object DexForgeTerminalRuntimes {
         return when (id) {
             "termux-x" -> haystack.contains("termux-x")
             "zerotermux" -> haystack.contains("zerotermux")
-            else -> true
+            "termux" -> !haystack.contains("termux-x") && !haystack.contains("zerotermux")
+            else -> false
         }
     }
 }

@@ -558,7 +558,7 @@ private fun FridaWizardPanel(
         detectedServerVersion.isNotBlank() ->
             "检测到已有 frida-server $detectedServerVersion；frida-inject 和 Python frida 绑定跟随这个版本，避免 server 与客户端版本错配。"
         else ->
-            "未检测到已有 server；向导使用默认 Frida $fridaVersion，下载文件和 Python frida 绑定安装命令跟随这个版本。"
+            "未检测到已有 server；向导使用默认 Frida $fridaVersion，下载文件跟随这个版本；Python 绑定仅在兼容 wheel 可用时对齐该版本。"
     }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         if (state == null) {
@@ -641,7 +641,7 @@ private fun FridaWizardPanel(
             "4. 将权限设为可执行（755），回到本页点“检测”。",
             "5. Termux-X / ZeroTermux / Termux 的原生前缀都会被通配扫描：/data/data/*/files/usr/bin；里面的 frida、frida-inject、python3 都会被识别。",
             "6. 如果 Frida 工具装在 Kali/proot 容器内部，通常不能直接 Hook 手机宿主 App；这种情况优先使用向导下载 Android 原生 frida-inject。",
-            "7. 若要保留 Frida send() 回传的 DEX/SO，请在 Termux-X 原生前缀环境执行：pkg update && pkg install python-pip -y && pip install frida==$versionLabel frida-tools；底层 Python frida 绑定版本必须和 frida-server 完全一致，frida-tools 使用兼容最新版即可。App 检测到 python3 和 frida 模块后会自动推送并启动 dexforge_host.py。"
+            "7. Python 宿主是可选接收端：当前 Android/Termux 没有官方 frida Python 预编译 wheel，不要在手机 Termux 里源码编译 frida。server/inject 由 App 向导释放到 /data/local/tmp；Python 宿主不可用时，Root 内存雕刻和原生 frida-inject 通道仍可独立工作。"
         )
         steps.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
@@ -656,7 +656,7 @@ private fun TerminalRuntimePanel(runtimes: List<TerminalRuntime>, fridaVersion: 
     var copiedCommand by remember { mutableStateOf("") }
 
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        Text("终端环境（Termux / Termux-X）", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        Text("终端应用（Termux-X / 官方 Termux / ZeroTermux）", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
         Text(
             "Termux/Termux-X 是独立 Android 应用，受开源许可约束；Android 不允许本 App 直接运行未安装的外部 APK。向导采用“检测 → 启动 → 跳转下载 → 复制命令”的方式配合使用。",
             style = MaterialTheme.typography.bodySmall,
@@ -678,6 +678,7 @@ private fun TerminalRuntimePanel(runtimes: List<TerminalRuntime>, fridaVersion: 
                     )
                 }
                 Text(runtime.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("扫描前缀：/data/data/${runtime.packageName}/files/usr/bin", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("推荐：${runtime.recommendedVersion}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     OutlinedButton(
@@ -690,24 +691,27 @@ private fun TerminalRuntimePanel(runtimes: List<TerminalRuntime>, fridaVersion: 
             }
         }
 
-        Text("Python 宿主依赖命令", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+        Text("Python 宿主（可选，仅接收回传的 DEX/SO）", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
         val commands = listOf(
             "pkg update",
             "pkg install python-pip -y",
-            "pip install frida-tools",
-            "pip install frida==$fridaVersion",
-            "python3 -c \"import frida; print(frida.__version__)\""
+            "python3 -m pip --version"
         )
         commands.forEach { command ->
             CommandCopyRow(command = command, copied = copiedCommand == command) { selected ->
                 scope.launch {
-                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("dexforge-command", selected)))
+                    clipboard.setClipEntry(ClipData.newPlainText("dexforge-command", selected))
                 }
                 copiedCommand = selected
             }
         }
         Text(
-            "装好后回到本页点“检测”；底层 Python frida 绑定必须与上面的 server/inject 版本一致，frida-tools 命令行工具使用兼容最新版即可。环境显示 host ✓ 时，App 会自动推送并启动 Python 宿主接收 Frida DEX/SO。",
+            "frida-server / frida-inject 由 App 向导释放到 /data/local/tmp，不依赖 Termux 或 Python。当前 Android/Termux 没有官方 frida Python 预编译 wheel，不要在手机 Termux 里用 pip 源码编译 frida；Python 宿主不可用时可继续使用 Root 内存雕刻或原生 frida-inject 通道。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            "若后续出现兼容 wheel，Python frida 绑定版本必须与 server/inject 一致；frida-tools 是独立命令行工具版本线，不参与该对齐。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
