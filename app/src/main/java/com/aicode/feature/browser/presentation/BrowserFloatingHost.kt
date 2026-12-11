@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -245,6 +246,7 @@ fun BrowserFloatingHost(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .statusBarsPadding()
+                    .displayCutoutPadding()
                     .padding(start = offsetX, top = offsetY)
                     .size(ICON_TOUCH_TARGET)
                     .pointerInput(Unit) {
@@ -297,6 +299,8 @@ fun BrowserFloatingHost(
                             .statusBarsPadding()
                     } else {
                         Modifier
+                            .statusBarsPadding()
+                            .displayCutoutPadding()
                             .padding(start = offsetX, top = offsetY)
                             .size(windowWidth, windowHeight)
                     }

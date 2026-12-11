@@ -25,7 +25,7 @@ data class BrowserFloatingWindowGeometry(
     companion object {
         val Default = BrowserFloatingWindowGeometry(
             x = 16f,
-            y = 80f,
+            y = 0f,
             width = 320f,
             height = 460f
         )

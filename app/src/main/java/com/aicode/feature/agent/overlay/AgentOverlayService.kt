@@ -293,6 +293,8 @@ class AgentOverlayService : Service() {
             contentDescription = "Agent 悬浮窗，拖动移动位置，点击展开或收起"
         }
         val minTop = topInsetPx + dp(12)
+        val persistedOverlayX = currentSettings.overlayX.takeIf { it >= 0 }
+        val persistedOverlayY = currentSettings.overlayY.takeIf { it >= 0 }
         val params = WindowManager.LayoutParams(
             size,
             size,
@@ -301,16 +303,18 @@ class AgentOverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = currentSettings.overlayX.takeIf { it >= 0 } ?: dp(12)
-            y = currentSettings.overlayY.takeIf { it >= 0 } ?: minTop
+            x = persistedOverlayX ?: dp(12)
+            y = persistedOverlayY ?: minTop
+        }
+        ball.setOnApplyWindowInsetsListener { _, insets ->
+            updateTopInset(insets)
+            placeMainOverlayIfDefault(ball, params, persistedOverlayY == null)
+            insets
         }
         runCatching { windowManager.addView(ball, params) }
             .onFailure { FileLogger.w(TAG, "添加悬浮球失败", it); stopSelf() }
         ballView = ball
-        ball.setOnApplyWindowInsetsListener { _, insets ->
-            updateTopInset(insets)
-            insets
-        }
+        ball.post { placeMainOverlayIfDefault(ball, params, persistedOverlayY == null) }
         clampOverlayPosition(params, ball, minTop)
         runCatching { windowManager.updateViewLayout(ball, params) }
         expanded = false
@@ -769,6 +773,8 @@ class AgentOverlayService : Service() {
 
         val minTop = topInsetPx + dp(12)
         val panelWidth = resources.displayMetrics.widthPixels - dp(32)
+        val persistedOverlayX = currentSettings.overlayX.takeIf { it >= 0 }
+        val persistedOverlayY = currentSettings.overlayY.takeIf { it >= 0 }
         val params = WindowManager.LayoutParams(
             panelWidth,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -777,16 +783,18 @@ class AgentOverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = currentSettings.overlayX.takeIf { it >= 0 } ?: dp(16)
-            y = currentSettings.overlayY.takeIf { it >= 0 } ?: minTop
+            x = persistedOverlayX ?: dp(16)
+            y = persistedOverlayY ?: minTop
+        }
+        panel.setOnApplyWindowInsetsListener { _, insets ->
+            updateTopInset(insets)
+            placeMainOverlayIfDefault(panel, params, persistedOverlayY == null)
+            insets
         }
         runCatching { windowManager.addView(panel, params) }
             .onFailure { FileLogger.w(TAG, "添加悬浮面板失败", it); stopSelf() }
         panelView = panel
-        panel.setOnApplyWindowInsetsListener { _, insets ->
-            updateTopInset(insets)
-            insets
-        }
+        panel.post { placeMainOverlayIfDefault(panel, params, persistedOverlayY == null) }
         clampOverlayPosition(params, panel, minTop)
         runCatching { windowManager.updateViewLayout(panel, params) }
         panelTitle = title
@@ -1200,6 +1208,8 @@ class AgentOverlayService : Service() {
                 }
             }
 
+            val persistedPhoneX = currentSettings.phoneDotX.takeIf { it >= 0 }
+            val persistedPhoneY = currentSettings.phoneDotY.takeIf { it >= 0 }
             val params = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
@@ -1208,10 +1218,16 @@ class AgentOverlayService : Service() {
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
-                x = currentSettings.phoneDotX.takeIf { it >= 0 } ?: dp(12)
-                y = currentSettings.phoneDotY.takeIf { it >= 0 } ?: topInsetPx + dp(8)
+                x = persistedPhoneX ?: 0
+                y = persistedPhoneY ?: topInsetPx + dp(10)
+            }
+            root.setOnApplyWindowInsetsListener { _, insets ->
+                updateTopInset(insets)
+                placePhoneClusterIfDefault(persistedPhoneX == null, persistedPhoneY == null)
+                insets
             }
             runCatching { windowManager.addView(root, params) }
+            root.post { placePhoneClusterIfDefault(persistedPhoneX == null, persistedPhoneY == null) }
             phoneCluster = root
             phoneDot = dot
             phoneLabel = label
@@ -1239,12 +1255,41 @@ class AgentOverlayService : Service() {
         root.background = if (phoneExpanded) background else null
         val padding = if (phoneExpanded) dp(10) else 0
         root.setPadding(padding, padding, padding, padding)
+        root.post {
+            placePhoneClusterIfDefault(
+                currentSettings.phoneDotX < 0,
+                currentSettings.phoneDotY < 0
+            )
+        }
+    }
+
+    private fun placeMainOverlayIfDefault(view: View, params: WindowManager.LayoutParams, defaultY: Boolean) {
+        val minTop = topInsetPx + dp(12)
+        if (defaultY) {
+            params.y = minTop
+        }
+        clampOverlayPosition(params, view, minTop)
+        runCatching { windowManager.updateViewLayout(view, params) }
+    }
+
+    private fun placePhoneClusterIfDefault(defaultX: Boolean, defaultY: Boolean) {
+        val cluster = phoneCluster ?: return
+        val params = cluster.layoutParams as? WindowManager.LayoutParams ?: return
+        val minTop = topInsetPx + dp(10)
+        if (defaultX && cluster.width > 0) {
+            params.x = ((resources.displayMetrics.widthPixels - cluster.width) / 2).coerceAtLeast(0)
+        }
+        if (defaultY) {
+            params.y = minTop
+        }
+        clampOverlayPosition(params, cluster, minTop)
+        runCatching { windowManager.updateViewLayout(cluster, params) }
     }
 
     private fun handlePhoneClusterTouch(event: MotionEvent) {
         val cluster = phoneCluster ?: return
         val params = cluster.layoutParams as? WindowManager.LayoutParams ?: return
-        val minTop = topInsetPx + dp(8)
+        val minTop = topInsetPx + dp(10)
         when (event.action) {
             MotionEvent.ACTION_DOWN -> {
                 phoneTouchStartX = event.rawX
@@ -1316,6 +1361,19 @@ class AgentOverlayService : Service() {
         panelView?.let { view ->
             (view.layoutParams as? WindowManager.LayoutParams)?.let { params ->
                 clampOverlayPosition(params, view, minTop)
+                runCatching { windowManager.updateViewLayout(view, params) }
+            }
+        }
+        phoneCluster?.let { view ->
+            (view.layoutParams as? WindowManager.LayoutParams)?.let { params ->
+                val phoneMinTop = topInsetPx + dp(10)
+                if (currentSettings.phoneDotX < 0 && view.width > 0) {
+                    params.x = ((resources.displayMetrics.widthPixels - view.width) / 2).coerceAtLeast(0)
+                }
+                if (currentSettings.phoneDotY < 0) {
+                    params.y = phoneMinTop
+                }
+                clampOverlayPosition(params, view, phoneMinTop)
                 runCatching { windowManager.updateViewLayout(view, params) }
             }
         }
