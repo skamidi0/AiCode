@@ -556,9 +556,9 @@ private fun FridaWizardPanel(
     val detectedServerVersion = state?.serverVersion.orEmpty()
     val versionNote = when {
         detectedServerVersion.isNotBlank() ->
-            "检测到已有 frida-server $detectedServerVersion；CLI、frida-inject 和 Python frida 模块都跟随这个版本，避免 server 与客户端版本错配。"
+            "检测到已有 frida-server $detectedServerVersion；frida-inject 和 Python frida 绑定跟随这个版本，避免 server 与客户端版本错配。"
         else ->
-            "未检测到已有 server；向导使用默认 Frida $fridaVersion，下面的下载文件和 Python 安装命令都跟随这个版本。"
+            "未检测到已有 server；向导使用默认 Frida $fridaVersion，下载文件和 Python frida 绑定安装命令跟随这个版本。"
     }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         if (state == null) {
@@ -641,7 +641,7 @@ private fun FridaWizardPanel(
             "4. 将权限设为可执行（755），回到本页点“检测”。",
             "5. Termux-X / ZeroTermux / Termux 的原生前缀都会被通配扫描：/data/data/*/files/usr/bin；里面的 frida、frida-inject、python3 都会被识别。",
             "6. 如果 Frida 工具装在 Kali/proot 容器内部，通常不能直接 Hook 手机宿主 App；这种情况优先使用向导下载 Android 原生 frida-inject。",
-            "7. 若要保留 Frida send() 回传的 DEX/SO，请在 Termux-X 原生前缀环境执行：pkg update && pkg install python-pip -y && pip install frida-tools==$versionLabel；Python frida 模块版本必须和 frida-server 完全一致。App 检测到 python3 和 frida 模块后会自动推送并启动 dexforge_host.py。"
+            "7. 若要保留 Frida send() 回传的 DEX/SO，请在 Termux-X 原生前缀环境执行：pkg update && pkg install python-pip -y && pip install frida==$versionLabel frida-tools；底层 Python frida 绑定版本必须和 frida-server 完全一致，frida-tools 使用兼容最新版即可。App 检测到 python3 和 frida 模块后会自动推送并启动 dexforge_host.py。"
         )
         steps.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
@@ -694,7 +694,8 @@ private fun TerminalRuntimePanel(runtimes: List<TerminalRuntime>, fridaVersion: 
         val commands = listOf(
             "pkg update",
             "pkg install python-pip -y",
-            "pip install frida-tools==$fridaVersion",
+            "pip install frida-tools",
+            "pip install frida==$fridaVersion",
             "python3 -c \"import frida; print(frida.__version__)\""
         )
         commands.forEach { command ->
@@ -706,7 +707,7 @@ private fun TerminalRuntimePanel(runtimes: List<TerminalRuntime>, fridaVersion: 
             }
         }
         Text(
-            "装好后回到本页点“检测”；frida-tools 必须与上面的 server/inject 版本一致。环境显示 host ✓ 时，App 会自动推送并启动 Python 宿主接收 Frida DEX/SO。",
+            "装好后回到本页点“检测”；底层 Python frida 绑定必须与上面的 server/inject 版本一致，frida-tools 命令行工具使用兼容最新版即可。环境显示 host ✓ 时，App 会自动推送并启动 Python 宿主接收 Frida DEX/SO。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
