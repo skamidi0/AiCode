@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aicode.core.theme.Spacing
@@ -38,6 +39,7 @@ import com.aicode.feature.dexforge.domain.DexForgeAppInfo
 import com.aicode.feature.dexforge.domain.DexForgeEngine
 import com.aicode.feature.dexforge.domain.DexForgeFridaEngine
 import com.aicode.feature.dexforge.domain.DexForgeFridaEnv
+import com.aicode.feature.dexforge.domain.DexForgeFridaSetupResult
 import com.aicode.feature.dexforge.domain.DexForgeRequest
 import com.aicode.feature.dexforge.domain.DexForgeResult
 import com.aicode.feature.dexforge.domain.DexForgeRunner
@@ -73,6 +75,8 @@ fun DexForgeSection() {
     var fridaScript by remember { mutableStateOf(settings.fridaScript.ifBlank { DexForgeFridaEngine.SCRIPT_NAMES.first() }) }
     var fridaEnv by remember { mutableStateOf<DexForgeFridaEnv?>(null) }
     var detectingFrida by remember { mutableStateOf(false) }
+    var setupResult by remember { mutableStateOf<DexForgeFridaSetupResult?>(null) }
+    var settingUp by remember { mutableStateOf(false) }
     var busyLabel by remember { mutableStateOf("") }
     var result by remember { mutableStateOf<DexForgeResult?>(null) }
     var upstream by remember { mutableStateOf<DexForgeUpstreamResult?>(null) }
@@ -287,6 +291,23 @@ fun DexForgeSection() {
                     }
                 ) { Text(if (detectingFrida) "检测中…" else "检测") }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(
+                    enabled = rootStatus?.ready == true && !settingUp,
+                    onClick = {
+                        scope.launch {
+                            settingUp = true
+                            setupResult = DexForgeRunner.setupFrida(context)
+                            fridaEnv = setupResult?.env ?: fridaEnv
+                            settingUp = false
+                        }
+                    }
+                ) { Text(if (settingUp) "安装中…" else "一键安装 / 修复客户端") }
+                if (rootStatus?.ready != true) {
+                    Text("需要 Root", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+            }
+            FridaWizardPanel(state = setupResult, rootReady = rootStatus?.ready == true)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm)
@@ -488,6 +509,86 @@ private fun SettingSwitch(title: String, checked: Boolean, onChange: (Boolean) -
     ) {
         Text(title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun FridaWizardPanel(state: DexForgeFridaSetupResult?, rootReady: Boolean) {
+    val uriHandler = LocalUriHandler.current
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        if (state == null) {
+            Text(
+                "向导会识别手机架构和已有 server 版本，从 Frida 官方 GitHub Release 下载匹配的 frida-inject；server 缺失时也会补下载。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                "现在先推荐内存扫描的原因：frida-server 只是后端，缺少 CLI/inject 入口时不能发起 Hook；Root 内存扫描不依赖 Frida 客户端。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (!rootReady) {
+                Text("向导需要 Root；未 Root 时请继续使用内存扫描或备用静态提取。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+            return
+        }
+
+        Text(
+            state.title,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = if (state.ok) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error
+        )
+        Text(state.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+        if (state.deviceAbi.isNotBlank() || state.selectedVersion.isNotBlank()) {
+            Text(
+                "ABI：${state.deviceAbi.ifBlank { "未知" }} · 架构：${state.arch.ifBlank { "未知" }}",
+                style = MaterialTheme.typography.bodySmall
+            )
+            Text(
+                "匹配版本：${state.selectedVersion.ifBlank { "未知" }} · server 版本：${state.serverVersion.ifBlank { "未读取" }}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        if (state.releaseUrl.isNotBlank()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                Text("官方发布页", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = { uriHandler.openUri(state.releaseUrl) }) { Text("打开") }
+            }
+        }
+        if (state.injectUrl.isNotBlank()) {
+            SelectionContainer { Text("frida-inject：${state.injectUrl}", style = MaterialTheme.typography.bodySmall) }
+        }
+        if (state.serverUrl.isNotBlank()) {
+            SelectionContainer { Text("frida-server：${state.serverUrl}", style = MaterialTheme.typography.bodySmall) }
+        }
+        if (state.logs.isNotEmpty()) {
+            Text("向导日志", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+            SelectionContainer {
+                Text(
+                    state.logs.joinToString("\n"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        Text("手动备用步骤", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+        val archLabel = state.arch.ifBlank { "arm64" }
+        val versionLabel = state.selectedVersion.ifBlank { "版本号" }
+        val steps = listOf(
+            "1. 确认架构：${state.deviceAbi.ifBlank { "arm64-v8a" }} → $archLabel；本 App 安装包只含 arm64-v8a。",
+            "2. 打开官方发布页，下载 frida-inject-$versionLabel-android-$archLabel.xz；若 server 也缺失，再下载同名 frida-server .xz。",
+            "3. 解压 .xz，把解压后的 frida-inject 放到 /data/local/tmp/；frida-server 也放到同一目录。",
+            "4. 将权限设为可执行（755），回到本页点“检测”。",
+            "5. Termux-X 基于 ZeroTermux；若它的原生前缀仍是 /data/data/com.termux/files/usr/bin，目录扫描会自动识别里面的 frida 或 frida-inject。",
+            "6. 如果 Frida 工具装在 Kali/proot 容器内部，通常不能直接 Hook 手机宿主 App；这种情况优先使用向导下载 Android 原生 frida-inject。",
+            "7. 若走 Termux CLI 路线，请在 Termux-X 原生前缀环境执行：pkg update && pkg install python-pip -y && pip install frida-tools；CLI 版本必须和 frida-server 完全一致。"
+        )
+        steps.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
 

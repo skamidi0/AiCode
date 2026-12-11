@@ -141,6 +141,22 @@ data class DexForgeResult(
     val fridaEnv: DexForgeFridaEnv? = null
 )
 
+/** Frida 一键向导结果：记录设备架构、匹配版本、下载地址、安装日志和复测环境。 */
+data class DexForgeFridaSetupResult(
+    val ok: Boolean,
+    val title: String,
+    val detail: String,
+    val env: DexForgeFridaEnv? = null,
+    val deviceAbi: String = "",
+    val arch: String = "",
+    val selectedVersion: String = "",
+    val serverVersion: String = "",
+    val releaseUrl: String = "",
+    val injectUrl: String = "",
+    val serverUrl: String = "",
+    val logs: List<String> = emptyList()
+)
+
 data class DexForgeUpstreamChange(
     val path: String,
     val upstreamSha256: String,

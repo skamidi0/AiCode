@@ -65,6 +65,10 @@ object DexForgeRunner {
         DexForgeFridaEngine.detect()
     }
 
+    suspend fun setupFrida(context: Context): DexForgeFridaSetupResult = withContext(Dispatchers.IO) {
+        DexForgeFridaEngine.setup(context)
+    }
+
     suspend fun run(context: Context, request: DexForgeRequest): DexForgeResult = withContext(Dispatchers.IO) {
         val log = DexForgeRunLog()
         val pkg = request.packageName.trim()

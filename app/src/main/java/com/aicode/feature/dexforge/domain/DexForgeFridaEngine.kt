@@ -1,19 +1,27 @@
 package com.aicode.feature.dexforge.domain
 
 import android.content.Context
+import android.os.Build
 import com.aicode.feature.root.domain.RootShell
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import org.tukaani.xz.XZInputStream
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 
 /**
- * Frida 环境探测、脚本推送与注入封装。
+ * Frida 环境探测、客户端安装向导、脚本推送与注入封装。
  *
- * 只接管设备上已经存在的 frida-server、frida CLI 或 frida-inject；APK 本身不内置 Frida 二进制。
- * 脚本通过 assets 打包，宿主消息回传与二进制保存依赖 Termux/PC 侧的 dexforge_host.py；
- * 工作台在 Frida 无产物时会回退到 Root 原生内存雕刻，避免任务空手结束。
+ * server 与客户端二进制可由向导从官方 GitHub Release 下载；APK 本身不内置 Frida 二进制。
+ * 脚本通过 assets 打包，宿主消息回传与二进制保存依赖外部接收端；工作台在 Frida 无产物时回退 Root 原生内存雕刻。
  */
 object DexForgeFridaEngine {
+
+    const val RELEASE_PAGE_BASE = "https://github.com/frida/frida/releases/tag"
+    private const val RELEASE_API = "https://api.github.com/repos/frida/frida/releases/latest"
+    private const val RELEASE_DOWNLOAD_BASE = "https://github.com/frida/frida/releases/download"
 
     val SCRIPT_NAMES = listOf(
         "01_universal_dexdump.js",
@@ -28,26 +36,33 @@ object DexForgeFridaEngine {
         "/data/local/tmp/frida-server",
         "/data/local/tmp/re.frida.server",
         "/data/adb/modules/frida-server/system/bin/frida-server",
-        "/data/data/com.termux/files/usr/bin/frida-server"
+        "/data/data/com.termux/files/usr/bin/frida-server",
+        "/data/data/com.termux-x/files/usr/bin/frida-server",
+        "/data/data/com.zerotermux/files/usr/bin/frida-server"
     )
 
     private val CLI_CANDIDATES = listOf(
         "/data/local/tmp/frida",
         "/data/data/com.termux/files/usr/bin/frida",
+        "/data/data/com.termux-x/files/usr/bin/frida",
+        "/data/data/com.zerotermux/files/usr/bin/frida",
         "/system/bin/frida"
     )
 
     private val INJECT_CANDIDATES = listOf(
         "/data/local/tmp/frida-inject",
-        "/data/data/com.termux/files/usr/bin/frida-inject"
+        "/data/data/com.termux/files/usr/bin/frida-inject",
+        "/data/data/com.termux-x/files/usr/bin/frida-inject",
+        "/data/data/com.zerotermux/files/usr/bin/frida-inject"
     )
 
     fun isValidScript(name: String): Boolean = name.trim() in SCRIPT_NAMES
 
     suspend fun detect(): DexForgeFridaEnv = withContext(Dispatchers.IO) {
-        val serverPath = firstExecutable(SERVER_CANDIDATES)
-        val cliPath = firstExecutable(CLI_CANDIDATES)
-        val injectPath = firstExecutable(INJECT_CANDIDATES)
+        val discovered = discoverTermuxBinaries()
+        val serverPath = firstExecutable(SERVER_CANDIDATES).ifBlank { discovered["frida-server"].orEmpty() }
+        val cliPath = firstExecutable(CLI_CANDIDATES).ifBlank { discovered["frida"].orEmpty() }
+        val injectPath = firstExecutable(INJECT_CANDIDATES).ifBlank { discovered["frida-inject"].orEmpty() }
         val running = RootShell.run(
             "ps -A -o NAME 2>/dev/null | grep -i frida | grep -v grep",
             10_000L
@@ -77,6 +92,153 @@ object DexForgeFridaEngine {
         }
         return env.copy(running = false)
     }
+
+    /**
+     * 小白向导：识别 ABI/架构与 server 版本，从官方 Release 下载匹配的 frida-inject；
+     * server 缺失时同时下载 frida-server，放入 /data/local/tmp 后复测环境。
+     */
+    suspend fun setup(context: Context, installMissingServer: Boolean = true): DexForgeFridaSetupResult =
+        withContext(Dispatchers.IO) {
+            val logs = mutableListOf<String>()
+            fun log(line: String) = logs.add(line)
+
+            val root = RootShell.detect()
+            if (!root.ready) {
+                return@withContext failure(
+                    title = "Root 未就绪",
+                    detail = "向导需要 Root 才能把客户端二进制复制到 /data/local/tmp；请先在 Root 授权页面允许 su。Root 内存扫描不依赖此向导。",
+                    env = null,
+                    logs = logs
+                )
+            }
+            log("Root 已就绪：${root.detail.ifBlank { "uid=0" }}")
+
+            val env = detect()
+            log("初始检测：${env.summary}")
+
+            val deviceAbi = Build.SUPPORTED_ABIS.firstOrNull().orEmpty()
+            val arch = deviceArch(deviceAbi)
+            val serverVersion = versionOf(env.serverPath)
+            val selectedVersion = serverVersion.ifBlank { latestVersion(logs) }
+            if (selectedVersion.isBlank()) {
+                return@withContext failure(
+                    title = "无法确认 Frida 版本",
+                    detail = "未读取到已有 frida-server 版本，GitHub 版本接口也不可达。可手动打开官方发布页下载匹配 arm64 的 frida-inject。",
+                    env = env,
+                    logs = logs,
+                    deviceAbi = deviceAbi,
+                    arch = arch,
+                    releaseUrl = RELEASE_PAGE_BASE
+                )
+            }
+
+            val releaseUrl = "$RELEASE_PAGE_BASE/$selectedVersion"
+            var serverUrl = ""
+            var injectUrl = ""
+            var current = env
+
+            if (installMissingServer && !current.hasServer) {
+                log("未找到 frida-server，准备下载 $selectedVersion Android $arch")
+                val serverAsset = downloadAsset(
+                    kind = "frida-server",
+                    version = selectedVersion,
+                    arch = arch,
+                    workDir = File(context.cacheDir, "frida-setup"),
+                    logs = logs
+                ) ?: return@withContext failure(
+                    title = "frida-server 下载失败",
+                    detail = "请检查网络，或手动从 $releaseUrl 下载 frida-server-$selectedVersion-android-$arch.xz。",
+                    env = current,
+                    logs = logs,
+                    deviceAbi = deviceAbi,
+                    arch = arch,
+                    selectedVersion = selectedVersion,
+                    serverVersion = serverVersion,
+                    releaseUrl = releaseUrl
+                )
+                serverUrl = serverAsset.second
+                if (!pushBinary(serverAsset.first, "/data/local/tmp/frida-server", logs)) {
+                    return@withContext failure(
+                        title = "frida-server 放置失败",
+                        detail = "已下载解压，但 Root 复制到 /data/local/tmp/frida-server 失败；请确认 /data/local/tmp 可写。",
+                        env = current,
+                        logs = logs,
+                        deviceAbi = deviceAbi,
+                        arch = arch,
+                        selectedVersion = selectedVersion,
+                        serverVersion = serverVersion,
+                        releaseUrl = releaseUrl,
+                        serverUrl = serverUrl
+                    )
+                }
+                log("frida-server 已放到 /data/local/tmp/frida-server")
+            } else if (current.hasServer) {
+                log("已检测到 server：${current.serverPath}")
+            }
+
+            if (!current.hasInject) {
+                log("未找到 frida-inject，准备下载 $selectedVersion Android $arch")
+                val injectAsset = downloadAsset(
+                    kind = "frida-inject",
+                    version = selectedVersion,
+                    arch = arch,
+                    workDir = File(context.cacheDir, "frida-setup"),
+                    logs = logs
+                ) ?: return@withContext failure(
+                    title = "frida-inject 下载失败",
+                    detail = "请检查网络，或手动从 $releaseUrl 下载 frida-inject-$selectedVersion-android-$arch.xz。",
+                    env = current,
+                    logs = logs,
+                    deviceAbi = deviceAbi,
+                    arch = arch,
+                    selectedVersion = selectedVersion,
+                    serverVersion = serverVersion,
+                    releaseUrl = releaseUrl,
+                    serverUrl = serverUrl
+                )
+                injectUrl = injectAsset.second
+                if (!pushBinary(injectAsset.first, "/data/local/tmp/frida-inject", logs)) {
+                    return@withContext failure(
+                        title = "frida-inject 放置失败",
+                        detail = "已下载解压，但 Root 复制到 /data/local/tmp/frida-inject 失败；请确认 /data/local/tmp 可写。",
+                        env = current,
+                        logs = logs,
+                        deviceAbi = deviceAbi,
+                        arch = arch,
+                        selectedVersion = selectedVersion,
+                        serverVersion = serverVersion,
+                        releaseUrl = releaseUrl,
+                        serverUrl = serverUrl,
+                        injectUrl = injectUrl
+                    )
+                }
+                log("frida-inject 已放到 /data/local/tmp/frida-inject")
+            } else {
+                log("已检测到 inject：${current.injectPath}")
+            }
+
+            current = detect()
+            if (current.hasServer) current = ensureServer(current)
+            val ok = current.usable
+            DexForgeFridaSetupResult(
+                ok = ok,
+                title = if (ok) "Frida 客户端已就绪" else "Frida 仍不可用",
+                detail = if (ok) {
+                    "已复测到 server 与 CLI/inject；现在可以选择 Frida 脚本模式。脚本产物仍需外部宿主接收落盘，App 会继续 Root 内存雕刻兜底。"
+                } else {
+                    "复测后仍缺少可用客户端入口。请查看日志、架构和下载地址；当前可继续使用 Root 内存扫描。"
+                },
+                env = current,
+                deviceAbi = deviceAbi,
+                arch = arch,
+                selectedVersion = selectedVersion,
+                serverVersion = serverVersion,
+                releaseUrl = releaseUrl,
+                injectUrl = injectUrl,
+                serverUrl = serverUrl,
+                logs = logs
+            }
+        }
 
     suspend fun writeScript(context: Context, assetName: String): File? = withContext(Dispatchers.IO) {
         if (!isValidScript(assetName)) return@withContext null
@@ -123,6 +285,130 @@ object DexForgeFridaEngine {
         }
         return ""
     }
+
+    private suspend fun discoverTermuxBinaries(): Map<String, String> = withContext(Dispatchers.IO) {
+        val command = buildString {
+            append("for d in /data/data/*/files/usr/bin; do ")
+            append("[ -d \"\$d\" ] || continue; ")
+            append("for n in frida-server frida frida-inject; do p=\"\$d/\$n\"; [ -x \"\$p\" ] && echo \"\$n \$p\"; done; done")
+        }
+        RootShell.run(command, 10_000L).output.lineSequence()
+            .mapNotNull { line ->
+                val parts = line.trim().split(Regex("\\s+"), limit = 2)
+                if (parts.size == 2) parts[0] to parts[1] else null
+            }
+            .toMap()
+    }
+
+    private suspend fun versionOf(path: String): String {
+        if (path.isBlank()) return ""
+        val output = RootShell.run("${quote(path)} --version 2>/dev/null", 10_000L).output.trim()
+        return output.lineSequence().firstOrNull()
+            ?.split(Regex("\\s+"))
+            ?.firstOrNull { it.matches(Regex("\\d.*")) }
+            .orEmpty()
+    }
+
+    private suspend fun latestVersion(logs: MutableList<String>): String = withContext(Dispatchers.IO) {
+        runCatching {
+            val text = httpGet(RELEASE_API).decodeToString()
+            JSONObject(text).optString("tag_name").removePrefix("v").trim()
+        }.onFailure { logs.add("获取最新版本失败：${it.message ?: it.javaClass.simpleName}") }
+            .getOrDefault("")
+    }
+
+    private suspend fun downloadAsset(
+        kind: String,
+        version: String,
+        arch: String,
+        workDir: File,
+        logs: MutableList<String>
+    ): Pair<File, String>? = withContext(Dispatchers.IO) {
+        runCatching {
+            workDir.mkdirs()
+            val asset = "$kind-$version-android-$arch.xz"
+            val url = "$RELEASE_DOWNLOAD_BASE/$version/$asset"
+            logs.add("下载地址：$url")
+            val bytes = httpGet(url)
+            val compressed = File(workDir, asset)
+            compressed.writeBytes(bytes)
+            val plain = File(workDir, kind)
+            XZInputStream(compressed.inputStream().buffered()).use { input ->
+                plain.outputStream().buffered().use { output -> input.copyTo(output) }
+            }
+            plain.setExecutable(true, false)
+            plain.setReadable(true)
+            logs.add("解压完成：${plain.length() / 1024} KB")
+            plain to url
+        }.onFailure { logs.add("下载/解压失败：${it.message ?: it.javaClass.simpleName}") }.getOrNull()
+    }
+
+    private suspend fun pushBinary(local: File, remote: String, logs: MutableList<String>): Boolean =
+        withContext(Dispatchers.IO) {
+            val command = buildString {
+                append("cp -f ${quote(local.absolutePath)} ${quote(remote)} && ")
+                append("chmod 755 ${quote(remote)} && ")
+                append("chown root:root ${quote(remote)} 2>/dev/null; ")
+                append("restorecon ${quote(remote)} 2>/dev/null; ")
+                append("[ -x ${quote(remote)} ] && echo PUSH_OK")
+            }
+            val result = RootShell.run(command, 30_000L)
+            logs.add(result.output.takeLast(300))
+            result.output.contains("PUSH_OK")
+        }
+
+    private fun deviceArch(abi: String): String = when (abi) {
+        "arm64-v8a" -> "arm64"
+        "armeabi-v7a", "armeabi" -> "arm"
+        "x86_64" -> "x86_64"
+        "x86" -> "x86"
+        else -> "arm64"
+    }
+
+    private fun httpGet(url: String): ByteArray {
+        var connection: HttpURLConnection? = null
+        try {
+            connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15_000
+                readTimeout = 60_000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "AiCode-DEXFORGE")
+            }
+            if (connection.responseCode != HttpURLConnection.HTTP_OK) {
+                error("HTTP ${connection.responseCode}")
+            }
+            connection.inputStream.use { it.readBytes() }
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private fun failure(
+        title: String,
+        detail: String,
+        env: DexForgeFridaEnv?,
+        logs: List<String>,
+        deviceAbi: String = "",
+        arch: String = "",
+        selectedVersion: String = "",
+        serverVersion: String = "",
+        releaseUrl: String = "",
+        serverUrl: String = "",
+        injectUrl: String = ""
+    ) = DexForgeFridaSetupResult(
+        ok = false,
+        title = title,
+        detail = detail,
+        env = env,
+        deviceAbi = deviceAbi,
+        arch = arch,
+        selectedVersion = selectedVersion,
+        serverVersion = serverVersion,
+        releaseUrl = releaseUrl,
+        serverUrl = serverUrl,
+        injectUrl = injectUrl,
+        logs = logs
+    )
 
     private fun quote(value: String): String = "'${value.replace("'", "'\"'\"'")}'"
 }
