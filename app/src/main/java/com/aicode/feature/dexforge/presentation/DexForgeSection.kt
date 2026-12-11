@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import android.content.ClipData
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -21,6 +22,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,6 +32,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
@@ -44,6 +48,8 @@ import com.aicode.feature.dexforge.domain.DexForgeRequest
 import com.aicode.feature.dexforge.domain.DexForgeResult
 import com.aicode.feature.dexforge.domain.DexForgeRunner
 import com.aicode.feature.dexforge.domain.DexForgeSettingsRepository
+import com.aicode.feature.dexforge.domain.DexForgeTerminalRuntimes
+import com.aicode.feature.dexforge.domain.TerminalRuntime
 import com.aicode.feature.dexforge.domain.DexForgeTargetStatus
 import com.aicode.feature.dexforge.domain.DexForgeUpstreamChecker
 import com.aicode.feature.dexforge.domain.DexForgeUpstreamResult
@@ -74,6 +80,7 @@ fun DexForgeSection() {
     var maxScanMb by remember { mutableStateOf(settings.maxScanMb) }
     var fridaScript by remember { mutableStateOf(settings.fridaScript.ifBlank { DexForgeFridaEngine.SCRIPT_NAMES.first() }) }
     var fridaEnv by remember { mutableStateOf<DexForgeFridaEnv?>(null) }
+    var terminalRuntimes by remember { mutableStateOf<List<TerminalRuntime>>(emptyList()) }
     var detectingFrida by remember { mutableStateOf(false) }
     var setupResult by remember { mutableStateOf<DexForgeFridaSetupResult?>(null) }
     var settingUp by remember { mutableStateOf(false) }
@@ -108,6 +115,12 @@ fun DexForgeSection() {
             setupResult = DexForgeRunner.setupFrida(context)
             fridaEnv = setupResult?.env ?: fridaEnv
             settingUp = false
+        }
+    }
+
+    LaunchedEffect(selectedEngine, context) {
+        if (selectedEngine == DexForgeEngine.FRIDA) {
+            terminalRuntimes = DexForgeTerminalRuntimes.detect(context)
         }
     }
 
@@ -301,6 +314,7 @@ fun DexForgeSection() {
                         scope.launch {
                             detectingFrida = true
                             fridaEnv = DexForgeRunner.detectFridaEnv()
+                            terminalRuntimes = DexForgeTerminalRuntimes.detect(context)
                             detectingFrida = false
                         }
                     }
@@ -314,6 +328,7 @@ fun DexForgeSection() {
                             settingUp = true
                             setupResult = DexForgeRunner.setupFrida(context)
                             fridaEnv = setupResult?.env ?: fridaEnv
+                            terminalRuntimes = DexForgeTerminalRuntimes.detect(context)
                             settingUp = false
                         }
                     }
@@ -322,7 +337,7 @@ fun DexForgeSection() {
                     Text("需要 Root", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
             }
-            FridaWizardPanel(state = setupResult, rootReady = rootStatus?.ready == true)
+            FridaWizardPanel(state = setupResult, rootReady = rootStatus?.ready == true, runtimes = terminalRuntimes)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm)
@@ -528,8 +543,14 @@ private fun SettingSwitch(title: String, checked: Boolean, onChange: (Boolean) -
 }
 
 @Composable
-private fun FridaWizardPanel(state: DexForgeFridaSetupResult?, rootReady: Boolean) {
+private fun FridaWizardPanel(
+    state: DexForgeFridaSetupResult?,
+    rootReady: Boolean,
+    runtimes: List<TerminalRuntime>
+) {
     val uriHandler = LocalUriHandler.current
+    val fridaVersion = state?.selectedVersion?.ifBlank { DexForgeFridaEngine.BUNDLED_FRIDA_VERSION }
+        ?: DexForgeFridaEngine.BUNDLED_FRIDA_VERSION
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         if (state == null) {
             Text(
@@ -545,6 +566,7 @@ private fun FridaWizardPanel(state: DexForgeFridaSetupResult?, rootReady: Boolea
             if (!rootReady) {
                 Text("向导需要 Root；未 Root 时请继续使用内存扫描或备用静态提取。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
+            TerminalRuntimePanel(runtimes, fridaVersion)
             return
         }
 
@@ -592,9 +614,11 @@ private fun FridaWizardPanel(state: DexForgeFridaSetupResult?, rootReady: Boolea
             }
         }
 
+        TerminalRuntimePanel(runtimes, fridaVersion)
+
         Text("手动备用步骤", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
         val archLabel = state.arch.ifBlank { "arm64" }
-        val versionLabel = state.selectedVersion.ifBlank { "版本号" }
+        val versionLabel = fridaVersion
         val steps = listOf(
             "1. 确认架构：${state.deviceAbi.ifBlank { "arm64-v8a" }} → $archLabel；本 App 安装包只含 arm64-v8a。",
             "2. 打开官方发布页，下载 frida-inject-$versionLabel-android-$archLabel.xz；若 server 也缺失，再下载同名 frida-server .xz。",
@@ -605,6 +629,79 @@ private fun FridaWizardPanel(state: DexForgeFridaSetupResult?, rootReady: Boolea
             "7. 若要保留 Frida send() 回传的 DEX/SO，请在 Termux-X 原生前缀环境执行：pkg update && pkg install python-pip -y && pip install frida-tools==$versionLabel；Python frida 模块版本必须和 frida-server 完全一致。App 检测到 python3 和 frida 模块后会自动推送并启动 dexforge_host.py。"
         )
         steps.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+}
+
+@Composable
+private fun TerminalRuntimePanel(runtimes: List<TerminalRuntime>, fridaVersion: String) {
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    val clipboard = LocalClipboard.current
+    var copiedCommand by remember { mutableStateOf("") }
+
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        Text("终端环境（Termux / Termux-X）", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        Text(
+            "Termux/Termux-X 是独立 Android 应用，受开源许可约束；Android 不允许本 App 直接运行未安装的外部 APK。向导采用“检测 → 启动 → 跳转下载 → 复制命令”的方式配合使用。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        runtimes.forEach { runtime ->
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                    Text(runtime.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        when {
+                            runtime.installed && runtime.versionName.isNotBlank() -> "已安装 · ${runtime.versionName}"
+                            runtime.installed -> "已安装"
+                            else -> "未安装"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (runtime.installed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
+                    )
+                }
+                Text(runtime.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("推荐：${runtime.recommendedVersion}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    OutlinedButton(
+                        enabled = runtime.installed && runtime.launchable,
+                        onClick = { DexForgeTerminalRuntimes.launch(context, runtime) }
+                    ) { Text("启动") }
+                    OutlinedButton(onClick = { uriHandler.openUri(runtime.downloadUrl) }) { Text("下载") }
+                    TextButton(onClick = { uriHandler.openUri(runtime.sourceUrl) }) { Text("源码") }
+                }
+            }
+        }
+
+        Text("Python 宿主依赖命令", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+        val commands = listOf(
+            "pkg update",
+            "pkg install python-pip -y",
+            "pip install frida-tools==$fridaVersion",
+            "python3 -c \"import frida; print(frida.__version__)\""
+        )
+        commands.forEach { command ->
+            CommandCopyRow(command = command, copied = copiedCommand == command) { selected ->
+                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("dexforge-command", selected)))
+                copiedCommand = selected
+            }
+        }
+        Text(
+            "装好后回到本页点“检测”；环境显示 host ✓ 时，App 会自动推送并启动 Python 宿主接收 Frida DEX/SO。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun CommandCopyRow(command: String, copied: Boolean, onCopy: (String) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+        SelectionContainer {
+            Text(command, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+        }
+        TextButton(onClick = { onCopy(command) }) { Text(if (copied) "已复制" else "复制") }
     }
 }
 

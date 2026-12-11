@@ -22,7 +22,7 @@ object DexForgeFridaEngine {
     const val RELEASE_PAGE_BASE = "https://github.com/frida/frida/releases/tag"
     private const val RELEASE_API = "https://api.github.com/repos/frida/frida/releases/latest"
     private const val RELEASE_DOWNLOAD_BASE = "https://github.com/frida/frida/releases/download"
-    private const val BUNDLED_FRIDA_VERSION = "17.31.1"
+    const val BUNDLED_FRIDA_VERSION = "17.31.1"
     private const val BUNDLED_ARCH = "arm64"
 
     val SCRIPT_NAMES = listOf(
