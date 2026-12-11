@@ -292,7 +292,7 @@ class AgentOverlayService : Service() {
             }
             contentDescription = "Agent 悬浮窗，拖动移动位置，点击展开或收起"
         }
-        val minTop = topInsetPx + dp(12)
+        val minTop = topInsetPx
         val persistedOverlayX = currentSettings.overlayX.takeIf { it >= 0 }
         val persistedOverlayY = currentSettings.overlayY.takeIf { it >= 0 }
         val params = WindowManager.LayoutParams(
@@ -324,7 +324,7 @@ class AgentOverlayService : Service() {
     private fun handleBallTouch(event: MotionEvent) {
         val ball = ballView ?: return
         val params = ball.layoutParams as? WindowManager.LayoutParams ?: return
-        val minTop = topInsetPx + dp(12)
+        val minTop = topInsetPx
         when (event.action) {
             MotionEvent.ACTION_DOWN -> {
                 touchStartX = event.rawX
@@ -359,7 +359,7 @@ class AgentOverlayService : Service() {
     private fun handlePanelTouch(event: MotionEvent) {
         val panel = panelView ?: return
         val params = panel.layoutParams as? WindowManager.LayoutParams ?: return
-        val minTop = topInsetPx + dp(12)
+        val minTop = topInsetPx
         when (event.action) {
             MotionEvent.ACTION_DOWN -> {
                 panelTouchStartX = event.rawX
@@ -411,7 +411,7 @@ class AgentOverlayService : Service() {
         } else {
             -hiddenOffset
         }
-        val minTop = topInsetPx + dp(12)
+        val minTop = topInsetPx
         val screenHeight = resources.displayMetrics.heightPixels
         params.y = params.y.coerceIn(minTop, (screenHeight - viewWidth).coerceAtLeast(minTop))
         runCatching { windowManager.updateViewLayout(ball, params) }
@@ -428,7 +428,7 @@ class AgentOverlayService : Service() {
         params.height = size
         ball.textSize = 15f * (sizeDp / OverlayPrefs.DEFAULT_BALL_SIZE_DP.toFloat())
         (ball.background as? GradientDrawable)?.cornerRadius = size / 2f
-        val minTop = topInsetPx + dp(12)
+        val minTop = topInsetPx
         clampOverlayPosition(params, ball, minTop)
         runCatching { windowManager.updateViewLayout(ball, params) }
     }
@@ -771,7 +771,7 @@ class AgentOverlayService : Service() {
             dp(38)
         ).apply { topMargin = dp(10) })
 
-        val minTop = topInsetPx + dp(12)
+        val minTop = topInsetPx
         val panelWidth = resources.displayMetrics.widthPixels - dp(32)
         val persistedOverlayX = currentSettings.overlayX.takeIf { it >= 0 }
         val persistedOverlayY = currentSettings.overlayY.takeIf { it >= 0 }
@@ -1219,7 +1219,7 @@ class AgentOverlayService : Service() {
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
                 x = persistedPhoneX ?: 0
-                y = persistedPhoneY ?: topInsetPx + dp(10)
+                y = persistedPhoneY ?: topInsetPx
             }
             root.setOnApplyWindowInsetsListener { _, insets ->
                 updateTopInset(insets)
@@ -1264,7 +1264,7 @@ class AgentOverlayService : Service() {
     }
 
     private fun placeMainOverlayIfDefault(view: View, params: WindowManager.LayoutParams, defaultY: Boolean) {
-        val minTop = topInsetPx + dp(12)
+        val minTop = topInsetPx
         if (defaultY) {
             params.y = minTop
         }
@@ -1275,7 +1275,7 @@ class AgentOverlayService : Service() {
     private fun placePhoneClusterIfDefault(defaultX: Boolean, defaultY: Boolean) {
         val cluster = phoneCluster ?: return
         val params = cluster.layoutParams as? WindowManager.LayoutParams ?: return
-        val minTop = topInsetPx + dp(10)
+        val minTop = topInsetPx
         if (defaultX && cluster.width > 0) {
             params.x = ((resources.displayMetrics.widthPixels - cluster.width) / 2).coerceAtLeast(0)
         }
@@ -1289,7 +1289,7 @@ class AgentOverlayService : Service() {
     private fun handlePhoneClusterTouch(event: MotionEvent) {
         val cluster = phoneCluster ?: return
         val params = cluster.layoutParams as? WindowManager.LayoutParams ?: return
-        val minTop = topInsetPx + dp(10)
+        val minTop = topInsetPx
         when (event.action) {
             MotionEvent.ACTION_DOWN -> {
                 phoneTouchStartX = event.rawX
@@ -1351,7 +1351,7 @@ class AgentOverlayService : Service() {
     }
 
     private fun reclampExistingViews() {
-        val minTop = topInsetPx + dp(12)
+        val minTop = topInsetPx
         ballView?.let { view ->
             (view.layoutParams as? WindowManager.LayoutParams)?.let { params ->
                 clampOverlayPosition(params, view, minTop)
@@ -1366,7 +1366,7 @@ class AgentOverlayService : Service() {
         }
         phoneCluster?.let { view ->
             (view.layoutParams as? WindowManager.LayoutParams)?.let { params ->
-                val phoneMinTop = topInsetPx + dp(10)
+                val phoneMinTop = topInsetPx
                 if (currentSettings.phoneDotX < 0 && view.width > 0) {
                     params.x = ((resources.displayMetrics.widthPixels - view.width) / 2).coerceAtLeast(0)
                 }
@@ -1472,11 +1472,7 @@ class AgentOverlayService : Service() {
     }
 
     private fun updateTopInset(insets: WindowInsets) {
-        var insetTop = insets.systemWindowInsetTop
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            insetTop = maxOf(insetTop, insets.displayCutout?.safeInsetTop ?: 0)
-        }
-        if (insetTop > topInsetPx) topInsetPx = insetTop
+        topInsetPx = insets.systemWindowInsetTop
         reclampExistingViews()
     }
 
