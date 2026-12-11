@@ -1,0 +1,63 @@
+package com.aicode.feature.dexforge.domain
+
+import android.content.Context
+
+/** DEXFORGE 工作台本地设置；只影响手动界面默认值，Agent 工具参数优先于这里。 */
+class DexForgeSettingsRepository(context: Context) {
+    private val prefs = context.getSharedPreferences("dexforge_settings", Context.MODE_PRIVATE)
+
+    var engine: String
+        get() = prefs.getString(KEY_ENGINE, DexForgeEngine.AUTO.id).orEmpty()
+        set(value) = prefs.edit().putString(KEY_ENGINE, value).apply()
+
+    var waitSeconds: Int
+        get() = prefs.getInt(KEY_WAIT_SECONDS, 8).coerceIn(1, 60)
+        set(value) = prefs.edit().putInt(KEY_WAIT_SECONDS, value.coerceIn(1, 60)).apply()
+
+    var rounds: Int
+        get() = prefs.getInt(KEY_ROUNDS, 1).coerceIn(1, 3)
+        set(value) = prefs.edit().putInt(KEY_ROUNDS, value.coerceIn(1, 3)).apply()
+
+    var launchIfNeeded: Boolean
+        get() = prefs.getBoolean(KEY_LAUNCH, true)
+        set(value) = prefs.edit().putBoolean(KEY_LAUNCH, value).apply()
+
+    var export: Boolean
+        get() = prefs.getBoolean(KEY_EXPORT, true)
+        set(value) = prefs.edit().putBoolean(KEY_EXPORT, value).apply()
+
+    var dumpSo: Boolean
+        get() = prefs.getBoolean(KEY_SO, false)
+        set(value) = prefs.edit().putBoolean(KEY_SO, value).apply()
+
+    var includeSystemApps: Boolean
+        get() = prefs.getBoolean(KEY_SYSTEM, false)
+        set(value) = prefs.edit().putBoolean(KEY_SYSTEM, value).apply()
+
+    var maxScanMb: Int
+        get() = prefs.getInt(KEY_MAX_SCAN_MB, 128).coerceIn(16, 1024)
+        set(value) = prefs.edit().putInt(KEY_MAX_SCAN_MB, value.coerceIn(16, 1024)).apply()
+
+    fun toRequest(packageName: String): DexForgeRequest = DexForgeRequest(
+        packageName = packageName,
+        engine = DexForgeEngine.fromId(engine),
+        waitSeconds = waitSeconds,
+        rounds = rounds,
+        launchIfNeeded = launchIfNeeded,
+        export = export,
+        dumpSo = dumpSo,
+        maxScanMb = maxScanMb,
+        includeSystemApps = includeSystemApps
+    )
+
+    private companion object {
+        const val KEY_ENGINE = "dexforge_engine"
+        const val KEY_WAIT_SECONDS = "dexforge_wait_seconds"
+        const val KEY_ROUNDS = "dexforge_rounds"
+        const val KEY_LAUNCH = "dexforge_launch_if_needed"
+        const val KEY_EXPORT = "dexforge_export"
+        const val KEY_SO = "dexforge_dump_so"
+        const val KEY_SYSTEM = "dexforge_include_system_apps"
+        const val KEY_MAX_SCAN_MB = "dexforge_max_scan_mb"
+    }
+}

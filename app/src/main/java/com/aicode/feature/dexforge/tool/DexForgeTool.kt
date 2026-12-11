@@ -1,0 +1,141 @@
+package com.aicode.feature.dexforge.tool
+
+import android.content.Context
+import com.aicode.feature.agent.domain.tool.AgentTool
+import com.aicode.feature.agent.domain.tool.ParameterType
+import com.aicode.feature.agent.domain.tool.ToolCapability
+import com.aicode.feature.agent.domain.tool.ToolParameter
+import com.aicode.feature.agent.domain.tool.ToolPermissionPolicy
+import com.aicode.feature.agent.domain.tool.ToolResult
+import com.aicode.feature.dexforge.domain.DexForgeEngine
+import com.aicode.feature.dexforge.domain.DexForgeRequest
+import com.aicode.feature.dexforge.domain.DexForgeRunner
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import javax.inject.Inject
+
+/** Agent 可调用的 DEXFORGE 脱壳入口；手动工作台复用同一个 [DexForgeRunner]。 */
+class DexForgeTool @Inject constructor(
+    @param:ApplicationContext private val context: Context
+) : AgentTool() {
+
+    override val name = "DexForgeDump"
+
+    override val description =
+        "DEXFORGE 内存/目录 DEX 脱壳工具。engine=mapping/deep/files/vdex/so 需要 Root；engine=apk 为免 Root 静态提取；" +
+            "Frida 模式二期接入。返回输出目录、DEX/SO 文件清单、SHA-256、壳特征与运行日志。目标应是自己拥有或已授权的样本。"
+
+    override val capabilities = setOf(ToolCapability.EXECUTE_COMMANDS)
+    override val permissionPolicy = ToolPermissionPolicy.ASK
+
+    override val parameters: Map<String, ToolParameter> = mapOf(
+        "package" to ToolParameter(
+            name = "package",
+            type = ParameterType.STRING,
+            description = "目标应用包名，例如 com.example.app",
+            required = true
+        ),
+        "engine" to ToolParameter(
+            name = "engine",
+            type = ParameterType.STRING,
+            description = "auto | mapping | deep | files | vdex | apk | so；frida 为二期占位，默认 auto",
+            required = false
+        ),
+        "waitSeconds" to ToolParameter(
+            name = "waitSeconds",
+            type = ParameterType.INTEGER,
+            description = "启动后等待壳解密的秒数，默认 8，范围 1~60",
+            required = false
+        ),
+        "rounds" to ToolParameter(
+            name = "rounds",
+            type = ParameterType.INTEGER,
+            description = "内存扫描轮数 1~3，默认 1",
+            required = false
+        ),
+        "launch" to ToolParameter(
+            name = "launch",
+            type = ParameterType.BOOLEAN,
+            description = "目标未运行时是否自动拉起，默认 true",
+            required = false
+        ),
+        "export" to ToolParameter(
+            name = "export",
+            type = ParameterType.BOOLEAN,
+            description = "是否复制产物到应用外部私有目录，默认 true",
+            required = false
+        ),
+        "dumpSo" to ToolParameter(
+            name = "dumpSo",
+            type = ParameterType.BOOLEAN,
+            description = "是否同时转储 native .so，默认 false",
+            required = false
+        ),
+        "maxScanMb" to ToolParameter(
+            name = "maxScanMb",
+            type = ParameterType.INTEGER,
+            description = "单次内存扫描上限 MB，默认 128，范围 16~1024",
+            required = false
+        )
+    )
+
+    override suspend fun execute(args: Map<String, JsonElement>): ToolResult {
+        val pkg = args["package"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        if (pkg.isBlank()) return ToolResult.Error("缺少参数：package", code = "BAD_ARGS")
+
+        val engine = DexForgeEngine.fromId(args["engine"]?.jsonPrimitive?.contentOrNull)
+        val request = DexForgeRequest(
+            packageName = pkg,
+            engine = engine,
+            waitSeconds = args.intOrNull("waitSeconds") ?: 8,
+            rounds = (args.intOrNull("rounds") ?: 1).coerceIn(1, 3),
+            launchIfNeeded = args.booleanOrNull("launch") ?: true,
+            export = args.booleanOrNull("export") ?: true,
+            dumpSo = args.booleanOrNull("dumpSo") ?: false,
+            maxScanMb = (args.intOrNull("maxScanMb") ?: 128).coerceIn(16, 1024)
+        )
+
+        val result = DexForgeRunner.run(context, request)
+        if (!result.ok && !result.rootReady && engine.rootRequired) {
+            return ToolResult.Error(result.detail, code = "ROOT_NOT_READY")
+        }
+        if (!result.ok) {
+            return ToolResult.Partial(
+                JsonPrimitive(formatResult(result)),
+                message = result.title
+            )
+        }
+        return ToolResult.Success(JsonPrimitive(formatResult(result)))
+    }
+
+    private fun formatResult(result: com.aicode.feature.dexforge.domain.DexForgeResult): String = buildString {
+        appendLine("DEXFORGE 脱壳完成")
+        appendLine("引擎：${result.engineLabel}")
+        appendLine("Root：${if (result.rootReady) "已就绪" else "未使用/未就绪"}")
+        result.outDir?.let { appendLine("输出目录：$it") }
+        result.exportedDir?.let { appendLine("外部副本：$it") }
+        appendLine("DEX 数量：${result.dexFiles.size}")
+        result.dexFiles.forEach {
+            appendLine("- ${it.relativePath} | ${it.sizeBytes / 1024} KB | ${it.sha256.take(16)}…")
+        }
+        if (result.soFiles.isNotEmpty()) {
+            appendLine("SO 数量：${result.soFiles.size}")
+            result.soFiles.forEach { appendLine("- ${it.relativePath} | ${it.sizeBytes / 1024} KB") }
+        }
+        if (result.packers.isNotEmpty()) {
+            appendLine("壳特征：${result.packers.joinToString { it.name }}")
+        }
+        appendLine()
+        append(result.detail.take(1_200))
+    }
+
+    private fun Map<String, JsonElement>.intOrNull(key: String): Int? =
+        this[key]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+
+    private fun Map<String, JsonElement>.booleanOrNull(key: String): Boolean? =
+        this[key]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase()
+            ?.let { it == "true" || it == "1" }
+}

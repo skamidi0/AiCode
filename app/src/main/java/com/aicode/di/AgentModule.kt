@@ -46,6 +46,7 @@ import com.aicode.feature.agent.domain.tool.reverse.DexSqlTool
 import com.aicode.feature.agent.domain.tool.reverse.R2Tool
 import com.aicode.feature.agent.domain.tool.reverse.ReverseTriageTool
 import com.aicode.feature.agent.domain.tool.unpack.RuntimeTraceTool
+import com.aicode.feature.dexforge.tool.DexForgeTool
 import com.aicode.feature.agent.domain.tool.unpack.UnpackApkTool
 import com.aicode.feature.agent.domain.tool.unpack.UnpackDiagnoseTool
 import com.aicode.feature.agent.domain.tool.shizuku.ShizukuTool
@@ -389,6 +390,7 @@ object AgentModule {
         shizukuTool: ShizukuTool,
         rootTool: RootTool,
         unpackApkTool: UnpackApkTool,
+        dexForgeTool: DexForgeTool,
         r2Tool: R2Tool,
         dexSqlTool: DexSqlTool,
         daeTool: DaeTool,
@@ -425,6 +427,7 @@ object AgentModule {
             register("Shizuku", shizukuTool)
             register("Root", rootTool)
             register("UnpackApk", unpackApkTool)
+            register("DexForgeDump", dexForgeTool)
             register("R2", r2Tool)
             register("DexSql", dexSqlTool)
             register("Dae", daeTool)

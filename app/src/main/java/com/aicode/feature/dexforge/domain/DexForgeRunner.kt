@@ -1,0 +1,365 @@
+package com.aicode.feature.dexforge.domain
+
+import android.content.Context
+import com.aicode.feature.root.domain.RootShell
+import com.aicode.feature.unpack.UnpackAppInfo
+import com.aicode.feature.unpack.UnpackEngine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.zip.ZipFile
+
+/**
+ * DEXFORGE 后端门面：Agent 工具和设置页工作台都调用这里。
+ *
+ * 一期复用现有 Root DEX dumper 与静态提取通道；后续如需完整移植 DEXFORGE 的 maps/DexCarver
+ * 实现，可在本门面后替换内部引擎，不改变 AI 工具与 Compose 工作台接口。
+ * 源码参考上游 DEXFORGE（MIT License, Copyright (c) 2026 738631760）。
+ */
+object DexForgeRunner {
+
+    private const val MAX_REPORT_LINES = 300
+
+    suspend fun listApps(context: Context, includeSystem: Boolean): List<DexForgeAppInfo> =
+        withContext(Dispatchers.IO) {
+            UnpackEngine.listApps(context, includeSystem).map { it.toDexForgeApp() }
+        }
+
+    suspend fun run(context: Context, request: DexForgeRequest): DexForgeResult = withContext(Dispatchers.IO) {
+        val log = DexForgeRunLog()
+        val pkg = request.packageName.trim()
+        if (pkg.isBlank()) {
+            return@withContext errorResult("缺少目标包名", "请先选择或输入目标应用包名", log)
+        }
+        log.info("目标：$pkg")
+
+        val rootReady = UnpackEngine.isRootReady()
+        if (request.engine.rootRequired && !rootReady) {
+            log.error("该引擎需要 Root；Shizuku 不能替代 Root 读取目标进程内存")
+            return@withContext errorResult(
+                title = "Root 未就绪",
+                detail = "请先在 Root 权限页面授权 su；当前引擎：${request.engine.label}。静态 APK 提取不需要 Root。",
+                log = log,
+                rootReady = false
+            )
+        }
+
+        val apks = UnpackEngine.acquireApks(context, pkg)
+        if (apks.isEmpty()) {
+            log.error("取不到目标 APK：包不存在，或当前应用无权读取安装路径")
+            return@withContext errorResult("APK 不存在", "无法获取 $pkg 的 APK 路径；请确认包名正确。", log)
+        }
+        val packers = UnpackEngine.detectPackers(apks)
+        if (packers.isNotEmpty()) {
+            log.info("壳特征：${packers.joinToString { it.name }}")
+        }
+
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+        val outDir = File(context.filesDir, "dexforge/${safeName(pkg)}/$stamp")
+        outDir.mkdirs()
+
+        val result = when (request.engine) {
+            DexForgeEngine.APK -> runStatic(context, apks, outDir, request, log)
+            DexForgeEngine.MAPPING, DexForgeEngine.DEEP, DexForgeEngine.AUTO ->
+                runMemory(context, pkg, outDir, request, rootReady, log)
+            DexForgeEngine.FILES -> runPrivateFiles(pkg, outDir, request, log)
+            DexForgeEngine.VDEX -> runVdex(pkg, outDir, request, log)
+            DexForgeEngine.SO -> runSo(context, apks, pkg, outDir, request, log)
+            DexForgeEngine.FRIDA -> DexForgeResult(
+                ok = false,
+                title = "Frida 模式二期接入",
+                detail = "Frida 脚本已随 APK 打包；脚本注入、frida-server 检测和挂载放到二期。一期请选择 Root 原生引擎或静态提取。",
+                outDir = outDir.absolutePath,
+                logs = log.snapshot(),
+                rootReady = rootReady,
+                engineLabel = request.engine.label
+            )
+        }
+
+        val dexFiles = collectFiles(outDir, listOf("dex", "vdex", "odex"))
+        val soFiles = collectFiles(outDir, listOf("so"))
+        val hasProduct = dexFiles.isNotEmpty() || soFiles.isNotEmpty()
+        val productExpected = request.engine != DexForgeEngine.FRIDA
+        val effectiveOk = result.ok && (!productExpected || hasProduct)
+        val report = writeReport(outDir, request, packers, result, dexFiles, soFiles, log)
+        val exported = if (request.export) {
+            UnpackEngine.exportToExternal(context, outDir, "dexforge-${safeName(pkg)}-$stamp")
+        } else null
+
+        result.copy(
+            ok = effectiveOk,
+            outDir = outDir.absolutePath,
+            dexFiles = dexFiles,
+            soFiles = soFiles,
+            packers = packers.map { DexForgePackerHit(it.name, it.evidence) },
+            logs = log.snapshot(),
+            rootReady = rootReady,
+            exportedDir = exported?.absolutePath,
+            detail = buildString {
+                appendLine(result.detail.trim())
+                appendLine()
+                append("报告：${report.absolutePath}")
+                appendLine()
+                append(log.tail(80))
+            }.trim()
+        )
+    }
+
+    private suspend fun runStatic(
+        context: Context,
+        apks: List<File>,
+        outDir: File,
+        request: DexForgeRequest,
+        log: DexForgeRunLog
+    ): DexForgeResult {
+        log.info("执行 APK 静态提取（免 Root）")
+        val dex = UnpackEngine.staticExtract(apks, File(outDir, "apk-static"))
+        return if (dex.isNotEmpty()) {
+            log.ok("静态提取 ${dex.size} 个 DEX；加固包通常只有壳 DEX")
+            DexForgeResult(
+                ok = true,
+                title = "静态提取完成",
+                detail = "已从 APK 原始 classes*.dex 提取 ${dex.size} 个文件。加固样本需 Root 内存引擎才能拿到业务 DEX。",
+                logs = log.snapshot(),
+                engineLabel = request.engine.label
+            )
+        } else {
+            log.warn("APK 内未发现有效 classes*.dex")
+            DexForgeResult(
+                ok = false,
+                title = "静态提取为空",
+                detail = "APK 中没有可提取的有效 classes*.dex。",
+                logs = log.snapshot(),
+                engineLabel = request.engine.label
+            )
+        }
+    }
+
+    private suspend fun runMemory(
+        context: Context,
+        pkg: String,
+        outDir: File,
+        request: DexForgeRequest,
+        rootReady: Boolean,
+        log: DexForgeRunLog
+    ): DexForgeResult {
+        if (!rootReady) {
+            val static = runStatic(context, UnpackEngine.acquireApks(context, pkg), outDir, request, log)
+            return static.copy(title = "未 Root，已退回静态提取", rootReady = false)
+        }
+        log.info("Root 内存扫描：等待 ${request.waitSeconds}s，轮数 ${request.rounds}")
+        val outcome = UnpackEngine.rootMemoryDump(
+            context = context,
+            packageName = pkg,
+            outDir = File(outDir, "memory"),
+            launchIfNeeded = request.launchIfNeeded,
+            waitSeconds = request.waitSeconds,
+            timeoutMs = (request.waitSeconds + 90).toLong() * request.rounds.coerceIn(1, 3)
+        )
+        if (request.engine == DexForgeEngine.DEEP) {
+            log.info("深度模式：补充扫描私有目录中的 DEX / VDEX")
+            runPrivateFiles(pkg, outDir, request, log)
+        }
+        return DexForgeResult(
+            ok = outcome.ok,
+            title = outcome.title,
+            detail = outcome.detail,
+            logs = log.snapshot(),
+            rootReady = true,
+            engineLabel = request.engine.label
+        )
+    }
+
+    private suspend fun runPrivateFiles(
+        pkg: String,
+        outDir: File,
+        request: DexForgeRequest,
+        log: DexForgeRunLog
+    ): DexForgeResult {
+        log.info("扫描应用私有目录与外部私有目录")
+        val target = File(outDir, "private-files")
+        val cmd = buildString {
+            append("mkdir -p '${target.absolutePath}'; ")
+            append("for SRC in /data/data/$pkg /sdcard/Android/data/$pkg; do ")
+            append("[ -d \"\$SRC\" ] || continue; ")
+            append("find \"\$SRC\" -type f \\( -name '*.dex' -o -name '*.vdex' -o -name '*.odex' \\) 2>/dev/null | while read -r F; do ")
+            append("REL=\${F#\$SRC/}; mkdir -p '${target.absolutePath}/\$(dirname \"\$REL\")'; cp -f \"\$F\" '${target.absolutePath}/\$REL' 2>/dev/null; done; done; ")
+            append("chmod -R 755 '${target.absolutePath}' 2>/dev/null; echo PRIVATE_FILES_DONE")
+        }
+        val result = RootShell.run(cmd, 120_000L)
+        log.raw(result.output.takeLast(600))
+        return DexForgeResult(
+            ok = result.exitCode == 0,
+            title = "私有目录扫描完成",
+            detail = result.output.takeLast(1_000),
+            logs = log.snapshot(),
+            rootReady = true,
+            engineLabel = request.engine.label
+        )
+    }
+
+    private suspend fun runVdex(
+        pkg: String,
+        outDir: File,
+        request: DexForgeRequest,
+        log: DexForgeRunLog
+    ): DexForgeResult {
+        log.info("提取 VDEX / OAT 编译产物")
+        val target = File(outDir, "vdex-oat")
+        val cmd = buildString {
+            append("mkdir -p '${target.absolutePath}'; ")
+            append("find /data/app -path '*$pkg*' -type f \\( -name '*.vdex' -o -name '*.odex' \\) 2>/dev/null | while read -r F; do ")
+            append("REL=\${F#/data/app/}; mkdir -p '${target.absolutePath}/\$(dirname \"\$REL\")'; cp -f \"\$F\" '${target.absolutePath}/\$REL' 2>/dev/null; done; ")
+            append("find /data/data/$pkg -type f \\( -name '*.vdex' -o -name '*.odex' \\) 2>/dev/null | while read -r F; do ")
+            append("REL=\${F#/data/data/$pkg/}; mkdir -p '${target.absolutePath}/\$(dirname \"\$REL\")'; cp -f \"\$F\" '${target.absolutePath}/\$REL' 2>/dev/null; done; ")
+            append("chmod -R 755 '${target.absolutePath}' 2>/dev/null; echo VDEX_DONE")
+        }
+        val result = RootShell.run(cmd, 120_000L)
+        log.raw(result.output.takeLast(600))
+        return DexForgeResult(
+            ok = result.exitCode == 0,
+            title = "VDEX / OAT 提取完成",
+            detail = result.output.takeLast(1_000),
+            logs = log.snapshot(),
+            rootReady = true,
+            engineLabel = request.engine.label
+        )
+    }
+
+    private suspend fun runSo(
+        context: Context,
+        apks: List<File>,
+        pkg: String,
+        outDir: File,
+        request: DexForgeRequest,
+        log: DexForgeRunLog
+    ): DexForgeResult {
+        log.info("转储 APK 内 native 库与运行时映射 SO")
+        val apkSo = File(outDir, "so/apk")
+        apks.forEach { apk ->
+            runCatching {
+                ZipFile(apk).use { zip ->
+                    zip.entries().asSequence()
+                        .filter { entry -> !entry.isDirectory && entry.name.startsWith("lib/arm64-v8a/") && entry.name.endsWith(".so") }
+                        .forEach { entry ->
+                            val target = File(apkSo, entry.name.substringAfterLast('/'))
+                            zip.getInputStream(entry).use { input -> target.outputStream().use { output -> input.copyTo(output) } }
+                        }
+                }
+            }
+        }
+        val runtimeSo = File(outDir, "so/runtime")
+        val cmd = buildString {
+            append("mkdir -p '${runtimeSo.absolutePath}'; ")
+            append("PIDS=\$(pidof $pkg); ")
+            append("for P in \$PIDS; do cat /proc/\$P/maps 2>/dev/null; done | grep -E '\\.so\\b' | awk '{print \$6}' | sort -u | while read -r S; do ")
+            append("[ -f \"\$S\" ] && cp -f \"\$S\" '${runtimeSo.absolutePath}/\$(basename \"\$S\")' 2>/dev/null; done; ")
+            append("chmod -R 755 '${File(outDir, "so").absolutePath}' 2>/dev/null; echo SO_DONE")
+        }
+        val shellResult = RootShell.run(cmd, 120_000L)
+        log.raw(shellResult.output.takeLast(600))
+        return DexForgeResult(
+            ok = collectFiles(outDir, listOf("so")).isNotEmpty(),
+            title = "SO 转储完成",
+            detail = shellResult.output.takeLast(1_000),
+            logs = log.snapshot(),
+            rootReady = true,
+            engineLabel = request.engine.label
+        )
+    }
+
+    private fun collectFiles(dir: File, suffixes: List<String>): List<DexForgeFileInfo> {
+        return dir.walkTopDown()
+            .filter { it.isFile && suffixes.any { suffix -> it.name.endsWith(".$suffix") } }
+            .sortedBy { it.relativeTo(dir).path }
+            .map { file ->
+                DexForgeFileInfo(
+                    relativePath = file.relativeTo(dir).path,
+                    name = file.name,
+                    sizeBytes = file.length(),
+                    sha256 = sha256File(file),
+                    source = dir.name
+                )
+            }
+    }
+
+    private fun writeReport(
+        outDir: File,
+        request: DexForgeRequest,
+        packers: List<com.aicode.feature.unpack.PackerHit>,
+        result: DexForgeResult,
+        dexFiles: List<DexForgeFileInfo>,
+        soFiles: List<DexForgeFileInfo>,
+        log: DexForgeRunLog
+    ): File {
+        val report = File(outDir, "report.txt")
+        report.writeText(buildString {
+            appendLine("DEXFORGE report")
+            appendLine("package: ${request.packageName}")
+            appendLine("engine: ${request.engine.label} (${request.engine.id})")
+            appendLine("rootReady: ${result.rootReady}")
+            appendLine("ok: ${result.ok}")
+            appendLine("title: ${result.title}")
+            appendLine()
+            if (packers.isNotEmpty()) {
+                appendLine("packers:")
+                packers.forEach { hit ->
+                    appendLine("- ${hit.name}: ${hit.evidence.joinToString(", ")}")
+                }
+                appendLine()
+            }
+            appendLine("DEX files (${dexFiles.size}):")
+            dexFiles.forEach { appendLine("- ${it.relativePath} | ${it.sizeBytes} bytes | ${it.sha256}") }
+            appendLine()
+            appendLine("SO files (${soFiles.size}):")
+            soFiles.forEach { appendLine("- ${it.relativePath} | ${it.sizeBytes} bytes | ${it.sha256}") }
+            appendLine()
+            appendLine("logs:")
+            log.snapshot().takeLast(MAX_REPORT_LINES).forEach { appendLine(it) }
+        })
+        return report
+    }
+
+    private fun sha256File(file: File): String {
+        return runCatching {
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read <= 0) break
+                    digest.update(buffer, 0, read)
+                }
+            }
+            digest.digest().joinToString("") { "%02x".format(it) }
+        }.getOrDefault("")
+    }
+
+    private fun errorResult(
+        title: String,
+        detail: String,
+        log: DexForgeRunLog,
+        rootReady: Boolean = false
+    ): DexForgeResult = DexForgeResult(
+        ok = false,
+        title = title,
+        detail = detail,
+        logs = log.snapshot(),
+        rootReady = rootReady
+    )
+
+    private fun safeName(pkg: String): String =
+        pkg.replace(Regex("[^A-Za-z0-9._-]"), "_")
+
+    private fun UnpackAppInfo.toDexForgeApp() = DexForgeAppInfo(
+        packageName = packageName,
+        label = label,
+        versionName = versionName,
+        apkPath = apkPath,
+        isSystem = isSystem
+    )
+}

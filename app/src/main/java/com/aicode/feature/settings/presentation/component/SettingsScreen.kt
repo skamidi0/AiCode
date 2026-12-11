@@ -78,6 +78,7 @@ import com.aicode.core.ui.SelectionToggleAction
 import com.aicode.core.ui.pageEnter
 import com.aicode.core.ui.pageExit
 import com.aicode.core.util.LogLevel
+import com.aicode.feature.dexforge.presentation.DexForgeSection
 import com.aicode.R
 import com.aicode.feature.agent.domain.mcp.McpScope
 import com.aicode.feature.agent.domain.mcp.McpServerEntry
@@ -227,6 +228,7 @@ internal enum class SettingsSection(@param:StringRes val titleRes: Int) {
     RemoteServers(R.string.settings_remote_servers),
     Unpack(R.string.settings_unpack),
     Reverse(R.string.settings_reverse),
+    DexForge(R.string.settings_dexforge),
     SessionManagement(R.string.settings_session_management),
     SessionDetail(R.string.settings_session_detail),
     Storage(R.string.settings_storage),
@@ -1802,6 +1804,7 @@ fun SettingsScreen(
                 }
                 SettingsSection.Unpack -> UnpackSection()
                 SettingsSection.Reverse -> ReverseToolsSection()
+                SettingsSection.DexForge -> DexForgeSection()
                 SettingsSection.BackgroundRun -> BackgroundRunSection(
                     keepaliveEnabled = keepaliveEnabled,
                     onToggleKeepalive = { viewModel.setKeepaliveEnabled(it) },
@@ -2727,6 +2730,13 @@ internal fun SettingsMenu(
                 title = stringResource(SettingsSection.Reverse.titleRes),
                 subtitle = "radare2 / DexSQL，AI 可调用",
                 onClick = { onOpen(SettingsSection.Reverse) }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Cpu,
+                title = stringResource(SettingsSection.DexForge.titleRes),
+                subtitle = "DEXFORGE 内存 DEX 脱壳，AI 可调用",
+                onClick = { onOpen(SettingsSection.DexForge) }
             )
             PluginSettingsRows(pluginPages, PluginUiSlots.SETTINGS_ENVIRONMENT, pluginLanguageTag, onOpenPluginPage)
         }
