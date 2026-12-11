@@ -6,6 +6,10 @@ import android.content.Context
 class DexForgeSettingsRepository(context: Context) {
     private val prefs = context.getSharedPreferences("dexforge_settings", Context.MODE_PRIVATE)
 
+    var targetPackage: String
+        get() = prefs.getString(KEY_TARGET_PACKAGE, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_TARGET_PACKAGE, value.trim()).apply()
+
     var engine: String
         get() = prefs.getString(KEY_ENGINE, DexForgeEngine.AUTO.id).orEmpty()
         set(value) = prefs.edit().putString(KEY_ENGINE, value).apply()
@@ -51,6 +55,7 @@ class DexForgeSettingsRepository(context: Context) {
     )
 
     private companion object {
+        const val KEY_TARGET_PACKAGE = "dexforge_target_package"
         const val KEY_ENGINE = "dexforge_engine"
         const val KEY_WAIT_SECONDS = "dexforge_wait_seconds"
         const val KEY_ROUNDS = "dexforge_rounds"

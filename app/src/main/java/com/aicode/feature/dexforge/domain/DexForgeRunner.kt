@@ -1,6 +1,7 @@
 package com.aicode.feature.dexforge.domain
 
 import android.content.Context
+import android.content.Intent
 import com.aicode.feature.root.domain.RootShell
 import com.aicode.feature.unpack.UnpackAppInfo
 import com.aicode.feature.unpack.UnpackEngine
@@ -27,6 +28,37 @@ object DexForgeRunner {
         withContext(Dispatchers.IO) {
             UnpackEngine.listApps(context, includeSystem).map { it.toDexForgeApp() }
         }
+
+    suspend fun inspectTarget(context: Context, packageName: String): DexForgeTargetStatus =
+        withContext(Dispatchers.IO) {
+            val pkg = packageName.trim()
+            if (pkg.isBlank()) return@withContext DexForgeTargetStatus()
+            val app = listApps(context, true).firstOrNull { it.packageName == pkg }
+            val apks = UnpackEngine.acquireApks(context, pkg)
+            val packers = UnpackEngine.detectPackers(apks)
+                .map { DexForgePackerHit(it.name, it.evidence) }
+            DexForgeTargetStatus(
+                app = app,
+                pids = runningPids(pkg),
+                packers = packers,
+                apkCount = apks.size
+            )
+        }
+
+    suspend fun runningPids(packageName: String): List<Int> = withContext(Dispatchers.IO) {
+        if (!UnpackEngine.isRootReady()) return@withContext emptyList()
+        val output = RootShell.run("pidof $packageName", 10_000L).output.trim()
+        output.split(Regex("\\s+"))
+            .filter { it.isNotBlank() }
+            .mapNotNull { it.toIntOrNull() }
+    }
+
+    suspend fun launchTarget(context: Context, packageName: String): Boolean = withContext(Dispatchers.IO) {
+        val intent = context.packageManager.getLaunchIntentForPackage(packageName.trim()) ?: return@withContext false
+        runCatching {
+            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.isSuccess
+    }
 
     suspend fun run(context: Context, request: DexForgeRequest): DexForgeResult = withContext(Dispatchers.IO) {
         val log = DexForgeRunLog()

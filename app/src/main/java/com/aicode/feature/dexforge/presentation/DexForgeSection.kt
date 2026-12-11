@@ -1,15 +1,16 @@
 package com.aicode.feature.dexforge.presentation
 
-import android.content.Context
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -39,8 +40,11 @@ import com.aicode.feature.dexforge.domain.DexForgeRequest
 import com.aicode.feature.dexforge.domain.DexForgeResult
 import com.aicode.feature.dexforge.domain.DexForgeRunner
 import com.aicode.feature.dexforge.domain.DexForgeSettingsRepository
+import com.aicode.feature.dexforge.domain.DexForgeTargetStatus
 import com.aicode.feature.dexforge.domain.DexForgeUpstreamChecker
 import com.aicode.feature.dexforge.domain.DexForgeUpstreamResult
+import com.aicode.feature.root.domain.RootDeviceStatus
+import com.aicode.feature.root.domain.RootShell
 import kotlinx.coroutines.launch
 
 /** DEXFORGE 精简工作台：目标选择、Root 引擎参数、日志与产物清单；Agent 复用同一 Runner。 */
@@ -51,7 +55,11 @@ fun DexForgeSection() {
     val settings = remember(context) { DexForgeSettingsRepository(context) }
 
     var apps by remember { mutableStateOf<List<DexForgeAppInfo>>(emptyList()) }
-    var packageName by remember { mutableStateOf("") }
+    var loadingApps by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var selectedApp by remember { mutableStateOf<DexForgeAppInfo?>(null) }
+    var targetStatus by remember { mutableStateOf<DexForgeTargetStatus?>(null) }
+    var packageName by remember { mutableStateOf(settings.targetPackage) }
     var selectedEngine by remember { mutableStateOf(DexForgeEngine.fromId(settings.engine)) }
     var waitSeconds by remember { mutableStateOf(settings.waitSeconds) }
     var rounds by remember { mutableStateOf(settings.rounds) }
@@ -60,16 +68,27 @@ fun DexForgeSection() {
     var dumpSo by remember { mutableStateOf(settings.dumpSo) }
     var includeSystem by remember { mutableStateOf(settings.includeSystemApps) }
     var maxScanMb by remember { mutableStateOf(settings.maxScanMb) }
-    var busy by remember { mutableStateOf(false) }
+    var busyLabel by remember { mutableStateOf("") }
     var result by remember { mutableStateOf<DexForgeResult?>(null) }
     var upstream by remember { mutableStateOf<DexForgeUpstreamResult?>(null) }
     var checkingUpstream by remember { mutableStateOf(false) }
+    var rootStatus by remember { mutableStateOf<RootDeviceStatus?>(null) }
+    var detectingRoot by remember { mutableStateOf(false) }
 
     LaunchedEffect(includeSystem) {
+        loadingApps = true
         apps = DexForgeRunner.listApps(context, includeSystem)
+        loadingApps = false
+    }
+
+    LaunchedEffect(Unit) {
+        detectingRoot = true
+        rootStatus = RootShell.detect()
+        detectingRoot = false
     }
 
     fun saveSettings() {
+        settings.targetPackage = packageName
         settings.engine = selectedEngine.id
         settings.waitSeconds = waitSeconds
         settings.rounds = rounds
@@ -78,6 +97,19 @@ fun DexForgeSection() {
         settings.dumpSo = dumpSo
         settings.includeSystemApps = includeSystem
         settings.maxScanMb = maxScanMb
+    }
+
+    fun refreshTarget() {
+        val pkg = packageName.trim()
+        if (pkg.isBlank()) {
+            targetStatus = null
+            return
+        }
+        scope.launch {
+            busyLabel = "检测目标"
+            targetStatus = DexForgeRunner.inspectTarget(context, pkg)
+            busyLabel = ""
+        }
     }
 
     Column(
@@ -94,43 +126,131 @@ fun DexForgeSection() {
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
+        RootStatusCard(
+            status = rootStatus,
+            detecting = detectingRoot,
+            onRefresh = {
+                scope.launch {
+                    detectingRoot = true
+                    rootStatus = RootShell.detect(force = true)
+                    detectingRoot = false
+                }
+            }
+        )
+
         OutlinedTextField(
             value = packageName,
-            onValueChange = { packageName = it },
+            onValueChange = {
+                packageName = it
+                selectedApp = null
+                targetStatus = null
+            },
             label = { Text("目标应用包名") },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true
         )
 
-        if (apps.isNotEmpty()) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            label = { Text("搜索应用名 / 包名") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
+
+        if (loadingApps) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(modifier = Modifier.height(18.dp), strokeWidth = 2.dp)
+                Text("  正在枚举已安装应用…", style = MaterialTheme.typography.bodySmall)
+            }
+        } else {
+            val filtered = apps.filter { app ->
+                query.isBlank() || app.label.contains(query, true) || app.packageName.contains(query, true)
+            }.take(60)
             Text(
-                "已安装应用（${if (includeSystem) "含系统应用" else "仅用户应用"}）",
-                style = MaterialTheme.typography.bodyMedium
+                "共 ${apps.size} 个应用，当前显示 ${filtered.size} 个",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                apps.take(12).forEach { app ->
+                filtered.forEach { app ->
+                    val isSelected = selectedApp?.packageName == app.packageName
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                selectedApp = app
+                                packageName = app.packageName
+                                targetStatus = null
+                                saveSettings()
+                            }
+                            .padding(vertical = Spacing.xs),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(app.label, style = MaterialTheme.typography.bodyMedium)
-                            Text(app.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                if (isSelected) "● ${app.label}" else app.label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                            Text(
+                                app.packageName + if (app.versionName.isNotBlank()) " · ${app.versionName}" else "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
-                        OutlinedButton(onClick = { packageName = app.packageName }) { Text("选择") }
+                        OutlinedButton(onClick = {
+                            selectedApp = app
+                            packageName = app.packageName
+                            targetStatus = null
+                            saveSettings()
+                        }) { Text("选择") }
                     }
                 }
             }
         }
 
+        TargetCard(
+            status = targetStatus,
+            packageName = packageName.trim(),
+            busy = busyLabel == "检测目标",
+            onInspect = ::refreshTarget,
+            onLaunch = {
+                scope.launch {
+                    busyLabel = "启动应用"
+                    DexForgeRunner.launchTarget(context, packageName.trim())
+                    targetStatus = DexForgeRunner.inspectTarget(context, packageName.trim())
+                    busyLabel = ""
+                }
+            }
+        )
+
         Text("引擎", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            DexForgeEngine.entries.filter { it != DexForgeEngine.FRIDA }.forEach { engine ->
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+        ) {
+            DexForgeEngine.entries.forEach { engine ->
                 FilterChip(
                     selected = selectedEngine == engine,
+                    enabled = busyLabel.isBlank() && engine != DexForgeEngine.FRIDA,
                     onClick = { selectedEngine = engine },
                     label = { Text(engine.label) }
+                )
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            Text(selectedEngine.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                Text(
+                    if (selectedEngine.rootRequired) "ROOT" else "免 Root",
+                    style = MaterialTheme.typography.labelMedium
+                )
+                Text(
+                    if (selectedEngine.needsLaunch) "需要启动进程" else "静态 / 目录读取",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -189,10 +309,10 @@ fun DexForgeSection() {
 
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md), verticalAlignment = Alignment.CenterVertically) {
             Button(
-                enabled = !busy && packageName.isNotBlank(),
+                enabled = busyLabel.isBlank() && packageName.isNotBlank(),
                 onClick = {
                     saveSettings()
-                    busy = true
+                    busyLabel = "脱壳"
                     result = null
                     scope.launch {
                         val request = DexForgeRequest(
@@ -206,10 +326,11 @@ fun DexForgeSection() {
                             maxScanMb = maxScanMb
                         )
                         result = DexForgeRunner.run(context, request)
-                        busy = false
+                        targetStatus = DexForgeRunner.inspectTarget(context, packageName.trim())
+                        busyLabel = ""
                     }
                 }
-            ) { Text(if (busy) "运行中…" else "开始脱壳") }
+            ) { Text(if (busyLabel == "脱壳") "运行中…" else "开始脱壳") }
 
             OutlinedButton(
                 enabled = !checkingUpstream,
@@ -220,16 +341,94 @@ fun DexForgeSection() {
                         checkingUpstream = false
                     }
                 }
-            ) { Text("检查上游") }
+            ) { Text(if (checkingUpstream) "检查中…" else "检查上游") }
         }
 
-        if (busy) Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
-            CircularProgressIndicator(modifier = Modifier.height(18.dp), strokeWidth = 2.dp)
-            Text("DEXFORGE 正在执行，请保持前台或允许后台运行", style = MaterialTheme.typography.bodySmall)
+        if (busyLabel.isNotBlank()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(modifier = Modifier.height(18.dp), strokeWidth = 2.dp)
+                Text("$busyLabel 进行中，请保持前台或允许后台运行", style = MaterialTheme.typography.bodySmall)
+            }
         }
 
         upstream?.let { UpstreamPanel(it) }
         result?.let { ResultPanel(it) }
+    }
+}
+
+@Composable
+private fun RootStatusCard(
+    status: RootDeviceStatus?,
+    detecting: Boolean,
+    onRefresh: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text("Root 状态", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Text(
+                when {
+                    detecting -> "正在检测 su / uid=0…"
+                    status?.ready == true -> status.detail.ifBlank { "Root 已就绪" }
+                    status == null -> "尚未检测"
+                    else -> status.detail.ifBlank { "Root 未就绪" }
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        OutlinedButton(onClick = onRefresh, enabled = !detecting) { Text("重新检测") }
+    }
+}
+
+@Composable
+private fun TargetCard(
+    status: DexForgeTargetStatus?,
+    packageName: String,
+    busy: Boolean,
+    onInspect: () -> Unit,
+    onLaunch: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+            Text("目标应用", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            if (status != null) {
+                Text(
+                    if (status.pids.isEmpty()) "未运行" else "PID ${status.pids.joinToString()}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        if (packageName.isBlank()) {
+            Text("先选择或输入目标包名。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            Text(packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            status?.let {
+                if (it.app != null) {
+                    Text("${it.app.label} · ${it.app.versionName}", style = MaterialTheme.typography.bodySmall)
+                    Text("APK：${it.app.apkPath}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text("APK 分片：${it.apkCount} 个", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (it.packers.isNotEmpty()) {
+                    it.packers.forEach { packer ->
+                        Text(
+                            "壳特征：${packer.name}（${packer.evidence.firstOrNull().orEmpty()}）",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                OutlinedButton(onClick = onInspect, enabled = !busy) { Text(if (busy) "检测中…" else "检测壳 / 进程") }
+                OutlinedButton(onClick = onLaunch) { Text("启动应用") }
+            }
+        }
     }
 }
 
@@ -258,11 +457,27 @@ private fun UpstreamPanel(state: DexForgeUpstreamResult) {
         if (state.checked) {
             Text("本地同步提交：${state.localCommit.take(12)}", style = MaterialTheme.typography.bodySmall)
             Text("上游最新提交：${state.latestCommit.take(12).ifBlank { "未知" }}", style = MaterialTheme.typography.bodySmall)
+            if (state.commitMessage.isNotBlank()) {
+                Text(state.commitMessage, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+            }
+            if (state.commitAuthor.isNotBlank() || state.commitDate.isNotBlank()) {
+                Text(
+                    "${state.commitAuthor.ifBlank { "未知作者" }} · ${state.commitDate}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             if (state.changedCoreFiles.isNotEmpty()) {
                 Text("变更核心文件：${state.changedCoreFiles.size}", style = MaterialTheme.typography.bodySmall)
+                state.changedCoreFiles.take(10).forEach { change ->
+                    Text("· ${change.path}${if (change.note.isNotBlank()) "（${change.note}）" else ""}", style = MaterialTheme.typography.bodySmall)
+                }
             }
             if (state.changedScripts.isNotEmpty()) {
                 Text("变更 Frida 脚本：${state.changedScripts.size}", style = MaterialTheme.typography.bodySmall)
+                state.changedScripts.take(10).forEach { change ->
+                    Text("· ${change.path}${if (change.note.isNotBlank()) "（${change.note}）" else ""}", style = MaterialTheme.typography.bodySmall)
+                }
             }
             Text("仅提示变更，不会自动覆盖本地适配代码。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -273,23 +488,60 @@ private fun UpstreamPanel(state: DexForgeUpstreamResult) {
 private fun ResultPanel(result: DexForgeResult) {
     HorizontalDivider()
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        Text(result.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        Text(
+            result.title,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = if (result.ok) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error
+        )
+        Text(
+            "引擎：${result.engineLabel.ifBlank { "未指定" }} · Root：${if (result.rootReady) "已就绪" else "未使用 / 未就绪"}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         result.outDir?.let { Text("输出目录：$it", style = MaterialTheme.typography.bodySmall) }
         result.exportedDir?.let { Text("外部副本：$it", style = MaterialTheme.typography.bodySmall) }
         Text("DEX：${result.dexFiles.size} 个；SO：${result.soFiles.size} 个", style = MaterialTheme.typography.bodySmall)
-        result.dexFiles.take(12).forEach {
-            Text("· ${it.relativePath}（${it.sizeBytes / 1024} KB）", style = MaterialTheme.typography.bodySmall)
+
+        if (result.dexFiles.isNotEmpty()) {
+            Text("DEX 产物", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+            result.dexFiles.take(20).forEach {
+                Text(
+                    "· ${it.relativePath}（${it.sizeBytes / 1024} KB · ${it.sha256.take(12)}…）",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
         }
-        result.soFiles.take(8).forEach {
-            Text("· SO ${it.relativePath}（${it.sizeBytes / 1024} KB）", style = MaterialTheme.typography.bodySmall)
+        if (result.soFiles.isNotEmpty()) {
+            Text("SO 产物", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+            result.soFiles.take(20).forEach {
+                Text(
+                    "· ${it.relativePath}（${it.sizeBytes / 1024} KB · ${it.sha256.take(12)}…）",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
         }
         if (result.packers.isNotEmpty()) {
             Text("壳特征：${result.packers.joinToString { it.name }}", style = MaterialTheme.typography.bodySmall)
         }
-        Text(
-            result.detail.take(1_200),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        if (result.logs.isNotEmpty()) {
+            Text("运行日志", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+            SelectionContainer {
+                Text(
+                    result.logs.takeLast(120).joinToString("\n"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        if (result.detail.isNotBlank()) {
+            SelectionContainer {
+                Text(
+                    result.detail.take(1_200),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
     }
 }

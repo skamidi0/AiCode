@@ -7,15 +7,45 @@ import java.io.File
  *
  * Root 内存 maps 雕刻为主；APK 静态提取只是免 Root 备用通道。Frida 脚本保留在 assets 中供二期注入使用。
  */
-enum class DexForgeEngine(val id: String, val label: String, val rootRequired: Boolean) {
-    AUTO("auto", "智能一键", true),
-    MAPPING("mapping", "内存映射扫描", true),
-    DEEP("deep", "深度内存扫描", true),
-    FILES("files", "私有目录扫描", true),
-    VDEX("vdex", "VDEX / OAT 提取", true),
-    APK("apk", "备用静态提取", false),
-    SO("so", "加固 SO 转储", true),
-    FRIDA("frida", "Frida 脚本（二期）", true);
+enum class DexForgeEngine(
+    val id: String,
+    val label: String,
+    val rootRequired: Boolean,
+    val needsLaunch: Boolean,
+    val description: String
+) {
+    AUTO(
+        "auto", "智能一键", true, true,
+        "自动编排内存映射、深度匿名内存、私有目录与 VDEX/OAT，直到取得可用 DEX。"
+    ),
+    MAPPING(
+        "mapping", "内存映射扫描", true, true,
+        "冻结目标进程，遍历 DEX、Dalvik、memfd 等映射段，镜像后雕刻并修复 DEX 头。"
+    ),
+    DEEP(
+        "deep", "深度内存扫描", true, true,
+        "在映射段之外扫描可读匿名内存，抓取壳在运行时解密出来的隐藏 DEX。"
+    ),
+    FILES(
+        "files", "私有目录扫描", true, false,
+        "递归应用私有目录与安装目录，复制壳解密后落盘的 DEX、VDEX、ODEX。"
+    ),
+    VDEX(
+        "vdex", "VDEX / OAT 提取", true, false,
+        "读取 ART 编译产物 base.vdex、base.odex 等运行时文件。"
+    ),
+    APK(
+        "apk", "备用静态提取", false, false,
+        "解包原始 classes*.dex；加固样本通常只能拿到壳 DEX，不适合作为主力脱壳。"
+    ),
+    SO(
+        "so", "加固 SO 转储", true, true,
+        "复制 APK 内和运行时映射到的 native .so，供 IDA 等原生分析。"
+    ),
+    FRIDA(
+        "frida", "Frida 脚本（二期）", true, true,
+        "通过脚本 Hook ClassLoader；frida-server 检测、脚本推送和注入能力二期接入。"
+    );
 
     companion object {
         fun fromId(value: String?): DexForgeEngine {
@@ -31,6 +61,13 @@ data class DexForgeAppInfo(
     val versionName: String,
     val apkPath: String,
     val isSystem: Boolean
+)
+
+data class DexForgeTargetStatus(
+    val app: DexForgeAppInfo? = null,
+    val pids: List<Int> = emptyList(),
+    val packers: List<DexForgePackerHit> = emptyList(),
+    val apkCount: Int = 0
 )
 
 data class DexForgePackerHit(
@@ -75,7 +112,8 @@ data class DexForgeResult(
 data class DexForgeUpstreamChange(
     val path: String,
     val upstreamSha256: String,
-    val baselineSha256: String
+    val baselineSha256: String,
+    val note: String = ""
 )
 
 data class DexForgeUpstreamResult(
@@ -85,6 +123,10 @@ data class DexForgeUpstreamResult(
     val commitChanged: Boolean = false,
     val changedCoreFiles: List<DexForgeUpstreamChange> = emptyList(),
     val changedScripts: List<DexForgeUpstreamChange> = emptyList(),
+    val commitMessage: String = "",
+    val commitAuthor: String = "",
+    val commitDate: String = "",
+    val commitUrl: String = "",
     val message: String = "",
     val repoUrl: String = UpstreamBaseline.REPO_URL
 ) {

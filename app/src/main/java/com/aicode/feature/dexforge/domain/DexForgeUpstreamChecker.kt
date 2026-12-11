@@ -42,17 +42,26 @@ object DexForgeUpstreamChecker {
 
     suspend fun check(): DexForgeUpstreamResult = withContext(Dispatchers.IO) {
         runCatching {
-            val latestCommit = latestCommit()
+            val commit = latestCommit()
             val core = diff(CORE_BASELINES)
             val scripts = diff(SCRIPT_BASELINES)
+            val hasUnavailable = core.any { it.upstreamSha256.isBlank() } || scripts.any { it.upstreamSha256.isBlank() }
             DexForgeUpstreamResult(
                 checked = true,
-                latestCommit = latestCommit,
+                latestCommit = commit.sha,
                 localCommit = UpstreamBaseline.COMMIT,
-                commitChanged = latestCommit.isNotBlank() && latestCommit != UpstreamBaseline.COMMIT,
+                commitChanged = commit.sha.isNotBlank() && commit.sha != UpstreamBaseline.COMMIT,
                 changedCoreFiles = core,
                 changedScripts = scripts,
-                message = if (core.isEmpty() && scripts.isEmpty()) "源码与 Frida 脚本未发现上游变更" else "上游有文件变更，请在开发侧合并后重新编译"
+                commitMessage = commit.message,
+                commitAuthor = commit.author,
+                commitDate = commit.date,
+                commitUrl = commit.url,
+                message = when {
+                    hasUnavailable -> "部分上游文件未能读取；请检查网络或稍后重试"
+                    core.isEmpty() && scripts.isEmpty() -> "源码与 Frida 脚本未发现上游变更"
+                    else -> "上游有文件变更，请在开发侧合并后重新编译"
+                }
             )
         }.getOrElse { throwable ->
             DexForgeUpstreamResult(
@@ -62,11 +71,30 @@ object DexForgeUpstreamChecker {
         }
     }
 
-    private fun latestCommit(): String {
+    private data class CommitInfo(
+        val sha: String,
+        val message: String,
+        val author: String,
+        val date: String,
+        val url: String
+    )
+
+    private fun latestCommit(): CommitInfo {
         val body = fetchText("$API_BASE/commits/main?per_page=1")
-        val array = JSONArray(body)
-        if (array.length() == 0) return ""
-        return array.getJSONObject(0).optString("sha").trim()
+        val root = if (body.trimStart().startsWith("[")) {
+            JSONArray(body).getJSONObject(0)
+        } else {
+            JSONObject(body)
+        }
+        val commit = root.optJSONObject("commit") ?: JSONObject()
+        val author = commit.optJSONObject("author") ?: JSONObject()
+        return CommitInfo(
+            sha = root.optString("sha").trim(),
+            message = commit.optString("message").lineSequence().firstOrNull().orEmpty(),
+            author = author.optString("name"),
+            date = author.optString("date"),
+            url = root.optString("html_url")
+        )
     }
 
     private fun diff(baselines: Map<String, String>): List<DexForgeUpstreamChange> {
@@ -77,6 +105,13 @@ object DexForgeUpstreamChecker {
                 if (upstreamHash != baseline) {
                     changes += DexForgeUpstreamChange(path, upstreamHash, baseline)
                 }
+            }.onFailure { error ->
+                changes += DexForgeUpstreamChange(
+                    path = path,
+                    upstreamSha256 = "",
+                    baselineSha256 = baseline,
+                    note = "上游文件读取失败：${error.message ?: error.javaClass.simpleName}"
+                )
             }
         }
         return changes
@@ -91,7 +126,10 @@ object DexForgeUpstreamChecker {
             setRequestProperty("Accept", "application/vnd.github+json")
         }
         try {
-            if (connection.responseCode !in 200..299) error("HTTP ${connection.responseCode}")
+            if (connection.responseCode !in 200..299) {
+                val errorBody = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                error("HTTP ${connection.responseCode}: ${errorBody.take(120)}")
+            }
             return connection.inputStream.bufferedReader().use { reader ->
                 val builder = StringBuilder()
                 var total = 0
