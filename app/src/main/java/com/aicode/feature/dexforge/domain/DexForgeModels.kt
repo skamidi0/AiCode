@@ -93,7 +93,9 @@ data class DexForgeRequest(
     val dumpSo: Boolean = false,
     val maxScanMb: Int = 128,
     val includeSystemApps: Boolean = false,
-    val fridaScript: String = "01_universal_dexdump.js"
+    val fridaScript: String = "01_universal_dexdump.js",
+    val strongCapture: Boolean = true,
+    val pollIntervalMs: Int = 800
 )
 
 data class DexForgeFridaEnv(

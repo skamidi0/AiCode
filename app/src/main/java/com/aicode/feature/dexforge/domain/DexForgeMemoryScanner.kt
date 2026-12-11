@@ -2,6 +2,7 @@ package com.aicode.feature.dexforge.domain
 
 import com.aicode.feature.root.domain.RootShell
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.RandomAccessFile
@@ -61,12 +62,15 @@ object DexForgeMemoryScanner {
         rounds: Int,
         maxScanMb: Int,
         launchIfNeeded: Boolean,
-        log: DexForgeRunLog
+        log: DexForgeRunLog,
+        strongCapture: Boolean = true,
+        pollIntervalMs: Int = 800
     ): DexForgeMemoryScanResult = withContext(Dispatchers.IO) {
         val memoryDir = File(outDir, "maps-memory")
         memoryDir.mkdirs()
         val maxBytes = maxScanMb.coerceIn(16, 1024).toLong() * 1024L * 1024L
         val normalizedRounds = rounds.coerceIn(1, 3)
+        val normalizedInterval = pollIntervalMs.coerceIn(0, 10_000)
         var pids: List<Int> = emptyList()
         var regionCount = 0
         var totalBytes = 0L
@@ -99,7 +103,7 @@ object DexForgeMemoryScanner {
                 regionCount += regions.size
                 log.info("pid $pid：内存段 ${parsedMaps.size}，候选 ${regions.size}${if (deep) " · DEEP" else ""}")
 
-                RootShell.run("kill -STOP $pid", 10_000L)
+                if (strongCapture) RootShell.run("kill -STOP $pid", 10_000L)
                 try {
                     regions.forEachIndexed { index, region ->
                         if (totalBytes > maxBytes) return@forEachIndexed
@@ -111,8 +115,13 @@ object DexForgeMemoryScanner {
                         raw.delete()
                     }
                 } finally {
-                    RootShell.run("kill -CONT $pid", 10_000L)
+                    if (strongCapture) RootShell.run("kill -CONT $pid", 10_000L)
                 }
+            }
+
+            if (round < normalizedRounds - 1 && normalizedInterval > 0) {
+                log.info("等待 ${normalizedInterval} ms 后进入下一轮增量扫描")
+                delay(normalizedInterval.toLong())
             }
 
             val dexFiles = memoryDir.walkTopDown()

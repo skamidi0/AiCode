@@ -46,6 +46,14 @@ class DexForgeSettingsRepository(context: Context) {
         get() = prefs.getString(KEY_FRIDA_SCRIPT, DexForgeFridaEngine.SCRIPT_NAMES.first()).orEmpty()
         set(value) = prefs.edit().putString(KEY_FRIDA_SCRIPT, value).apply()
 
+    var strongCapture: Boolean
+        get() = prefs.getBoolean(KEY_STRONG_CAPTURE, true)
+        set(value) = prefs.edit().putBoolean(KEY_STRONG_CAPTURE, value).apply()
+
+    var pollIntervalMs: Int
+        get() = prefs.getInt(KEY_POLL_INTERVAL_MS, 800).coerceIn(0, 10_000)
+        set(value) = prefs.edit().putInt(KEY_POLL_INTERVAL_MS, value.coerceIn(0, 10_000)).apply()
+
     fun toRequest(packageName: String): DexForgeRequest = DexForgeRequest(
         packageName = packageName,
         engine = DexForgeEngine.fromId(engine),
@@ -56,7 +64,9 @@ class DexForgeSettingsRepository(context: Context) {
         dumpSo = dumpSo,
         maxScanMb = maxScanMb,
         includeSystemApps = includeSystemApps,
-        fridaScript = fridaScript
+        fridaScript = fridaScript,
+        strongCapture = strongCapture,
+        pollIntervalMs = pollIntervalMs
     )
 
     private companion object {
@@ -70,5 +80,7 @@ class DexForgeSettingsRepository(context: Context) {
         const val KEY_SYSTEM = "dexforge_include_system_apps"
         const val KEY_MAX_SCAN_MB = "dexforge_max_scan_mb"
         const val KEY_FRIDA_SCRIPT = "dexforge_frida_script"
+        const val KEY_STRONG_CAPTURE = "dexforge_strong_capture"
+        const val KEY_POLL_INTERVAL_MS = "dexforge_poll_interval_ms"
     }
 }

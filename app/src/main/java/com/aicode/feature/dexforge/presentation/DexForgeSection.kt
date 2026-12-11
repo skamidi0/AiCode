@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import android.content.ClipData
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -41,25 +42,39 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aicode.core.theme.Spacing
+import com.aicode.core.ui.SegmentedTabs
 import com.aicode.feature.dexforge.domain.DexForgeAppInfo
+import com.aicode.feature.dexforge.domain.DexForgeCatalog
 import com.aicode.feature.dexforge.domain.DexForgeEngine
 import com.aicode.feature.dexforge.domain.DexForgeFridaEngine
 import com.aicode.feature.dexforge.domain.DexForgeFridaEnv
-import com.aicode.feature.dexforge.domain.DexForgeFridaSetupResult
 import com.aicode.feature.dexforge.domain.DexForgeRequest
 import com.aicode.feature.dexforge.domain.DexForgeResult
 import com.aicode.feature.dexforge.domain.DexForgeRunner
 import com.aicode.feature.dexforge.domain.DexForgeSettingsRepository
 import com.aicode.feature.dexforge.domain.DexForgeTerminalRuntimes
-import com.aicode.feature.dexforge.domain.TerminalRuntime
 import com.aicode.feature.dexforge.domain.DexForgeTargetStatus
 import com.aicode.feature.dexforge.domain.DexForgeUpstreamChecker
 import com.aicode.feature.dexforge.domain.DexForgeUpstreamResult
+import com.aicode.feature.dexforge.domain.PackerCatalogEntry
+import com.aicode.feature.dexforge.domain.ScriptCatalogEntry
+import com.aicode.feature.dexforge.domain.TerminalRuntime
 import com.aicode.feature.root.domain.RootDeviceStatus
 import com.aicode.feature.root.domain.RootShell
+import com.aicode.feature.unpack.UnpackEngine
 import kotlinx.coroutines.launch
+import java.io.File
 
-/** DEXFORGE 精简工作台：目标选择、Root 引擎参数、日志与产物清单；Agent 复用同一 Runner。 */
+private enum class DexForgeTab(val label: String) {
+    WORKBENCH("脱壳"),
+    ENGINE("引擎"),
+    LIBRARY("壳库"),
+    SCRIPTS("脚本"),
+    LOGS("日志"),
+    SETTINGS("设置")
+}
+
+/** DEXFORGE 工作台：脱壳目标、引擎、壳库目录、脚本、日志与运行设置分页管理。 */
 @Composable
 fun DexForgeSection() {
     val context = LocalContext.current
@@ -80,18 +95,25 @@ fun DexForgeSection() {
     var dumpSo by remember { mutableStateOf(settings.dumpSo) }
     var includeSystem by remember { mutableStateOf(settings.includeSystemApps) }
     var maxScanMb by remember { mutableStateOf(settings.maxScanMb) }
+    var strongCapture by remember { mutableStateOf(settings.strongCapture) }
+    var pollIntervalMs by remember { mutableStateOf(settings.pollIntervalMs) }
     var fridaScript by remember { mutableStateOf(settings.fridaScript.ifBlank { DexForgeFridaEngine.SCRIPT_NAMES.first() }) }
     var fridaEnv by remember { mutableStateOf<DexForgeFridaEnv?>(null) }
     var terminalRuntimes by remember { mutableStateOf<List<TerminalRuntime>>(emptyList()) }
     var detectingFrida by remember { mutableStateOf(false) }
-    var setupResult by remember { mutableStateOf<DexForgeFridaSetupResult?>(null) }
-    var settingUp by remember { mutableStateOf(false) }
     var busyLabel by remember { mutableStateOf("") }
     var result by remember { mutableStateOf<DexForgeResult?>(null) }
     var upstream by remember { mutableStateOf<DexForgeUpstreamResult?>(null) }
     var checkingUpstream by remember { mutableStateOf(false) }
     var rootStatus by remember { mutableStateOf<RootDeviceStatus?>(null) }
     var detectingRoot by remember { mutableStateOf(false) }
+
+    var activeTab by remember { mutableStateOf(DexForgeTab.WORKBENCH) }
+    var codeScript by remember { mutableStateOf<ScriptCatalogEntry?>(null) }
+    var exportedScript by remember { mutableStateOf("") }
+    var antiNote by remember { mutableStateOf("") }
+    var showHideGuide by remember { mutableStateOf(false) }
+    var showAntiDebug by remember { mutableStateOf(false) }
 
     LaunchedEffect(includeSystem) {
         loadingApps = true
@@ -105,6 +127,10 @@ fun DexForgeSection() {
         detectingRoot = false
     }
 
+    LaunchedEffect(Unit) {
+        terminalRuntimes = DexForgeRunner.inspectTerminalRuntimes(DexForgeTerminalRuntimes.detect(context))
+    }
+
     LaunchedEffect(rootStatus?.ready, selectedEngine) {
         if (rootStatus?.ready != true || selectedEngine != DexForgeEngine.FRIDA) return@LaunchedEffect
         if (fridaEnv != null || detectingFrida) return@LaunchedEffect
@@ -112,12 +138,6 @@ fun DexForgeSection() {
         fridaEnv = DexForgeRunner.detectFridaEnv()
         terminalRuntimes = DexForgeRunner.inspectTerminalRuntimes(DexForgeTerminalRuntimes.detect(context))
         detectingFrida = false
-    }
-
-    LaunchedEffect(selectedEngine, context) {
-        if (selectedEngine == DexForgeEngine.FRIDA) {
-            terminalRuntimes = DexForgeTerminalRuntimes.detect(context)
-        }
     }
 
     fun saveSettings() {
@@ -131,6 +151,8 @@ fun DexForgeSection() {
         settings.includeSystemApps = includeSystem
         settings.maxScanMb = maxScanMb
         settings.fridaScript = fridaScript
+        settings.strongCapture = strongCapture
+        settings.pollIntervalMs = pollIntervalMs
     }
 
     fun refreshTarget() {
@@ -146,20 +168,79 @@ fun DexForgeSection() {
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(Spacing.lg),
-        verticalArrangement = Arrangement.spacedBy(Spacing.md)
-    ) {
-        Text("DEXFORGE 脱壳工作台", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-        Text(
-            "Root maps 内存雕刻为主，配合私有目录、VDEX/OAT 与 SO 转储。APK 静态提取只是免 Root 备用通道；加固样本通常只能拿到壳 DEX。Frida 检测设备已有 server/CLI/inject 并推送脚本，无产物时回退内存雕刻。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+    fun runNow() {
+        saveSettings()
+        busyLabel = "脱壳"
+        result = null
+        scope.launch {
+            val request = DexForgeRequest(
+                packageName = packageName.trim(),
+                engine = selectedEngine,
+                waitSeconds = waitSeconds,
+                rounds = rounds,
+                launchIfNeeded = launchIfNeeded,
+                export = export,
+                dumpSo = dumpSo,
+                maxScanMb = maxScanMb,
+                includeSystemApps = includeSystem,
+                fridaScript = fridaScript,
+                strongCapture = strongCapture,
+                pollIntervalMs = pollIntervalMs
+            )
+            result = DexForgeRunner.run(context, request)
+            fridaEnv = result?.fridaEnv ?: fridaEnv
+            targetStatus = DexForgeRunner.inspectTarget(context, packageName.trim())
+            busyLabel = ""
+        }
+    }
 
+    fun applyPacker(entry: PackerCatalogEntry) {
+        selectedEngine = DexForgeEngine.fromId(entry.engineId)
+        fridaScript = entry.script
+        waitSeconds = (settings.waitSeconds + entry.waitBonusSec).coerceIn(1, 60)
+        if (entry.engineId == DexForgeEngine.DEEP.id || entry.engineId == DexForgeEngine.SO.id) {
+            rounds = maxOf(rounds, 2)
+        }
+        activeTab = DexForgeTab.WORKBENCH
+    }
+
+    fun readScript(entry: ScriptCatalogEntry): String =
+        context.assets.open("dexforge/scripts/${entry.name}").bufferedReader().use { it.readText() }
+
+    fun exportScript(entry: ScriptCatalogEntry) {
+        val scriptDir = File(context.filesDir, "dexforge/scripts")
+        scriptDir.mkdirs()
+        val target = File(scriptDir, entry.name)
+        context.assets.open("dexforge/scripts/${entry.name}").use { input ->
+            target.outputStream().use { output -> input.copyTo(output) }
+        }
+        scope.launch {
+            val exported = UnpackEngine.exportToExternal(context, scriptDir, "dexforge-scripts")
+            exportedScript = if (exported != null) File(exported, entry.name).absolutePath else target.absolutePath
+        }
+    }
+
+    fun runDenyList(add: Boolean) {
+        val pkg = packageName.trim()
+        if (pkg.isBlank()) {
+            antiNote = "先在「脱壳」页选择目标应用，再执行 Magisk DenyList。"
+            return
+        }
+        if (rootStatus?.ready != true) {
+            antiNote = "Root 未就绪；请先授权 su，再执行 DenyList 操作。"
+            return
+        }
+        scope.launch {
+            busyLabel = "隐藏检测"
+            val verb = if (add) "add" else "rm"
+            val output = RootShell.run("magisk --denylist $verb $pkg", 10_000L)
+            antiNote = "命令：magisk --denylist $verb $pkg\n退出码：${output.exitCode}\n${output.output.ifBlank { "无输出" }}"
+            busyLabel = ""
+        }
+    }
+
+    @Composable
+    fun WorkbenchPanel() {
         RootStatusCard(
             status = rootStatus,
             detecting = detectingRoot,
@@ -260,159 +341,16 @@ fun DexForgeSection() {
             }
         )
 
-        Text("引擎", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            verticalArrangement = Arrangement.spacedBy(Spacing.sm)
-        ) {
-            DexForgeEngine.entries.forEach { engine ->
-                FilterChip(
-                    selected = selectedEngine == engine,
-                    enabled = busyLabel.isBlank(),
-                    onClick = { selectedEngine = engine },
-                    label = { Text(engine.label) }
-                )
-            }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            Text(selectedEngine.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                Text(
-                    if (selectedEngine.rootRequired) "ROOT" else "免 Root",
-                    style = MaterialTheme.typography.labelMedium
-                )
-                Text(
-                    if (selectedEngine.needsLaunch) "需要启动进程" else "静态 / 目录读取",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        if (selectedEngine == DexForgeEngine.APK) {
-            Text(
-                "备用静态提取：未 Root 或内存扫描失败时使用；加固包通常只能解出壳 DEX，业务 DEX 需要 Root 内存引擎。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        if (selectedEngine == DexForgeEngine.FRIDA) {
-            val deployedHosts = terminalRuntimes.count { it.hasHost }
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
-                Text("Frida 环境", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                Text(
-                    fridaEnv?.summary ?: "尚未检测",
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                OutlinedButton(
-                    enabled = !detectingFrida,
-                    onClick = {
-                        scope.launch {
-                            detectingFrida = true
-                            fridaEnv = DexForgeRunner.detectFridaEnv()
-                            terminalRuntimes = DexForgeRunner.inspectTerminalRuntimes(DexForgeTerminalRuntimes.detect(context))
-                            detectingFrida = false
-                        }
-                    }
-                ) { Text(if (detectingFrida) "检测中…" else "检测") }
-            }
-            Text(
-                "终端 Python 宿主：$deployedHosts/${terminalRuntimes.size} 已部署；每张卡片会单独显示该终端的完成状态。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            FridaWizardPanel(state = setupResult, rootReady = rootStatus?.ready == true, runtimes = terminalRuntimes)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                verticalArrangement = Arrangement.spacedBy(Spacing.sm)
-            ) {
-                DexForgeFridaEngine.SCRIPT_NAMES.forEach { name ->
-                    FilterChip(
-                        selected = fridaScript == name,
-                        enabled = busyLabel.isBlank(),
-                        onClick = { fridaScript = name },
-                        label = { Text(name.substringBefore('.')) }
-                    )
-                }
-            }
-            Text(
-                "脚本通过 send() 回传的 DEX/SO 需要外部宿主（Python frida + dexforge_host.py）接收落盘；APK 内不保存二进制消息，Frida 执行后会继续 Root 内存雕刻兜底。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-
-        SettingSwitch(
-            title = "目标未运行时自动拉起",
-            checked = launchIfNeeded,
-            onChange = { launchIfNeeded = it }
+        Text(
+            "引擎链路在「引擎」页选择，Frida 脚本在「脚本」页选择，等待、轮数、上限和隐藏检测参数在「设置」页配置。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        SettingSwitch(
-            title = "导出产物到应用外部私有目录",
-            checked = export,
-            onChange = { export = it }
-        )
-        SettingSwitch(
-            title = "同时转储 native .so",
-            checked = dumpSo,
-            onChange = { dumpSo = it }
-        )
-        SettingSwitch(
-            title = "应用列表显示系统应用",
-            checked = includeSystem,
-            onChange = { includeSystem = it }
-        )
-
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
-            OutlinedTextField(
-                value = waitSeconds.toString(),
-                onValueChange = { waitSeconds = it.toIntOrNull()?.coerceIn(1, 60) ?: waitSeconds },
-                label = { Text("等待秒数") },
-                modifier = Modifier.weight(1f),
-                singleLine = true
-            )
-            OutlinedTextField(
-                value = rounds.toString(),
-                onValueChange = { rounds = it.toIntOrNull()?.coerceIn(1, 3) ?: rounds },
-                label = { Text("扫描轮数") },
-                modifier = Modifier.weight(1f),
-                singleLine = true
-            )
-            OutlinedTextField(
-                value = maxScanMb.toString(),
-                onValueChange = { maxScanMb = it.toIntOrNull()?.coerceIn(16, 1024) ?: maxScanMb },
-                label = { Text("上限 MB") },
-                modifier = Modifier.weight(1f),
-                singleLine = true
-            )
-        }
 
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md), verticalAlignment = Alignment.CenterVertically) {
             Button(
                 enabled = busyLabel.isBlank() && packageName.isNotBlank(),
-                onClick = {
-                    saveSettings()
-                    busyLabel = "脱壳"
-                    result = null
-                    scope.launch {
-                        val request = DexForgeRequest(
-                            packageName = packageName.trim(),
-                            engine = selectedEngine,
-                            waitSeconds = waitSeconds,
-                            rounds = rounds,
-                            launchIfNeeded = launchIfNeeded,
-                            export = export,
-                            dumpSo = dumpSo,
-                            maxScanMb = maxScanMb,
-                            fridaScript = fridaScript
-                        )
-                        result = DexForgeRunner.run(context, request)
-                        fridaEnv = result?.fridaEnv ?: fridaEnv
-                        targetStatus = DexForgeRunner.inspectTarget(context, packageName.trim())
-                        busyLabel = ""
-                    }
-                }
+                onClick = ::runNow
             ) { Text(if (busyLabel == "脱壳") "运行中…" else "开始脱壳") }
 
             OutlinedButton(
@@ -435,10 +373,403 @@ fun DexForgeSection() {
         }
 
         upstream?.let { UpstreamPanel(it) }
-        result?.let { ResultPanel(it) }
+    }
+
+    @Composable
+    fun EnginePanel() {
+        Text(
+            "8 条内置引擎链路：内存映射、深度匿名内存、私有目录、VDEX/OAT、静态备用、SO 转储与 Frida Hook。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        DexForgeEngine.entries.forEach { engine ->
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs), modifier = Modifier.fillMaxWidth()) {
+                FilterChip(
+                    selected = selectedEngine == engine,
+                    enabled = busyLabel.isBlank(),
+                    onClick = { selectedEngine = engine },
+                    label = { Text(engine.label) }
+                )
+                Text(engine.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    Text(
+                        if (engine.rootRequired) "ROOT" else "免 Root",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                    Text(
+                        if (engine.needsLaunch) "需要启动进程" else "静态 / 目录读取",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun LibraryPanel() {
+        val protectionCount = DexForgeCatalog.packers.flatMap { it.protections }.distinct().size
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
+            StatColumn(DexForgeCatalog.packers.size.toString(), "厂商", Modifier.weight(1f))
+            StatColumn(protectionCount.toString(), "保护层", Modifier.weight(1f))
+            StatColumn(DexForgeEngine.entries.size.toString(), "引擎", Modifier.weight(1f))
+            StatColumn(DexForgeCatalog.scripts.size.toString(), "脚本", Modifier.weight(1f))
+        }
+        Text(
+            "逐家拆解官方企业加固的保护层、DEX 还原位置、推荐链路与专项脚本；点击卡片可把该链路带回脱壳工作台。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        DexForgeCatalog.packers.forEachIndexed { index, entry ->
+            PackerCard(entry = entry, number = index + 1, onApply = { applyPacker(entry) })
+        }
+    }
+
+    @Composable
+    fun ScriptsPanel() {
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm), modifier = Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                Text("Frida 环境", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                Text(
+                    fridaEnv?.summary ?: "尚未检测",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(
+                    enabled = !detectingFrida,
+                    onClick = {
+                        scope.launch {
+                            detectingFrida = true
+                            fridaEnv = DexForgeRunner.detectFridaEnv()
+                            terminalRuntimes = DexForgeRunner.inspectTerminalRuntimes(DexForgeTerminalRuntimes.detect(context))
+                            detectingFrida = false
+                        }
+                    }
+                ) { Text(if (detectingFrida) "检测中…" else "重新检测") }
+            }
+            val installedRuntimes = terminalRuntimes.filter { it.installed }
+            val deployedRuntime = installedRuntimes.firstOrNull { it.hasHost || it.hasTerminalClient }
+            Text(
+                when {
+                    deployedRuntime != null -> "终端已部署：${deployedRuntime.name}"
+                    installedRuntimes.isNotEmpty() -> "${installedRuntimes.size} 个终端已安装；Frida 宿主或原生客户端尚未部署"
+                    else -> "Termux-X / Termux / ZeroTermux 均未安装"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                "脚本模式需要设备上存在 frida-server；没有 Frida 时，所有脱壳引擎仍可走原生 Root 内存链路。部署说明见「设置」页终端向导。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedButton(onClick = { activeTab = DexForgeTab.SETTINGS }) { Text("部署说明") }
+        }
+
+        DexForgeCatalog.scripts.forEach { entry ->
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm), modifier = Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    Text(entry.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Text(entry.tag, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text(entry.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    OutlinedButton(onClick = { codeScript = entry }) { Text("查看代码") }
+                    OutlinedButton(onClick = { exportScript(entry) }) { Text("导出") }
+                    Button(onClick = {
+                        fridaScript = entry.name
+                        selectedEngine = DexForgeEngine.FRIDA
+                        activeTab = DexForgeTab.WORKBENCH
+                        runNow()
+                    }) { Text("注入运行") }
+                }
+                if (exportedScript.contains(entry.name)) {
+                    Text(exportedScript, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun LogsPanel() {
+        val current = result
+        if (current == null) {
+            Text(
+                "暂无运行日志；运行脱壳后，DEX/SO 产物、错误原因、壳特征和扫描记录会显示在这里。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            ResultPanel(current)
+        }
+    }
+
+    @Composable
+    fun SettingsPanel() {
+        StepperRow(
+            title = "加载等待",
+            subtitle = "启动后等待壳解密的最长时间",
+            value = waitSeconds,
+            unit = "s",
+            min = 1,
+            max = 60,
+            step = 1,
+            onChange = { waitSeconds = it }
+        )
+        StepperRow(
+            title = "扫描上限",
+            subtitle = "单个进程最多镜像的内存字节数",
+            value = maxScanMb,
+            unit = "MB",
+            min = 16,
+            max = 1024,
+            step = 16,
+            onChange = { maxScanMb = it }
+        )
+        SettingSwitch(title = "强力捕获", checked = strongCapture, onChange = { strongCapture = it })
+        StepperRow(
+            title = "捕获轮数",
+            subtitle = "至少扫描几轮，轮数越多越稳",
+            value = rounds,
+            unit = "轮",
+            min = 1,
+            max = 3,
+            step = 1,
+            onChange = { rounds = it }
+        )
+        StepperRow(
+            title = "轮询间隔",
+            subtitle = "每轮之间让目标继续解密",
+            value = pollIntervalMs,
+            unit = "ms",
+            min = 0,
+            max = 10_000,
+            step = 100,
+            onChange = { pollIntervalMs = it }
+        )
+
+        SettingSwitch(title = "目标未运行时自动拉起", checked = launchIfNeeded, onChange = { launchIfNeeded = it })
+        SettingSwitch(title = "导出产物到应用外部私有目录", checked = export, onChange = { export = it })
+        SettingSwitch(title = "同时转储 native .so", checked = dumpSo, onChange = { dumpSo = it })
+        SettingSwitch(title = "应用列表显示系统应用", checked = includeSystem, onChange = { includeSystem = it })
+
+        HorizontalDivider()
+        Text("对抗检测", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+
+        ClickableSettingsRow(
+            title = "ROOT 隐藏建议",
+            subtitle = "Magisk DenyList / Shamiko / KernelSU",
+            trailing = "查看",
+            onClick = { showHideGuide = true }
+        )
+        ClickableSettingsRow(
+            title = "Magisk 隐藏目标",
+            subtitle = "DenyList · 需要开启 Zygisk",
+            trailing = "执行",
+            onClick = { runDenyList(add = true) }
+        )
+        ClickableSettingsRow(
+            title = "解除目标隐藏",
+            subtitle = "从 DenyList 中移除",
+            trailing = "恢复",
+            onClick = { runDenyList(add = false) }
+        )
+        ClickableSettingsRow(
+            title = "反调试说明",
+            subtitle = "检测到 ptrace / Frida 特征时自动脉冲捕获",
+            trailing = "说明",
+            onClick = { showAntiDebug = true }
+        )
+
+        if (antiNote.isNotBlank()) {
+            SelectionContainer {
+                Text(antiNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
+        FridaWizardPanel(rootReady = rootStatus?.ready == true, runtimes = terminalRuntimes)
+    }
+
+    codeScript?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { codeScript = null },
+            title = { Text(entry.title) },
+            text = {
+                SelectionContainer {
+                    Text(readScript(entry), style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp))
+                }
+            },
+            confirmButton = { TextButton(onClick = { codeScript = null }) { Text("关闭") } }
+        )
+    }
+
+    if (showHideGuide) {
+        AlertDialog(
+            onDismissRequest = { showHideGuide = false },
+            title = { Text("ROOT 隐藏建议") },
+            text = {
+                Text(
+                    "Magisk：开启 Zygisk，并把目标应用加入 DenyList。\nShamiko：配合 Magisk DenyList 进一步隐藏 Root 痕迹。\nKernelSU：在管理器内配置对应应用的隐藏/隔离规则。\n\n隐藏只降低加固检测概率；脱壳仍需 Root 读取目标进程内存。",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            },
+            confirmButton = { TextButton(onClick = { showHideGuide = false }) { Text("关闭") } }
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(Spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md)
+    ) {
+        Text("DEXFORGE 脱壳工作台", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+        Text(
+            "Root maps 内存雕刻为主，配合私有目录、VDEX/OAT、SO 转储、Frida 脚本与壳库推荐链路；APK 静态提取只是免 Root 备用通道。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        SegmentedTabs(
+            selected = activeTab.ordinal,
+            labels = DexForgeTab.entries.map { it.label },
+            onSelect = { index -> activeTab = DexForgeTab.entries[index] }
+        )
+
+        when (activeTab) {
+            DexForgeTab.WORKBENCH -> WorkbenchPanel()
+            DexForgeTab.ENGINE -> EnginePanel()
+            DexForgeTab.LIBRARY -> LibraryPanel()
+            DexForgeTab.SCRIPTS -> ScriptsPanel()
+            DexForgeTab.LOGS -> LogsPanel()
+            DexForgeTab.SETTINGS -> SettingsPanel()
+        }
+    }
+
+    if (showAntiDebug) {
+        AlertDialog(
+            onDismissRequest = { showAntiDebug = false },
+            title = { Text("反调试说明") },
+            text = {
+                Text(
+                    "强力捕获会在扫描窗口短暂冻结目标进程，完成后立即恢复；多轮增量扫描可覆盖延迟解密。脚本层反检测辅助只做温和 Java 层拦截，不修改目标业务逻辑。",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            },
+            confirmButton = { TextButton(onClick = { showAntiDebug = false }) { Text("关闭") } }
+        )
     }
 }
 
+@Composable
+private fun StatColumn(value: String, label: String, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun PackerCard(entry: PackerCatalogEntry, number: Int, onApply: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm), modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            Text(
+                "$number",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            Text(entry.vendor, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            if (entry.enterprise) {
+                Text("企业加固", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Text(
+            "${entry.alias} · 难度 ${entry.difficulty} · ${entry.protections.size} 组特征",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            entry.protections.forEach { protection ->
+                FilterChip(selected = false, enabled = false, onClick = {}, label = { Text(protection) })
+            }
+        }
+        Text("DEX 还原位置", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+        Text(entry.dexLocation, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("推荐链路", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+        Text(entry.chain.joinToString(" → "), style = MaterialTheme.typography.bodySmall)
+        Text("脚本：${DexForgeCatalog.scriptEntry(entry.script).title}", style = MaterialTheme.typography.bodySmall)
+        Text(entry.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            FilterChip(
+                selected = false,
+                enabled = false,
+                onClick = {},
+                label = { Text(if (entry.engineId == DexForgeEngine.DEEP.id) "DEEP 优先" else DexForgeEngine.fromId(entry.engineId).label) }
+            )
+            FilterChip(selected = false, enabled = false, onClick = {}, label = { Text("+ ${entry.waitBonusSec}s 等待") })
+            Button(onClick = onApply) { Text("用此厂商链路") }
+        }
+    }
+}
+
+@Composable
+private fun StepperRow(
+    title: String,
+    subtitle: String,
+    value: Int,
+    unit: String,
+    min: Int,
+    max: Int,
+    step: Int,
+    onChange: (Int) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            OutlinedButton(onClick = { onChange((value - step).coerceIn(min, max)) }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+                Text("−")
+            }
+            Text("$value $unit", style = MaterialTheme.typography.bodyMedium)
+            OutlinedButton(onClick = { onChange((value + step).coerceIn(min, max)) }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+                Text("+")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClickableSettingsRow(
+    title: String,
+    subtitle: String,
+    trailing: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = Spacing.sm),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        TextButton(onClick = onClick) { Text(trailing) }
+    }
+}
 @Composable
 private fun RootStatusCard(
     status: RootDeviceStatus?,
@@ -529,108 +860,38 @@ private fun SettingSwitch(title: String, checked: Boolean, onChange: (Boolean) -
 
 @Composable
 private fun FridaWizardPanel(
-    state: DexForgeFridaSetupResult?,
     rootReady: Boolean,
     runtimes: List<TerminalRuntime>
 ) {
-    val uriHandler = LocalUriHandler.current
-    val fridaVersion = state?.selectedVersion?.ifBlank { state.serverVersion }
-        ?.ifBlank { DexForgeFridaEngine.BUNDLED_FRIDA_VERSION }
-        ?: DexForgeFridaEngine.BUNDLED_FRIDA_VERSION
-    val archLabel = state?.arch?.ifBlank { "arm64" } ?: "arm64"
-    val detectedServerVersion = state?.serverVersion.orEmpty()
-    val versionNote = when {
-        detectedServerVersion.isNotBlank() ->
-            "检测到已有 frida-server $detectedServerVersion；frida-inject 和 Python frida 绑定跟随这个版本，避免 server 与客户端版本错配。"
-        else ->
-            "未检测到已有 server；向导使用默认 Frida $fridaVersion，下载文件跟随这个版本；Python 绑定在终端内用同版本 devkit 本地生成并对齐该版本。"
-    }
+    val fridaVersion = DexForgeFridaEngine.BUNDLED_FRIDA_VERSION
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        if (state == null) {
-            Text(
-                "Python frida 绑定部署在 Termux-X、官方 Termux 或 ZeroTermux 内；frida-server、frida-inject 是 Android 原生二进制，可放在 /data/local/tmp，也可放在终端 usr/bin。下面每张卡片单独检测该终端内的 python3、frida 绑定和客户端二进制。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                "缺少 Python 宿主时，Root 内存雕刻和原生 frida-inject 通道仍可独立工作；缺少 CLI/inject 入口时不能发起 Hook。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (!rootReady) {
-                Text("读取终端私有前缀和 /data/local/tmp 需要 Root；未 Root 时请继续使用内存扫描或备用静态提取。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            }
-            TerminalRuntimePanel(runtimes, fridaVersion)
-            return
-        }
-
+        HorizontalDivider()
         Text(
-            state.title,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            color = if (state.ok) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error
+            "Frida 终端部署",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold
         )
-        Text(state.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(versionNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-        if (state.deviceAbi.isNotBlank() || state.selectedVersion.isNotBlank()) {
+        Text(
+            "Python frida 绑定只需在 Termux-X、官方 Termux 或 ZeroTermux 任一终端内完成；frida-server 与 frida-inject 是 Android 原生二进制，可放在 /data/local/tmp 或终端 usr/bin。下面每张卡片分别显示终端安装状态、Python 宿主部署状态和原生客户端检测结果。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (!rootReady) {
             Text(
-                "ABI：${state.deviceAbi.ifBlank { "未知" }} · 架构：${state.arch.ifBlank { "未知" }}",
-                style = MaterialTheme.typography.bodySmall
-            )
-            Text(
-                "匹配版本：${state.selectedVersion.ifBlank { "未知" }} · server 版本：${state.serverVersion.ifBlank { "未读取" }}",
+                "读取终端私有前缀和 /data/local/tmp 需要 Root；未 Root 时请继续使用内存扫描或备用静态提取。",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.error
             )
         }
-
-        if (state.releaseUrl.isNotBlank()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
-                Text("官方发布页", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(onClick = { uriHandler.openUri(state.releaseUrl) }) { Text("打开") }
-            }
-        }
-        FridaAssetRow(
-            label = "frida-server",
-            version = fridaVersion,
-            arch = archLabel,
-            sourceUrl = state.serverUrl
-        )
-        FridaAssetRow(
-            label = "frida-inject",
-            version = fridaVersion,
-            arch = archLabel,
-            sourceUrl = state.injectUrl
-        )
-        if (state.logs.isNotEmpty()) {
-            Text("向导日志", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
-            SelectionContainer {
-                Text(
-                    state.logs.joinToString("\n"),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
         TerminalRuntimePanel(runtimes, fridaVersion)
-
-        Text("手动备用步骤", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
-        val archLabel = state.arch.ifBlank { "arm64" }
-        val versionLabel = fridaVersion
-        val steps = listOf(
-            "1. 确认架构：${state.deviceAbi.ifBlank { "arm64-v8a" }} → $archLabel；本 App 安装包只含 arm64-v8a。",
-            "2. 打开官方发布页，下载 frida-inject-$versionLabel-android-$archLabel.xz；若 server 也缺失，再下载同名 frida-server .xz。",
-            "3. 解压 .xz，把解压后的 frida-inject 放到 /data/local/tmp/；frida-server 也放到同一目录。",
-            "4. 将权限设为可执行（755），回到本页点“检测”。",
-            "5. Termux-X / ZeroTermux / Termux 的原生前缀都会被通配扫描：/data/data/*/files/usr/bin；里面的 frida、frida-inject、python3 都会被识别。",
-            "6. 如果 Frida 工具装在 Kali/proot 容器内部，通常不能直接 Hook 手机宿主 App；这种情况优先使用向导下载 Android 原生 frida-inject。",
-            "7. Python 宿主是可选接收端：Termux 无官方 PyPI frida wheel；如需手动安装，使用与 server/inject 同版本的 Android devkit 和 frida-python 绑定生成器。Python 宿主不可用时，Root 内存雕刻和原生 frida-inject 通道仍可独立工作。"
+        Text(
+            "Python 宿主不可用时，Root 内存雕刻和原生 frida-inject 通道仍可独立工作。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        steps.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
+
 
 @Composable
 private fun TerminalRuntimePanel(runtimes: List<TerminalRuntime>, fridaVersion: String) {
@@ -713,28 +974,28 @@ private fun TerminalRuntimeCard(
             OutlinedButton(
                 modifier = Modifier.weight(1f),
                 enabled = runtime.installed && runtime.launchable,
-                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp),
+                contentPadding = PaddingValues(horizontal = 1.dp, vertical = 2.dp),
                 onClick = { DexForgeTerminalRuntimes.launch(context, runtime) }
             ) {
                 CompactButtonText("启动")
             }
             OutlinedButton(
                 modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp),
+                contentPadding = PaddingValues(horizontal = 1.dp, vertical = 2.dp),
                 onClick = { uriHandler.openUri(runtime.downloadUrl) }
             ) {
                 CompactButtonText("下载")
             }
             TextButton(
                 modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp),
+                contentPadding = PaddingValues(horizontal = 1.dp, vertical = 2.dp),
                 onClick = { uriHandler.openUri(runtime.sourceUrl) }
             ) {
                 CompactButtonText("源码")
             }
             OutlinedButton(
-                modifier = Modifier.weight(1.45f),
-                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp),
+                modifier = Modifier.weight(1.35f),
+                contentPadding = PaddingValues(horizontal = 1.dp, vertical = 2.dp),
                 onClick = onToggle
             ) {
                 CompactButtonText(if (expanded) "收起(可展开)" else "部署指导(可展开)")
@@ -769,12 +1030,13 @@ private fun TerminalRuntimeStatus(runtime: TerminalRuntime) {
     val statusText = when {
         !runtime.installed -> "终端未安装；部署命令暂不可用"
         runtime.hasHost -> "Python 宿主部署完成 · frida ${runtime.hostVersion}"
+        runtime.hasTerminalClient -> "原生客户端已部署：server / cli / inject"
         runtime.hasHostPython -> "部署未完成：python3 已找到，frida 绑定导入失败"
-        else -> "部署未完成：缺少 python3 或 frida 绑定"
+        else -> "部署未完成：缺少 python3、frida 绑定或原生客户端"
     }
     val statusColor = when {
         !runtime.installed -> MaterialTheme.colorScheme.error
-        runtime.hasHost -> MaterialTheme.colorScheme.primary
+        runtime.hasHost || runtime.hasTerminalClient -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.error
     }
     Text(statusText, style = MaterialTheme.typography.bodySmall, color = statusColor)
@@ -795,10 +1057,10 @@ private fun TerminalRuntimeStatus(runtime: TerminalRuntime) {
 private fun CompactButtonText(label: String) {
     Text(
         label,
-        fontSize = 11.sp,
-        lineHeight = 13.sp,
-        maxLines = 1,
-        softWrap = false
+        fontSize = 10.sp,
+        lineHeight = 12.sp,
+        maxLines = 2,
+        softWrap = true
     )
 }
 
@@ -814,25 +1076,6 @@ private fun deploymentCommands(fridaVersion: String): List<String> = listOf(
     "FRIDA_VERSION=$fridaVersion FRIDA_CORE_DEVKIT=\$HOME/frida-devkit pip install .",
     "python3 -c \"import frida; print(frida.__version__)\""
 )
-
-@Composable
-private fun FridaAssetRow(label: String, version: String, arch: String, sourceUrl: String) {
-    val uriHandler = LocalUriHandler.current
-    val fileName = "$label-$version-android-$arch.xz"
-    val url = DexForgeFridaEngine.releaseAssetUrl(label, version, arch)
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            SelectionContainer { Text(fileName, style = MaterialTheme.typography.bodySmall) }
-            if (sourceUrl.isNotBlank()) {
-                Text("向导来源：$sourceUrl", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        OutlinedButton(onClick = { uriHandler.openUri(url) }) { Text("下载") }
-    }
-}
 
 @Composable
 private fun CommandCopyRow(command: String, copied: Boolean, onCopy: (String) -> Unit) {

@@ -65,10 +65,6 @@ object DexForgeRunner {
         DexForgeFridaEngine.detect()
     }
 
-    suspend fun setupFrida(context: Context): DexForgeFridaSetupResult = withContext(Dispatchers.IO) {
-        DexForgeFridaEngine.setup(context)
-    }
-
     suspend fun inspectTerminalRuntimes(runtimes: List<TerminalRuntime>): List<TerminalRuntime> =
         withContext(Dispatchers.IO) {
             DexForgeFridaEngine.inspectTerminalRuntimes(runtimes)
@@ -342,7 +338,9 @@ object DexForgeRunner {
             rounds = request.rounds,
             maxScanMb = request.maxScanMb,
             launchIfNeeded = request.launchIfNeeded,
-            log = log
+            log = log,
+            strongCapture = request.strongCapture,
+            pollIntervalMs = request.pollIntervalMs
         )
         if (!initialDeep && scanner.dexFiles.isEmpty()) {
             log.warn("基础 maps 扫描为空，补跑深度匿名内存扫描")
@@ -354,7 +352,9 @@ object DexForgeRunner {
                 rounds = request.rounds,
                 maxScanMb = request.maxScanMb,
                 launchIfNeeded = request.launchIfNeeded,
-                log = log
+                log = log,
+                strongCapture = request.strongCapture,
+                pollIntervalMs = request.pollIntervalMs
             )
         }
         if (scanner.dexFiles.isNotEmpty()) {
