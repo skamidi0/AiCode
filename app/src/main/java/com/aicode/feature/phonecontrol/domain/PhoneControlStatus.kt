@@ -100,6 +100,15 @@ class PhoneControlStatus @Inject constructor() {
         _state.value = prev.copy(takeover = false)
     }
 
+    /** 停止本轮手机操控：结束 AI 操作并隐藏操控悬浮件。 */
+    fun stopControl() {
+        _state.value = State(
+            finished = true,
+            resultSummary = "已停止手机操控",
+            success = false
+        )
+    }
+
     fun isTakeover(): Boolean = _state.value.takeover
 
     /** 清空本轮手机控制状态。 */

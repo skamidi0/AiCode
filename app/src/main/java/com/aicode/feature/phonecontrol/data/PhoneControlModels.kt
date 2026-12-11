@@ -81,6 +81,10 @@ data class PhoneControlSettings(
     val overlayX: Int = -1,
     /** 悬浮球 / 面板上次停留的纵坐标；-1 表示未持久化，使用默认位置。 */
     val overlayY: Int = -1,
+    /** AI 操控小圆点上次停留的横坐标；-1 表示未持久化。 */
+    val phoneDotX: Int = -1,
+    /** AI 操控小圆点上次停留的纵坐标；-1 表示未持久化。 */
+    val phoneDotY: Int = -1,
     /** 「不碰」应用包名集合。 */
     val denyPackages: Set<String> = DEFAULT_DENY_PACKAGES,
     /** 「每步确认」应用包名集合。 */
