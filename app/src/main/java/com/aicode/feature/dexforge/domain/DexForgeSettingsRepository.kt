@@ -42,6 +42,10 @@ class DexForgeSettingsRepository(context: Context) {
         get() = prefs.getInt(KEY_MAX_SCAN_MB, 128).coerceIn(16, 1024)
         set(value) = prefs.edit().putInt(KEY_MAX_SCAN_MB, value.coerceIn(16, 1024)).apply()
 
+    var fridaScript: String
+        get() = prefs.getString(KEY_FRIDA_SCRIPT, DexForgeFridaEngine.SCRIPT_NAMES.first()).orEmpty()
+        set(value) = prefs.edit().putString(KEY_FRIDA_SCRIPT, value).apply()
+
     fun toRequest(packageName: String): DexForgeRequest = DexForgeRequest(
         packageName = packageName,
         engine = DexForgeEngine.fromId(engine),
@@ -51,7 +55,8 @@ class DexForgeSettingsRepository(context: Context) {
         export = export,
         dumpSo = dumpSo,
         maxScanMb = maxScanMb,
-        includeSystemApps = includeSystemApps
+        includeSystemApps = includeSystemApps,
+        fridaScript = fridaScript
     )
 
     private companion object {
@@ -64,5 +69,6 @@ class DexForgeSettingsRepository(context: Context) {
         const val KEY_SO = "dexforge_dump_so"
         const val KEY_SYSTEM = "dexforge_include_system_apps"
         const val KEY_MAX_SCAN_MB = "dexforge_max_scan_mb"
+        const val KEY_FRIDA_SCRIPT = "dexforge_frida_script"
     }
 }

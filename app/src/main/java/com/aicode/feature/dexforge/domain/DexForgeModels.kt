@@ -5,7 +5,7 @@ import java.io.File
 /**
  * DEXFORGE 接入 AiCode 后的领域模型。
  *
- * Root 内存 maps 雕刻为主；APK 静态提取只是免 Root 备用通道。Frida 脚本保留在 assets 中供二期注入使用。
+ * Root 内存 maps 雕刻为主；APK 静态提取只是免 Root 备用通道。Frida 客户端检测、脚本推送与注入在设备已有客户端时执行，无产物回退内存雕刻。
  */
 enum class DexForgeEngine(
     val id: String,
@@ -43,8 +43,8 @@ enum class DexForgeEngine(
         "复制 APK 内和运行时映射到的 native .so，供 IDA 等原生分析。"
     ),
     FRIDA(
-        "frida", "Frida 脚本（二期）", true, true,
-        "通过脚本 Hook ClassLoader；frida-server 检测、脚本推送和注入能力二期接入。"
+        "frida", "Frida 脚本", true, true,
+        "检测 frida-server / CLI / frida-inject，推送内置脚本并 Hook ClassLoader；Frida 客户端不可用时回退 Root 内存引擎。"
     );
 
     companion object {
@@ -92,8 +92,39 @@ data class DexForgeRequest(
     val export: Boolean = true,
     val dumpSo: Boolean = false,
     val maxScanMb: Int = 128,
-    val includeSystemApps: Boolean = false
+    val includeSystemApps: Boolean = false,
+    val fridaScript: String = "01_universal_dexdump.js"
 )
+
+data class DexForgeFridaEnv(
+    val serverPath: String = "",
+    val cliPath: String = "",
+    val injectPath: String = "",
+    val running: Boolean = false,
+    val version: String = ""
+) {
+    val hasServer: Boolean get() = serverPath.isNotBlank()
+    val hasCli: Boolean get() = cliPath.isNotBlank()
+    val hasInject: Boolean get() = injectPath.isNotBlank()
+    val usable: Boolean get() = hasServer && (hasCli || hasInject)
+
+    val summary: String
+        get() = buildString {
+            if (!hasServer && !hasCli && !hasInject) {
+                append("未安装 Frida 环境")
+                return@buildString
+            }
+            append(if (hasServer) "server ✓" else "server ✗")
+            append(" · ")
+            append(when {
+                hasCli -> "cli ✓"
+                hasInject -> "inject ✓"
+                else -> "cli ✗"
+            })
+            if (running) append(" · 运行中")
+            if (version.isNotBlank()) append(" · ").append(version)
+        }
+}
 
 data class DexForgeResult(
     val ok: Boolean,
@@ -106,7 +137,8 @@ data class DexForgeResult(
     val logs: List<String> = emptyList(),
     val rootReady: Boolean = false,
     val engineLabel: String = "",
-    val exportedDir: String? = null
+    val exportedDir: String? = null,
+    val fridaEnv: DexForgeFridaEnv? = null
 )
 
 data class DexForgeUpstreamChange(

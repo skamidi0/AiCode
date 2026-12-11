@@ -36,6 +36,8 @@ import androidx.compose.ui.unit.dp
 import com.aicode.core.theme.Spacing
 import com.aicode.feature.dexforge.domain.DexForgeAppInfo
 import com.aicode.feature.dexforge.domain.DexForgeEngine
+import com.aicode.feature.dexforge.domain.DexForgeFridaEngine
+import com.aicode.feature.dexforge.domain.DexForgeFridaEnv
 import com.aicode.feature.dexforge.domain.DexForgeRequest
 import com.aicode.feature.dexforge.domain.DexForgeResult
 import com.aicode.feature.dexforge.domain.DexForgeRunner
@@ -68,6 +70,9 @@ fun DexForgeSection() {
     var dumpSo by remember { mutableStateOf(settings.dumpSo) }
     var includeSystem by remember { mutableStateOf(settings.includeSystemApps) }
     var maxScanMb by remember { mutableStateOf(settings.maxScanMb) }
+    var fridaScript by remember { mutableStateOf(settings.fridaScript.ifBlank { DexForgeFridaEngine.SCRIPT_NAMES.first() }) }
+    var fridaEnv by remember { mutableStateOf<DexForgeFridaEnv?>(null) }
+    var detectingFrida by remember { mutableStateOf(false) }
     var busyLabel by remember { mutableStateOf("") }
     var result by remember { mutableStateOf<DexForgeResult?>(null) }
     var upstream by remember { mutableStateOf<DexForgeUpstreamResult?>(null) }
@@ -97,6 +102,7 @@ fun DexForgeSection() {
         settings.dumpSo = dumpSo
         settings.includeSystemApps = includeSystem
         settings.maxScanMb = maxScanMb
+        settings.fridaScript = fridaScript
     }
 
     fun refreshTarget() {
@@ -121,7 +127,7 @@ fun DexForgeSection() {
     ) {
         Text("DEXFORGE 脱壳工作台", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
         Text(
-            "Root maps 内存雕刻为主，配合私有目录、VDEX/OAT 与 SO 转储。APK 静态提取只是免 Root 备用通道；加固样本通常只能拿到壳 DEX。Frida 脚本已打包，注入能力放到二期。",
+            "Root maps 内存雕刻为主，配合私有目录、VDEX/OAT 与 SO 转储。APK 静态提取只是免 Root 备用通道；加固样本通常只能拿到壳 DEX。Frida 检测设备已有 server/CLI/inject 并推送脚本，无产物时回退内存雕刻。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -166,7 +172,7 @@ fun DexForgeSection() {
         } else {
             val filtered = apps.filter { app ->
                 query.isBlank() || app.label.contains(query, true) || app.packageName.contains(query, true)
-            }.take(60)
+            }.take(3)
             Text(
                 "共 ${apps.size} 个应用，当前显示 ${filtered.size} 个",
                 style = MaterialTheme.typography.bodySmall,
@@ -234,7 +240,7 @@ fun DexForgeSection() {
             DexForgeEngine.entries.forEach { engine ->
                 FilterChip(
                     selected = selectedEngine == engine,
-                    enabled = busyLabel.isBlank() && engine != DexForgeEngine.FRIDA,
+                    enabled = busyLabel.isBlank(),
                     onClick = { selectedEngine = engine },
                     label = { Text(engine.label) }
                 )
@@ -257,6 +263,45 @@ fun DexForgeSection() {
         if (selectedEngine == DexForgeEngine.APK) {
             Text(
                 "备用静态提取：未 Root 或内存扫描失败时使用；加固包通常只能解出壳 DEX，业务 DEX 需要 Root 内存引擎。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (selectedEngine == DexForgeEngine.FRIDA) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                Text("Frida 环境", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                Text(
+                    fridaEnv?.summary ?: "尚未检测",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(
+                    enabled = !detectingFrida,
+                    onClick = {
+                        scope.launch {
+                            detectingFrida = true
+                            fridaEnv = DexForgeRunner.detectFridaEnv()
+                            detectingFrida = false
+                        }
+                    }
+                ) { Text(if (detectingFrida) "检测中…" else "检测") }
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+            ) {
+                DexForgeFridaEngine.SCRIPT_NAMES.forEach { name ->
+                    FilterChip(
+                        selected = fridaScript == name,
+                        enabled = busyLabel.isBlank(),
+                        onClick = { fridaScript = name },
+                        label = { Text(name.substringBefore('.')) }
+                    )
+                }
+            }
+            Text(
+                "脚本通过 send() 回传的 DEX/SO 需要外部宿主（Python frida + dexforge_host.py）接收落盘；APK 内不保存二进制消息，Frida 执行后会继续 Root 内存雕刻兜底。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -323,9 +368,11 @@ fun DexForgeSection() {
                             launchIfNeeded = launchIfNeeded,
                             export = export,
                             dumpSo = dumpSo,
-                            maxScanMb = maxScanMb
+                            maxScanMb = maxScanMb,
+                            fridaScript = fridaScript
                         )
                         result = DexForgeRunner.run(context, request)
+                        fridaEnv = result?.fridaEnv ?: fridaEnv
                         targetStatus = DexForgeRunner.inspectTarget(context, packageName.trim())
                         busyLabel = ""
                     }
@@ -474,7 +521,7 @@ private fun UpstreamPanel(state: DexForgeUpstreamResult) {
                 }
             }
             if (state.changedScripts.isNotEmpty()) {
-                Text("变更 Frida 脚本：${state.changedScripts.size}", style = MaterialTheme.typography.bodySmall)
+                Text("变更 Frida 脚本 / 宿主：${state.changedScripts.size}", style = MaterialTheme.typography.bodySmall)
                 state.changedScripts.take(10).forEach { change ->
                     Text("· ${change.path}${if (change.note.isNotBlank()) "（${change.note}）" else ""}", style = MaterialTheme.typography.bodySmall)
                 }
@@ -501,6 +548,7 @@ private fun ResultPanel(result: DexForgeResult) {
         )
         result.outDir?.let { Text("输出目录：$it", style = MaterialTheme.typography.bodySmall) }
         result.exportedDir?.let { Text("外部副本：$it", style = MaterialTheme.typography.bodySmall) }
+        result.fridaEnv?.let { Text("Frida：${it.summary}", style = MaterialTheme.typography.bodySmall) }
         Text("DEX：${result.dexFiles.size} 个；SO：${result.soFiles.size} 个", style = MaterialTheme.typography.bodySmall)
 
         if (result.dexFiles.isNotEmpty()) {

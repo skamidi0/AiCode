@@ -6,6 +6,7 @@ import com.aicode.feature.root.domain.RootShell
 import com.aicode.feature.unpack.UnpackAppInfo
 import com.aicode.feature.unpack.UnpackEngine
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
@@ -60,6 +61,10 @@ object DexForgeRunner {
         }.isSuccess
     }
 
+    suspend fun detectFridaEnv(): DexForgeFridaEnv = withContext(Dispatchers.IO) {
+        DexForgeFridaEngine.detect()
+    }
+
     suspend fun run(context: Context, request: DexForgeRequest): DexForgeResult = withContext(Dispatchers.IO) {
         val log = DexForgeRunLog()
         val pkg = request.packageName.trim()
@@ -103,22 +108,13 @@ object DexForgeRunner {
             DexForgeEngine.FILES -> runPrivateFiles(pkg, outDir, request, log)
             DexForgeEngine.VDEX -> runVdex(pkg, outDir, request, log)
             DexForgeEngine.SO -> runSo(context, apks, pkg, outDir, request, log)
-            DexForgeEngine.FRIDA -> DexForgeResult(
-                ok = false,
-                title = "Frida 模式二期接入",
-                detail = "Frida 脚本已随 APK 打包；脚本注入、frida-server 检测和挂载放到二期。一期请选择 Root 原生引擎；静态提取仅作为备用兜底。",
-                outDir = outDir.absolutePath,
-                logs = log.snapshot(),
-                rootReady = rootReady,
-                engineLabel = request.engine.label
-            )
+            DexForgeEngine.FRIDA -> runFrida(context, pkg, outDir, request, rootReady, log)
         }
 
         val dexFiles = collectFiles(outDir, listOf("dex", "vdex", "odex"))
         val soFiles = collectFiles(outDir, listOf("so"))
         val hasProduct = dexFiles.isNotEmpty() || soFiles.isNotEmpty()
-        val productExpected = request.engine != DexForgeEngine.FRIDA
-        val effectiveOk = result.ok && (!productExpected || hasProduct)
+        val effectiveOk = result.ok && hasProduct
         val report = writeReport(outDir, request, packers, result, dexFiles, soFiles, log)
         val exported = if (request.export) {
             UnpackEngine.exportToExternal(context, outDir, "dexforge-${safeName(pkg)}-$stamp")
@@ -133,6 +129,7 @@ object DexForgeRunner {
             logs = log.snapshot(),
             rootReady = rootReady,
             exportedDir = exported?.absolutePath,
+            fridaEnv = result.fridaEnv,
             detail = buildString {
                 appendLine(result.detail.trim())
                 appendLine()
@@ -140,6 +137,115 @@ object DexForgeRunner {
                 appendLine()
                 append(log.tail(80))
             }.trim()
+        )
+    }
+
+    private suspend fun runFrida(
+        context: Context,
+        pkg: String,
+        outDir: File,
+        request: DexForgeRequest,
+        rootReady: Boolean,
+        log: DexForgeRunLog
+    ): DexForgeResult {
+        val scriptName = request.fridaScript.trim().ifBlank { DexForgeFridaEngine.SCRIPT_NAMES.first() }
+        val validatedScript = DexForgeFridaEngine.SCRIPT_NAMES.firstOrNull { it == scriptName }
+            ?: DexForgeFridaEngine.SCRIPT_NAMES.first()
+
+        log.info("检测 Frida 环境")
+        val detected = DexForgeFridaEngine.detect()
+        log.info("Frida 环境：${detected.summary}")
+        if (!detected.usable) {
+            val detail = buildString {
+                appendLine("未检测到可用 Frida 客户端。需要 frida-server，以及 frida CLI 或 frida-inject 之一。")
+                appendLine("server：${detected.serverPath.ifBlank { "未找到" }}")
+                appendLine("cli：${detected.cliPath.ifBlank { "未找到" }}")
+                appendLine("inject：${detected.injectPath.ifBlank { "未找到" }}")
+                append("可在 Termux 安装 frida-tools，或将 frida-server / frida-inject 放到 /data/local/tmp；脚本模式失败后可选择 Root 原生内存引擎。")
+            }
+            return DexForgeResult(
+                ok = false,
+                title = "Frida 环境不可用",
+                detail = detail,
+                logs = log.snapshot(),
+                rootReady = rootReady,
+                engineLabel = request.engine.label,
+                fridaEnv = detected
+            )
+        }
+
+        val env = DexForgeFridaEngine.ensureServer(detected)
+        if (!env.running) {
+            return DexForgeResult(
+                ok = false,
+                title = "frida-server 未运行",
+                detail = "已找到 server：${env.serverPath}，但启动后仍未检测到进程；请检查 SELinux、二进制架构和日志。",
+                logs = log.snapshot(),
+                rootReady = rootReady,
+                engineLabel = request.engine.label,
+                fridaEnv = env
+            )
+        }
+
+        var pid = runningPids(pkg).firstOrNull()
+        if (pid == null && request.launchIfNeeded) {
+            log.info("目标未运行，等待启动窗口")
+            launchTarget(context, pkg)
+            delay((request.waitSeconds.coerceIn(1, 30) * 1000L))
+            pid = runningPids(pkg).firstOrNull()
+        }
+        if (pid == null && !env.hasCli) {
+            return DexForgeResult(
+                ok = false,
+                title = "目标进程不存在",
+                detail = "frida-inject 需要已运行的 PID；请先启动目标应用，或安装 frida CLI 使用 spawn 模式。",
+                logs = log.snapshot(),
+                rootReady = rootReady,
+                engineLabel = request.engine.label,
+                fridaEnv = env
+            )
+        }
+
+        val localScript = DexForgeFridaEngine.writeScript(context, validatedScript) ?: File("")
+        if (!localScript.exists()) {
+            return DexForgeResult(
+                ok = false,
+                title = "Frida 脚本写入失败",
+                detail = "内置脚本 $validatedScript 无法复制到应用缓存目录。",
+                logs = log.snapshot(),
+                rootReady = rootReady,
+                engineLabel = request.engine.label,
+                fridaEnv = env
+            )
+        }
+        val remoteScript = DexForgeFridaEngine.pushScript(localScript, validatedScript)
+        if (remoteScript.isBlank()) {
+            return DexForgeResult(
+                ok = false,
+                title = "Frida 脚本推送失败",
+                detail = "脚本无法复制到 /data/local/tmp；请确认 Root 可写该目录。",
+                logs = log.snapshot(),
+                rootReady = rootReady,
+                engineLabel = request.engine.label,
+                fridaEnv = env
+            )
+        }
+
+        log.info("注入脚本：$validatedScript（PID：${pid ?: "spawn"}）")
+        val injectOutput = DexForgeFridaEngine.inject(
+            packageName = pkg,
+            pid = pid ?: -1,
+            remoteScript = remoteScript,
+            env = env,
+            timeoutSeconds = request.waitSeconds + 10
+        )
+        log.raw(injectOutput.takeLast(1_200))
+
+        log.warn("Frida 脚本产物依赖宿主消息通道；本端继续执行 Root 内存雕刻兜底")
+        val memory = runMemory(context, pkg, outDir, request, rootReady, log)
+        memory.copy(
+            title = if (memory.title.isBlank()) "Frida 注入完成" else "Frida 注入完成；${memory.title}",
+            fridaEnv = env
         )
     }
 

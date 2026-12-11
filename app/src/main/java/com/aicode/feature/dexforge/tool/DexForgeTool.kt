@@ -25,8 +25,9 @@ class DexForgeTool @Inject constructor(
     override val name = "DexForgeDump"
 
     override val description =
-        "DEXFORGE Root 内存/目录 DEX 脱壳工具。mapping/deep/files/vdex/so 需要 Root；apk 仅为免 Root 备用静态提取，" +
-            "加固样本通常只能拿到壳 DEX，不适合作为主力脱壳；Frida 模式二期接入。返回输出目录、DEX/SO 文件清单、SHA-256、壳特征与运行日志。目标应是自己拥有或已授权的样本。"
+        "DEXFORGE Root 内存/目录 DEX 脱壳工具；frida 检测设备上已存在的 frida-server/CLI/inject 并推送内置脚本，" +
+            "Frida 无产物时回退 Root 内存雕刻。mapping/deep/files/vdex/so/frida 需要 Root；apk 仅为免 Root 备用静态提取，" +
+            "加固样本通常只能拿到壳 DEX，不适合作为主力脱壳。返回输出目录、DEX/SO 文件清单、SHA-256、壳特征与运行日志。目标应是自己拥有或已授权的样本。"
 
     override val capabilities = setOf(ToolCapability.EXECUTE_COMMANDS)
     override val permissionPolicy = ToolPermissionPolicy.ASK
@@ -41,7 +42,13 @@ class DexForgeTool @Inject constructor(
         "engine" to ToolParameter(
             name = "engine",
             type = ParameterType.STRING,
-            description = "auto | mapping | deep | files | vdex | apk | so；apk 是备用静态提取，frida 为二期占位，默认 auto",
+            description = "auto | mapping | deep | files | vdex | apk | so | frida；apk 是备用静态提取，frida 需要设备已有客户端，默认 auto",
+            required = false
+        ),
+        "fridaScript" to ToolParameter(
+            name = "fridaScript",
+            type = ParameterType.STRING,
+            description = "Frida 脚本文件名：01_universal_dexdump.js（默认）、02_loader_hook.js、03_packer_360.js、04_so_dump.js、05_antidetect.js、06_vendor_stub.js",
             required = false
         ),
         "waitSeconds" to ToolParameter(
@@ -95,7 +102,8 @@ class DexForgeTool @Inject constructor(
             launchIfNeeded = args.booleanOrNull("launch") ?: true,
             export = args.booleanOrNull("export") ?: true,
             dumpSo = args.booleanOrNull("dumpSo") ?: false,
-            maxScanMb = (args.intOrNull("maxScanMb") ?: 128).coerceIn(16, 1024)
+            maxScanMb = (args.intOrNull("maxScanMb") ?: 128).coerceIn(16, 1024),
+            fridaScript = args["fridaScript"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
         )
 
         val result = DexForgeRunner.run(context, request)
@@ -117,6 +125,7 @@ class DexForgeTool @Inject constructor(
         appendLine("Root：${if (result.rootReady) "已就绪" else "未使用/未就绪"}")
         result.outDir?.let { appendLine("输出目录：$it") }
         result.exportedDir?.let { appendLine("外部副本：$it") }
+        result.fridaEnv?.let { appendLine("Frida：${it.summary}") }
         appendLine("DEX 数量：${result.dexFiles.size}")
         result.dexFiles.forEach {
             appendLine("- ${it.relativePath} | ${it.sizeBytes / 1024} KB | ${it.sha256.take(16)}…")

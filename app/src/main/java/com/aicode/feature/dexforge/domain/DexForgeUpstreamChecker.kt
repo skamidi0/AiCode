@@ -37,7 +37,8 @@ object DexForgeUpstreamChecker {
         "assets/scripts/03_packer_360.js" to "d41c679e9ba5dcb0f88cd9d37b15a72a4c1d379fe9ee1bc7c2ad56f85db2ac49",
         "assets/scripts/04_so_dump.js" to "98d9684ec2c64ca9c03432c81a1e8416a5ee2276093435611174d5df28bd2579",
         "assets/scripts/05_antidetect.js" to "527c42b3c7b29d622d9f8cf752f4fadc380caf146cb025afb76ea44d73b29bf8",
-        "assets/scripts/06_vendor_stub.js" to "0e78dc019b650f7a21e979b96db80ea80e25c717d0ce40f6bf795ed39844f8d0"
+        "assets/scripts/06_vendor_stub.js" to "0e78dc019b650f7a21e979b96db80ea80e25c717d0ce40f6bf795ed39844f8d0",
+        "assets/tools/dexforge_host.py" to "8ebb18ad625117f5c7ce593ea0e6b5890cf1ed9ceee9fe62f2d87b1785cef118"
     )
 
     suspend fun check(): DexForgeUpstreamResult = withContext(Dispatchers.IO) {
