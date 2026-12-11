@@ -179,7 +179,10 @@ class AgentOverlayService : Service() {
             phoneStatus.state.collectLatest { renderPhone(it) }
         }
         scope.launch {
-            overlayChatBus.state.collectLatest { renderChat() }
+            overlayChatBus.state.collectLatest {
+                renderChat()
+                if (activeTab == TAB_APPROVAL) renderAgent(agentStatus.state.value)
+            }
         }
     }
 
@@ -839,6 +842,21 @@ class AgentOverlayService : Service() {
                 }
                 container.addView(sessionHeader)
                 running.entries.take(8).forEach { entry -> addDetailRow(container, entry) }
+            }
+            if (state.running.isEmpty()) {
+                overlayChatBus.state.value.lastOrNull { line ->
+                    line.kind == OverlayChatBus.KIND_MESSAGE && line.role == OverlayChatBus.ROLE_ASSISTANT
+                }?.let { assistantLine ->
+                    addDetailRow(
+                        container,
+                        AgentOverlayStatus.DetailEntry(
+                            id = assistantLine.id,
+                            kind = assistantLine.kind,
+                            title = assistantLine.title ?: "会话消息",
+                            detail = assistantLine.text
+                        )
+                    )
+                }
             }
         }
         panelPending?.text = if (state.pending.isEmpty()) {

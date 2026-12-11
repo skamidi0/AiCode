@@ -41,7 +41,10 @@ class OverlayChatBus @Inject constructor() {
         }
         val latestThinking = cleaned.lastOrNull { it.kind == KIND_THINKING }
         val latestTool = cleaned.lastOrNull { it.kind == KIND_TOOL }
-        val latestMessage = cleaned.lastOrNull { it.kind != KIND_THINKING && it.kind != KIND_TOOL }
+        // 审批/对话浮窗优先展示最近一条助手回复；用户消息只作为历史上下文，不能顶替 AI 的实时消息。
+        val latestAssistant = cleaned.lastOrNull { it.kind == KIND_MESSAGE && it.role == ROLE_ASSISTANT }
+        val latestMessage = latestAssistant
+            ?: cleaned.lastOrNull { it.kind != KIND_THINKING && it.kind != KIND_TOOL }
         _state.value = listOfNotNull(latestThinking, latestTool, latestMessage)
     }
 
@@ -54,5 +57,7 @@ class OverlayChatBus @Inject constructor() {
         const val KIND_THINKING = "THINKING"
         const val KIND_MESSAGE = "MESSAGE"
         const val KIND_TOOL = "TOOL"
+        const val ROLE_ASSISTANT = "助手"
+        const val ROLE_USER = "用户"
     }
 }

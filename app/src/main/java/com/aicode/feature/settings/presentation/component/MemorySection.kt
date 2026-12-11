@@ -373,11 +373,11 @@ private fun MemoryEditorDialog(
                     label = stringResource(R.string.memory_content),
                     placeholder = stringResource(R.string.memory_content_hint),
                     singleLine = false,
-                    maxLines = 8,
-                    minLines = 4,
+                    maxLines = 12,
+                    minLines = 8,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 120.dp)
+                        .heightIn(min = 220.dp)
                 )
             }
         },

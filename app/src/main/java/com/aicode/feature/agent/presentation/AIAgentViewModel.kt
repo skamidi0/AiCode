@@ -1710,7 +1710,7 @@ class AIAgentViewModel @Inject constructor(
                                 OverlayChatBus.OverlayChatLine(
                                     id = msg.id,
                                     kind = OverlayChatBus.KIND_MESSAGE,
-                                    role = "用户",
+                                    role = OverlayChatBus.ROLE_USER,
                                     title = "会话消息",
                                     text = msg.content,
                                     createdAt = msg.timestamp
@@ -1734,7 +1734,7 @@ class AIAgentViewModel @Inject constructor(
                                         OverlayChatBus.OverlayChatLine(
                                             id = msg.id,
                                             kind = OverlayChatBus.KIND_MESSAGE,
-                                            role = "助手",
+                                            role = OverlayChatBus.ROLE_ASSISTANT,
                                             title = "会话消息",
                                             text = msg.content,
                                             createdAt = msg.timestamp

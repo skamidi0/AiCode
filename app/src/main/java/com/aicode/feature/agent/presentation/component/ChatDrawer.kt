@@ -98,6 +98,7 @@ import com.aicode.core.ui.SegmentedTabs
 import com.aicode.core.ui.SelectionActionDangerButton
 import com.aicode.core.ui.rememberImeBottomInset
 import com.aicode.core.ui.rememberSaveableListSelectionState
+import com.aicode.feature.settings.data.local.DrawerPluginSectionStore
 import com.aicode.feature.settings.presentation.component.CollapsibleGroupHeader
 import com.aicode.feature.settings.presentation.component.ModelSearchField
 import com.aicode.feature.settings.presentation.component.SettingsDivider
@@ -249,7 +250,11 @@ fun ChatDrawerContent(
     var pendingExternalRename by remember { mutableStateOf<ExternalSessionSummary?>(null) }
     var menuExternalSession by remember { mutableStateOf<ExternalSessionSummary?>(null) }
     var showAllPlugins by remember { mutableStateOf(false) }
-    var pluginsExpanded by rememberSaveable { mutableStateOf(true) }
+    val context = LocalContext.current
+    val pluginSectionStore = remember { DrawerPluginSectionStore(context.applicationContext) }
+    var pluginsExpanded by rememberSaveable(pluginSectionStore) {
+        mutableStateOf(pluginSectionStore.isPluginSectionExpanded())
+    }
     val listState = rememberLazyListState()
 
     val allSessionIds: List<String> = remember(sessions, subSessionsByParent) {
@@ -393,7 +398,11 @@ fun ChatDrawerContent(
             CollapsibleGroupHeader(
                 text = stringResource(R.string.settings_plugins),
                 expanded = pluginsExpanded,
-                onToggle = { pluginsExpanded = !pluginsExpanded }
+                onToggle = {
+                    val nextExpanded = !pluginsExpanded
+                    pluginsExpanded = nextExpanded
+                    pluginSectionStore.savePluginSectionExpanded(nextExpanded)
+                }
             )
             AnimatedVisibility(
                 visible = pluginsExpanded,
