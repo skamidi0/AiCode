@@ -5,7 +5,6 @@ import android.os.Build
 import com.aicode.feature.root.domain.RootShell
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import org.tukaani.xz.XZInputStream
 import java.io.File
 import java.net.HttpURLConnection
@@ -20,10 +19,16 @@ import java.net.URL
 object DexForgeFridaEngine {
 
     const val RELEASE_PAGE_BASE = "https://github.com/frida/frida/releases/tag"
-    private const val RELEASE_API = "https://api.github.com/repos/frida/frida/releases/latest"
     private const val RELEASE_DOWNLOAD_BASE = "https://github.com/frida/frida/releases/download"
     const val BUNDLED_FRIDA_VERSION = "17.31.1"
     private const val BUNDLED_ARCH = "arm64"
+
+    /** 按 kind / 版本 / 架构生成官方 Release 资产地址；版本或架构为空时回退到内置 arm64 版本。 */
+    fun releaseAssetUrl(kind: String, version: String, arch: String): String {
+        val safeVersion = version.ifBlank { BUNDLED_FRIDA_VERSION }
+        val safeArch = arch.ifBlank { BUNDLED_ARCH }
+        return "$RELEASE_DOWNLOAD_BASE/$safeVersion/$kind-$safeVersion-android-$safeArch.xz"
+    }
 
     val SCRIPT_NAMES = listOf(
         "01_universal_dexdump.js",
@@ -133,22 +138,17 @@ object DexForgeFridaEngine {
             val deviceAbi = Build.SUPPORTED_ABIS.firstOrNull().orEmpty()
             val arch = deviceArch(deviceAbi)
             val serverVersion = versionOf(env.serverPath)
-            val selectedVersion = serverVersion.ifBlank { latestVersion(logs) }
-            if (selectedVersion.isBlank()) {
-                return@withContext failure(
-                    title = "无法确认 Frida 版本",
-                    detail = "未读取到已有 frida-server 版本，GitHub 版本接口也不可达。可手动打开官方发布页下载匹配 arm64 的 frida-inject。",
-                    env = env,
-                    logs = logs,
-                    deviceAbi = deviceAbi,
-                    arch = arch,
-                    releaseUrl = RELEASE_PAGE_BASE
-                )
+            // 已有 server 时沿用其版本，保证 CLI/inject/Python 与 server 同版本；未检测到 server 时使用内置固定版本。
+            val selectedVersion = serverVersion.ifBlank { BUNDLED_FRIDA_VERSION }
+            if (serverVersion.isNotBlank()) {
+                log("检测到已有 frida-server $serverVersion；客户端与 Python frida 模块跟随该版本")
+            } else {
+                log("未检测到 frida-server；使用内置 Frida $BUNDLED_FRIDA_VERSION")
             }
 
             val releaseUrl = "$RELEASE_PAGE_BASE/$selectedVersion"
-            var serverUrl = ""
-            var injectUrl = ""
+            var serverUrl = releaseAssetUrl("frida-server", selectedVersion, arch)
+            var injectUrl = releaseAssetUrl("frida-inject", selectedVersion, arch)
             var current = env
 
             if (installMissingServer && !current.hasServer) {
@@ -355,14 +355,6 @@ object DexForgeFridaEngine {
         val code = "import frida; print(getattr(frida, '__version__', ''))"
         val output = RootShell.run("${quote(pythonPath)} -c ${quote(code)} 2>/dev/null", 10_000L).output.trim()
         return output.lineSequence().firstOrNull { it.matches(Regex("\\d.*")) }.orEmpty()
-    }
-
-    private suspend fun latestVersion(logs: MutableList<String>): String = withContext(Dispatchers.IO) {
-        runCatching {
-            val text = httpGet(RELEASE_API).decodeToString()
-            JSONObject(text).optString("tag_name").removePrefix("v").trim()
-        }.onFailure { logs.add("获取最新版本失败：${it.message ?: it.javaClass.simpleName}") }
-            .getOrDefault("")
     }
 
     private suspend fun releaseBundledInject(

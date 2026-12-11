@@ -549,12 +549,21 @@ private fun FridaWizardPanel(
     runtimes: List<TerminalRuntime>
 ) {
     val uriHandler = LocalUriHandler.current
-    val fridaVersion = state?.selectedVersion?.ifBlank { DexForgeFridaEngine.BUNDLED_FRIDA_VERSION }
+    val fridaVersion = state?.selectedVersion?.ifBlank { state.serverVersion }
+        ?.ifBlank { DexForgeFridaEngine.BUNDLED_FRIDA_VERSION }
         ?: DexForgeFridaEngine.BUNDLED_FRIDA_VERSION
+    val archLabel = state?.arch?.ifBlank { "arm64" } ?: "arm64"
+    val detectedServerVersion = state?.serverVersion.orEmpty()
+    val versionNote = when {
+        detectedServerVersion.isNotBlank() ->
+            "检测到已有 frida-server $detectedServerVersion；CLI、frida-inject 和 Python frida 模块都跟随这个版本，避免 server 与客户端版本错配。"
+        else ->
+            "未检测到已有 server；向导使用 App 内置 Frida $fridaVersion，下面的下载文件和 Python 安装命令都跟随这个版本。"
+    }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         if (state == null) {
             Text(
-                "进入页面会自动复测；缺 inject 时释放内置 frida-inject，缺 server 时释放同版本内置 frida-server，再启动复测。Termux-X 只在你想让 Python 宿主直接接收 Frida DEX/SO 时才需要；普通 Hook 兜底不需要安装。",
+                "“一键配齐 Frida”会先检测 Root、ABI/架构和已有 server 版本；缺失的 server/inject 自动从内置资产或官方 Release 解压，复制到 /data/local/tmp、赋 755 权限后复测。下载文件按版本和架构自适应；Termux-X 只在你想让 Python 宿主直接接收 Frida DEX/SO 时才需要。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -577,6 +586,7 @@ private fun FridaWizardPanel(
             color = if (state.ok) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error
         )
         Text(state.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(versionNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
         if (state.deviceAbi.isNotBlank() || state.selectedVersion.isNotBlank()) {
             Text(
@@ -596,13 +606,18 @@ private fun FridaWizardPanel(
                 OutlinedButton(onClick = { uriHandler.openUri(state.releaseUrl) }) { Text("打开") }
             }
         }
-        if (state.injectUrl.isNotBlank()) {
-            val injectLabel = if (state.injectUrl.startsWith("bundled://")) "内置 frida-inject" else "frida-inject"
-            SelectionContainer { Text("$injectLabel：${state.injectUrl}", style = MaterialTheme.typography.bodySmall) }
-        }
-        if (state.serverUrl.isNotBlank()) {
-            SelectionContainer { Text("frida-server：${state.serverUrl}", style = MaterialTheme.typography.bodySmall) }
-        }
+        FridaAssetRow(
+            label = "frida-server",
+            version = fridaVersion,
+            arch = archLabel,
+            sourceUrl = state.serverUrl
+        )
+        FridaAssetRow(
+            label = "frida-inject",
+            version = fridaVersion,
+            arch = archLabel,
+            sourceUrl = state.injectUrl
+        )
         if (state.logs.isNotEmpty()) {
             Text("向导日志", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
             SelectionContainer {
@@ -691,10 +706,30 @@ private fun TerminalRuntimePanel(runtimes: List<TerminalRuntime>, fridaVersion: 
             }
         }
         Text(
-            "装好后回到本页点“检测”；环境显示 host ✓ 时，App 会自动推送并启动 Python 宿主接收 Frida DEX/SO。",
+            "装好后回到本页点“检测”；frida-tools 必须与上面的 server/inject 版本一致。环境显示 host ✓ 时，App 会自动推送并启动 Python 宿主接收 Frida DEX/SO。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+    }
+}
+
+@Composable
+private fun FridaAssetRow(label: String, version: String, arch: String, sourceUrl: String) {
+    val uriHandler = LocalUriHandler.current
+    val fileName = "$label-$version-android-$arch.xz"
+    val url = DexForgeFridaEngine.releaseAssetUrl(label, version, arch)
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            SelectionContainer { Text(fileName, style = MaterialTheme.typography.bodySmall) }
+            if (sourceUrl.isNotBlank()) {
+                val sourceLabel = if (sourceUrl.startsWith("bundled://")) "向导来源：内置资产" else "向导来源：$sourceUrl"
+                Text(sourceLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        OutlinedButton(onClick = { uriHandler.openUri(url) }) { Text("下载") }
     }
 }
 
