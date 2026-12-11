@@ -655,7 +655,7 @@ private fun TerminalRuntimePanel(runtimes: List<TerminalRuntime>, fridaVersion: 
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         Text("终端应用（Termux-X / 官方 Termux / ZeroTermux）", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
         Text(
-            "Termux/Termux-X/ZeroTermux 是独立 Android 应用；每个卡片只配置可选 Python 宿主。按钮顺序为：启动、下载、源码、部署指导；部署指导默认收起，展开后命令可逐条复制。",
+            "Termux-X、官方 Termux、ZeroTermux 都是 Termux 兼容 Linux 环境，部署命令相同。每张卡片按钮排成一排：启动、下载、源码、部署指导（可展开）；指导默认收起，展开后命令可逐条复制。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -720,19 +720,32 @@ private fun TerminalRuntimeCard(
         Text("扫描前缀：$prefixDir/files/usr/bin", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("推荐：${runtime.recommendedVersion}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
+        ) {
             OutlinedButton(
+                modifier = Modifier.weight(1f),
                 enabled = runtime.installed && runtime.launchable,
                 onClick = { DexForgeTerminalRuntimes.launch(context, runtime) }
-            ) { Text("启动") }
-            OutlinedButton(onClick = { uriHandler.openUri(runtime.downloadUrl) }) { Text("下载") }
-            TextButton(onClick = { uriHandler.openUri(runtime.sourceUrl) }) { Text("源码") }
-            OutlinedButton(onClick = onToggle) { Text(if (expanded) "收起" else "部署指导") }
+            ) { Text("启动", maxLines = 1) }
+            OutlinedButton(
+                modifier = Modifier.weight(1f),
+                onClick = { uriHandler.openUri(runtime.downloadUrl) }
+            ) { Text("下载", maxLines = 1) }
+            TextButton(
+                modifier = Modifier.weight(1f),
+                onClick = { uriHandler.openUri(runtime.sourceUrl) }
+            ) { Text("源码", maxLines = 1) }
+            OutlinedButton(
+                modifier = Modifier.weight(1.45f),
+                onClick = onToggle
+            ) { Text(if (expanded) "收起（可展开）" else "部署指导（可展开）", maxLines = 1) }
         }
 
         if (expanded) {
             Text(
-                "在 ${runtime.name} 内安装可选 Python Frida 绑定。PyPI 官方 wheel 不匹配 Android/Termux bionic；不要直接跑 pip install frida==...，下面用同版本 Android devkit 生成绑定。",
+                "在 ${runtime.name} 内安装可选 Python Frida 绑定；三张终端的命令相同，因为它们都是 arm64 Termux 兼容环境。PyPI 官方 wheel 不匹配 Android/Termux bionic；不要直接跑 pip install frida==...，下面用同版本 Android devkit 生成绑定。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -745,7 +758,7 @@ private fun TerminalRuntimeCard(
                 }
             }
             Text(
-                "生成出的 Python 绑定必须与 frida-server、frida-inject 同为 $fridaVersion；frida-tools 是独立命令行工具版本线，单独升级即可。",
+                "生成出的 Python 绑定必须与 frida-server、frida-inject 同为 $fridaVersion。不要在 Termux 内安装 frida-tools：它依赖 PyPI 官方 frida 包，会覆盖这里生成的本地绑定；App 的 Python 宿主只需要 import frida，不需要 frida-tools。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -763,8 +776,7 @@ private fun deploymentCommands(fridaVersion: String): List<String> = listOf(
     "git clone https://github.com/AbhiTheModder/frida-python.git \$HOME/frida-python",
     "cd \$HOME/frida-python",
     "FRIDA_VERSION=$fridaVersion FRIDA_CORE_DEVKIT=\$HOME/frida-devkit pip install .",
-    "python3 -c \"import frida; print(frida.__version__)\"",
-    "pip install --upgrade frida-tools"
+    "python3 -c \"import frida; print(frida.__version__)\""
 )
 
 @Composable

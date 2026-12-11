@@ -5,7 +5,7 @@ DEXFORGE host helper
 在 Termux / PC 上配合内置 Frida 脚本使用：接收脚本回传的 DEX / SO，
 校验并修复 DEX 头（SHA-1 + Adler32），然后落盘。
 
-依赖：pip install frida==<与 frida-server 同版本>；frida-tools 可另装最新兼容版
+依赖：与 frida-server 同版本的 Python frida 绑定；Termux 用 devkit 本地生成，不要在 Termux 内安装 frida-tools。
 
 示例：
   python3 dexforge_host.py -f com.example.app -l 01_universal_dexdump.js
@@ -23,7 +23,7 @@ import zlib
 try:
     import frida
 except ImportError:
-    print("!! 需要 frida 绑定：pip install frida==<与 frida-server 同版本>；frida-tools 可另装", file=sys.stderr)
+    print("!! 需要与 frida-server 同版本的 Python frida 绑定；Termux 按向导用 devkit 本地生成", file=sys.stderr)
     sys.exit(1)
 
 
