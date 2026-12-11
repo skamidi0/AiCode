@@ -275,7 +275,6 @@ object DexForgeRunner {
     private fun collectFiles(dir: File, suffixes: List<String>): List<DexForgeFileInfo> {
         return dir.walkTopDown()
             .filter { it.isFile && suffixes.any { suffix -> it.name.endsWith(".$suffix") } }
-            .sortedBy { it.relativeTo(dir).path }
             .map { file ->
                 DexForgeFileInfo(
                     relativePath = file.relativeTo(dir).path,
@@ -285,6 +284,8 @@ object DexForgeRunner {
                     source = dir.name
                 )
             }
+            .sortedBy { it.relativePath.path }
+            .toList()
     }
 
     private fun writeReport(
