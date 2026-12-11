@@ -161,10 +161,11 @@ object DexForgeRunner {
         log.info("Frida 环境：${detected.summary}")
         if (!detected.usable) {
             val detail = buildString {
-                appendLine("未检测到可用 Frida 客户端。需要 frida-server，以及 frida CLI 或 frida-inject 之一。")
+                appendLine("未检测到可用 Frida 客户端。需要 frida-server，以及 frida CLI、frida-inject 或 Python 宿主之一。")
                 appendLine("server：${detected.serverPath.ifBlank { "未找到" }}")
                 appendLine("cli：${detected.cliPath.ifBlank { "未找到" }}")
                 appendLine("inject：${detected.injectPath.ifBlank { "未找到" }}")
+                appendLine("Python 宿主：${detected.hostPythonPath.ifBlank { "未找到" }}${if (detected.hostVersion.isNotBlank()) "（frida $detected.hostVersion）" else ""}")
                 append("可回到 Frida 页点击“一键配齐 Frida”；脚本模式失败后可选择 Root 原生内存引擎。")
             }
             return DexForgeResult(
@@ -198,11 +199,11 @@ object DexForgeRunner {
             delay((request.waitSeconds.coerceIn(1, 30) * 1000L))
             pid = runningPids(pkg).firstOrNull()
         }
-        if (pid == null && !env.hasCli) {
+        if (pid == null && !env.hasCli && !env.hasHost) {
             return DexForgeResult(
                 ok = false,
                 title = "目标进程不存在",
-                detail = "frida-inject 需要已运行的 PID；请先启动目标应用，或安装 frida CLI 使用 spawn 模式。",
+                detail = "frida-inject 需要已运行的 PID；请先启动目标应用，或安装 frida CLI / Python 宿主使用 spawn 模式。",
                 logs = log.snapshot(),
                 rootReady = rootReady,
                 engineLabel = request.engine.label,
@@ -236,16 +237,46 @@ object DexForgeRunner {
         }
 
         log.info("注入脚本：$validatedScript（PID：${pid ?: "spawn"}）")
-        val injectOutput = DexForgeFridaEngine.inject(
-            packageName = pkg,
-            pid = pid ?: -1,
-            remoteScript = remoteScript,
-            env = env,
-            timeoutSeconds = request.waitSeconds + 10
-        )
+        val hostLocal = DexForgeFridaEngine.writeHostScript(context)
+        val remoteHost = hostLocal?.let { DexForgeFridaEngine.pushScript(it, "dexforge_host.py") }.orEmpty()
+        val hostEnabled = env.hasHost && remoteHost.isNotBlank()
+        val hostOutDir = File(outDir, "frida-host")
+        val injectOutput = if (hostEnabled) {
+            hostOutDir.mkdirs()
+            val hostPrefix = env.hostPythonPath.substringBeforeLast("/bin/")
+            val targetArg = if (pid != null) "-p $pid" else "-f $pkg"
+            val timeoutMs = (request.waitSeconds + 10) * 1000L
+            val hostCommand = buildString {
+                append("env PATH=$hostPrefix/bin:/system/bin ")
+                append(env.hostPythonPath)
+                append(' ')
+                append(remoteHost)
+                append(' ')
+                append(targetArg)
+                append(" -l ")
+                append(remoteScript)
+                append(" -o ")
+                append(hostOutDir.absolutePath)
+                append(" --seconds ")
+                append(request.waitSeconds + 10)
+            }
+            log.info("启动 Python 宿主接收 Frida send() 产物：${if (pid != null) "PID $pid" else "spawn $pkg"}")
+            RootShell.run(hostCommand, timeoutMs).output
+        } else {
+            DexForgeFridaEngine.inject(
+                packageName = pkg,
+                pid = pid ?: -1,
+                remoteScript = remoteScript,
+                env = env,
+                timeoutSeconds = request.waitSeconds + 10
+            )
+        }
         log.raw(injectOutput.takeLast(1_200))
-
-        log.warn("Frida 脚本产物依赖宿主消息通道；本端继续执行 Root 内存雕刻兜底")
+        if (hostEnabled) {
+            log.info("Python 宿主产物目录：${hostOutDir.absolutePath}")
+        } else {
+            log.warn("Frida 脚本产物依赖宿主消息通道；本端继续执行 Root 内存雕刻兜底")
+        }
         val memory = runMemory(context, pkg, outDir, request, rootReady, log)
         return memory.copy(
             title = if (memory.title.isBlank()) "Frida 注入完成" else "Frida 注入完成；${memory.title}",

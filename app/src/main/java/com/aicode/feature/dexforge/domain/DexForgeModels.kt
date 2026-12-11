@@ -101,16 +101,19 @@ data class DexForgeFridaEnv(
     val cliPath: String = "",
     val injectPath: String = "",
     val running: Boolean = false,
-    val version: String = ""
+    val version: String = "",
+    val hostPythonPath: String = "",
+    val hostVersion: String = ""
 ) {
     val hasServer: Boolean get() = serverPath.isNotBlank()
     val hasCli: Boolean get() = cliPath.isNotBlank()
     val hasInject: Boolean get() = injectPath.isNotBlank()
-    val usable: Boolean get() = hasServer && (hasCli || hasInject)
+    val hasHost: Boolean get() = hostPythonPath.isNotBlank() && hostVersion.isNotBlank()
+    val usable: Boolean get() = hasServer && (hasCli || hasInject || hasHost)
 
     val summary: String
         get() = buildString {
-            if (!hasServer && !hasCli && !hasInject) {
+            if (!hasServer && !hasCli && !hasInject && !hasHost) {
                 append("未安装 Frida 环境")
                 return@buildString
             }
@@ -121,8 +124,11 @@ data class DexForgeFridaEnv(
                 hasInject -> "inject ✓"
                 else -> "cli ✗"
             })
+            append(" · ")
+            append(if (hasHost) "host ✓" else "host ✗")
             if (running) append(" · 运行中")
             if (version.isNotBlank()) append(" · ").append(version)
+            if (hostVersion.isNotBlank()) append(" · py-host ").append(hostVersion)
         }
 }
 

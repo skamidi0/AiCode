@@ -533,7 +533,7 @@ private fun FridaWizardPanel(state: DexForgeFridaSetupResult?, rootReady: Boolea
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         if (state == null) {
             Text(
-                "进入页面会自动复测；缺 inject 时释放内置 frida-inject，缺 server 时释放同版本内置 frida-server，再启动复测。Termux-X 和 frida-tools 不需要安装。",
+                "进入页面会自动复测；缺 inject 时释放内置 frida-inject，缺 server 时释放同版本内置 frida-server，再启动复测。Termux-X 只在你想让 Python 宿主直接接收 Frida DEX/SO 时才需要；普通 Hook 兜底不需要安装。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -600,9 +600,9 @@ private fun FridaWizardPanel(state: DexForgeFridaSetupResult?, rootReady: Boolea
             "2. 打开官方发布页，下载 frida-inject-$versionLabel-android-$archLabel.xz；若 server 也缺失，再下载同名 frida-server .xz。",
             "3. 解压 .xz，把解压后的 frida-inject 放到 /data/local/tmp/；frida-server 也放到同一目录。",
             "4. 将权限设为可执行（755），回到本页点“检测”。",
-            "5. Termux-X 基于 ZeroTermux；若它的原生前缀仍是 /data/data/com.termux/files/usr/bin，目录扫描会自动识别里面的 frida 或 frida-inject。",
+            "5. Termux-X / ZeroTermux / Termux 的原生前缀都会被通配扫描：/data/data/*/files/usr/bin；里面的 frida、frida-inject、python3 都会被识别。",
             "6. 如果 Frida 工具装在 Kali/proot 容器内部，通常不能直接 Hook 手机宿主 App；这种情况优先使用向导下载 Android 原生 frida-inject。",
-            "7. 若走 Termux CLI 路线，请在 Termux-X 原生前缀环境执行：pkg update && pkg install python-pip -y && pip install frida-tools；CLI 版本必须和 frida-server 完全一致。"
+            "7. 若要保留 Frida send() 回传的 DEX/SO，请在 Termux-X 原生前缀环境执行：pkg update && pkg install python-pip -y && pip install frida-tools==$versionLabel；Python frida 模块版本必须和 frida-server 完全一致。App 检测到 python3 和 frida 模块后会自动推送并启动 dexforge_host.py。"
         )
         steps.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }

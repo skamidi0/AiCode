@@ -58,6 +58,12 @@ object DexForgeFridaEngine {
         "/data/data/com.zerotermux/files/usr/bin/frida-inject"
     )
 
+    private val PYTHON_CANDIDATES = listOf(
+        "/data/data/com.termux/files/usr/bin/python3",
+        "/data/data/com.termux-x/files/usr/bin/python3",
+        "/data/data/com.zerotermux/files/usr/bin/python3"
+    )
+
     fun isValidScript(name: String): Boolean = name.trim() in SCRIPT_NAMES
 
     suspend fun detect(): DexForgeFridaEnv = withContext(Dispatchers.IO) {
@@ -65,6 +71,7 @@ object DexForgeFridaEngine {
         val serverPath = firstExecutable(SERVER_CANDIDATES).ifBlank { discovered["frida-server"].orEmpty() }
         val cliPath = firstExecutable(CLI_CANDIDATES).ifBlank { discovered["frida"].orEmpty() }
         val injectPath = firstExecutable(INJECT_CANDIDATES).ifBlank { discovered["frida-inject"].orEmpty() }
+        val hostPythonPath = firstExecutable(PYTHON_CANDIDATES).ifBlank { discovered["python3"].orEmpty() }
         val running = RootShell.run(
             "ps -A -o NAME 2>/dev/null | grep -i frida | grep -v grep",
             10_000L
@@ -74,12 +81,15 @@ object DexForgeFridaEngine {
             serverPath.isNotBlank() -> versionOf(serverPath)
             else -> ""
         }
+        val hostVersion = fridaPythonVersion(hostPythonPath)
         DexForgeFridaEnv(
             serverPath = serverPath,
             cliPath = cliPath,
             injectPath = injectPath,
             running = running,
-            version = version
+            version = version,
+            hostPythonPath = hostPythonPath,
+            hostVersion = hostVersion
         )
     }
 
@@ -239,7 +249,11 @@ object DexForgeFridaEngine {
                 ok = ok,
                 title = if (ok) "Frida 客户端已就绪" else "Frida 仍不可用",
                 detail = if (ok) {
-                    "已复测到 server 与 CLI/inject；现在可以选择 Frida 脚本模式。脚本产物仍需外部宿主接收落盘，App 会继续 Root 内存雕刻兜底。"
+                    if (current.hasHost) {
+                        "已复测到 server 与 Python 宿主；运行时会推送并启动 dexforge_host.py 接收 Frida DEX/SO，Root 内存扫描作为兜底。"
+                    } else {
+                        "已复测到 server 与 CLI/inject；现在可以选择 Frida 脚本模式。脚本产物仍需外部 Python 宿主接收落盘，App 会继续 Root 内存雕刻兜底。"
+                    }
                 } else {
                     "复测后仍缺少可用客户端入口。请查看日志、架构和下载地址；当前可继续使用 Root 内存扫描。"
                 },
@@ -262,6 +276,18 @@ object DexForgeFridaEngine {
             dir.mkdirs()
             val target = File(dir, assetName)
             context.assets.open("dexforge/scripts/$assetName").use { input ->
+                target.outputStream().use { output -> input.copyTo(output) }
+            }
+            target
+        }.getOrNull()
+    }
+
+    suspend fun writeHostScript(context: Context): File? = withContext(Dispatchers.IO) {
+        runCatching {
+            val dir = File(context.cacheDir, "frida")
+            dir.mkdirs()
+            val target = File(dir, "dexforge_host.py")
+            context.assets.open("dexforge/tools/dexforge_host.py").use { input ->
                 target.outputStream().use { output -> input.copyTo(output) }
             }
             target
@@ -305,7 +331,7 @@ object DexForgeFridaEngine {
         val command = buildString {
             append("for d in /data/data/*/files/usr/bin; do ")
             append("[ -d \"\$d\" ] || continue; ")
-            append("for n in frida-server frida frida-inject; do p=\"\$d/\$n\"; [ -x \"\$p\" ] && echo \"\$n \$p\"; done; done")
+            append("for n in frida-server frida frida-inject python3; do p=\"\$d/\$n\"; [ -x \"\$p\" ] && echo \"\$n \$p\"; done; done")
         }
         RootShell.run(command, 10_000L).output.lineSequence()
             .mapNotNull { line ->
@@ -322,6 +348,13 @@ object DexForgeFridaEngine {
             ?.split(Regex("\\s+"))
             ?.firstOrNull { it.matches(Regex("\\d.*")) }
             .orEmpty()
+    }
+
+    private suspend fun fridaPythonVersion(pythonPath: String): String {
+        if (pythonPath.isBlank()) return ""
+        val code = "import frida; print(getattr(frida, '__version__', ''))"
+        val output = RootShell.run("${quote(pythonPath)} -c ${quote(code)} 2>/dev/null", 10_000L).output.trim()
+        return output.lineSequence().firstOrNull { it.matches(Regex("\\d.*")) }.orEmpty()
     }
 
     private suspend fun latestVersion(logs: MutableList<String>): String = withContext(Dispatchers.IO) {
