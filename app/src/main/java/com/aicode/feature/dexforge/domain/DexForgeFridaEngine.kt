@@ -377,7 +377,7 @@ object DexForgeFridaEngine {
             if (connection.responseCode != HttpURLConnection.HTTP_OK) {
                 error("HTTP ${connection.responseCode}")
             }
-            connection.inputStream.use { it.readBytes() }
+            return connection.inputStream.use { it.readBytes() }
         } finally {
             connection?.disconnect()
         }
