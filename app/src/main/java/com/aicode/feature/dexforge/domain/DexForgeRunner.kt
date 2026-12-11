@@ -284,7 +284,7 @@ object DexForgeRunner {
                     source = dir.name
                 )
             }
-            .sortedBy { it.relativePath.path }
+            .sortedBy { it.relativePath }
             .toList()
     }
 
