@@ -53,7 +53,7 @@ object DexForgeFridaEngine {
             10_000L
         ).output.trim().lowercase().contains("frida")
         val version = if (cliPath.isNotBlank()) {
-            RootShell.run("$quote(cliPath) --version 2>/dev/null", 10_000L).output.trim()
+            RootShell.run("${quote(cliPath)} --version 2>/dev/null", 10_000L).output.trim()
         } else ""
         DexForgeFridaEnv(
             serverPath = serverPath,

@@ -243,7 +243,7 @@ object DexForgeRunner {
 
         log.warn("Frida 脚本产物依赖宿主消息通道；本端继续执行 Root 内存雕刻兜底")
         val memory = runMemory(context, pkg, outDir, request, rootReady, log)
-        memory.copy(
+        return memory.copy(
             title = if (memory.title.isBlank()) "Frida 注入完成" else "Frida 注入完成；${memory.title}",
             fridaEnv = env
         )
