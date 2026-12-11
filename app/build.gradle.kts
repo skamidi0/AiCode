@@ -1,3 +1,4 @@
+import java.io.File
 import java.io.FileInputStream
 import java.util.Properties
 
@@ -83,6 +84,26 @@ val syncAiDocs = tasks.register<Sync>("syncAiDocs") {
         exclude("index.md")
     }
     into(layout.buildDirectory.dir("generated/aiDocs/docs"))
+}
+
+// DEXFORGE Frida 向导优先释放 APK 内置的 arm64 frida-inject；server 缺失或版本不匹配时仍走官方下载兜底。
+// 二进制由构建任务在 CI/本地构建时拉取到 build 生成目录，不提交进 Git 源码树。
+val fridaVersion = "17.31.1"
+val fridaAssetsRoot = layout.buildDirectory.dir("generated/frida/assets")
+val syncFridaAssets = tasks.register<Exec>("syncFridaAssets") {
+    description = "下载与打包 ABI 匹配的 Frida inject 压缩包到生成资产目录"
+    val assetsRoot = fridaAssetsRoot.get().asFile
+    val injectFile = File(assetsRoot, "dexforge/frida/arm64/frida-inject.xz")
+    doFirst { injectFile.parentFile.mkdirs() }
+    onlyIf { !injectFile.exists() || injectFile.length() == 0L }
+    commandLine(
+        "curl", "-fL", "--retry", "2", "--connect-timeout", "15",
+        "-A", "AiCode-DEXFORGE",
+        "-o", injectFile.absolutePath,
+        "https://github.com/frida/frida/releases/download/$fridaVersion/frida-inject-$fridaVersion-android-arm64.xz"
+    )
+    inputs.property("fridaVersion", fridaVersion)
+    outputs.dir(assetsRoot)
 }
 
 android {
@@ -174,7 +195,10 @@ android {
         getByName("armsolo") { jniLibs.srcDir("src/_armJniLibs") }
         getByName("x86solo") { jniLibs.srcDir("src/_x86JniLibs") }
         // 文档不放在 app/src/main/assets 下，改由 syncAiDocs 从 docs-site/docs 生成后并入
-        getByName("main") { assets.srcDir(aiDocsGeneratedDir) }
+        getByName("main") {
+            assets.srcDir(aiDocsGeneratedDir)
+            assets.srcDir(fridaAssetsRoot)
+        }
     }
 
     buildTypes {
@@ -302,6 +326,8 @@ android {
         getByName("debug").assets.srcDir("$projectDir/schemas")
     }
 }
+
+tasks.named("preBuild") { dependsOn(syncFridaAssets) }
 
 // 彻底禁用 lintVital<Flavor>Release 任务（三 flavor 各一个），
 // 使其不进入 assembleRelease 的任务图——比 lint.checkReleaseBuilds=false 更省构建开销与内存。

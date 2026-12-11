@@ -302,7 +302,7 @@ fun DexForgeSection() {
                             settingUp = false
                         }
                     }
-                ) { Text(if (settingUp) "安装中…" else "一键安装 / 修复客户端") }
+                ) { Text(if (settingUp) "释放中…" else "一键释放内置客户端") }
                 if (rootStatus?.ready != true) {
                     Text("需要 Root", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
@@ -518,7 +518,7 @@ private fun FridaWizardPanel(state: DexForgeFridaSetupResult?, rootReady: Boolea
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         if (state == null) {
             Text(
-                "向导会识别手机架构和已有 server 版本，从 Frida 官方 GitHub Release 下载匹配的 frida-inject；server 缺失时也会补下载。",
+                "向导优先释放 APK 内置的 arm64 frida-inject；版本不匹配、架构不符或内置文件缺失时，才从 Frida 官方 GitHub Release 下载兜底。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -560,7 +560,8 @@ private fun FridaWizardPanel(state: DexForgeFridaSetupResult?, rootReady: Boolea
             }
         }
         if (state.injectUrl.isNotBlank()) {
-            SelectionContainer { Text("frida-inject：${state.injectUrl}", style = MaterialTheme.typography.bodySmall) }
+            val injectLabel = if (state.injectUrl.startsWith("bundled://")) "内置 frida-inject" else "frida-inject"
+            SelectionContainer { Text("$injectLabel：${state.injectUrl}", style = MaterialTheme.typography.bodySmall) }
         }
         if (state.serverUrl.isNotBlank()) {
             SelectionContainer { Text("frida-server：${state.serverUrl}", style = MaterialTheme.typography.bodySmall) }
