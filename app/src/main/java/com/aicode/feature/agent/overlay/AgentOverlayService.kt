@@ -1189,7 +1189,10 @@ class AgentOverlayService : Service() {
             root.addView(dot)
             root.addView(label)
             root.addView(actions)
-            root.setOnTouchListener { _, event -> handlePhoneClusterTouch(event) }
+            root.setOnTouchListener { _, event ->
+                handlePhoneClusterTouch(event)
+                false
+            }
             root.setOnClickListener {
                 if (System.currentTimeMillis() - lastDragUpTime > DRAG_CLICK_THRESHOLD_MS) {
                     phoneExpanded = !phoneExpanded
