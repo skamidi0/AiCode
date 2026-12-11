@@ -649,95 +649,123 @@ private fun FridaWizardPanel(
 
 @Composable
 private fun TerminalRuntimePanel(runtimes: List<TerminalRuntime>, fridaVersion: String) {
-    val context = LocalContext.current
-    val uriHandler = LocalUriHandler.current
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
     var copiedCommand by remember { mutableStateOf("") }
+    var expandedRuntimeIds by remember { mutableStateOf(setOf<String>()) }
 
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         Text("终端应用（Termux-X / 官方 Termux / ZeroTermux）", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
         Text(
-            "Termux/Termux-X 是独立 Android 应用，受开源许可约束；Android 不允许本 App 直接运行未安装的外部 APK。向导采用“检测 → 启动 → 跳转下载 → 复制命令”的方式配合使用。",
+            "Termux/Termux-X/ZeroTermux 是独立 Android 应用；每个卡片只配置可选 Python 宿主。按钮顺序为：启动、下载、源码、部署指导；部署指导默认收起，展开后命令可逐条复制。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
         runtimes.forEach { runtime ->
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
-                    Text(runtime.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        when {
-                            runtime.installed && runtime.versionName.isNotBlank() -> "已安装 · ${runtime.versionName}"
-                            runtime.installed -> "已安装"
-                            else -> "未安装"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (runtime.installed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
-                    )
+            TerminalRuntimeCard(
+                runtime = runtime,
+                fridaVersion = fridaVersion,
+                expanded = expandedRuntimeIds.contains(runtime.id),
+                onToggle = {
+                    expandedRuntimeIds = if (expandedRuntimeIds.contains(runtime.id)) {
+                        expandedRuntimeIds - runtime.id
+                    } else {
+                        expandedRuntimeIds + runtime.id
+                    }
+                },
+                copiedCommand = copiedCommand,
+                onCopy = { command ->
+                    copiedCommand = command
                 }
-                Text(runtime.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("扫描前缀：/data/data/${runtime.packageName}/files/usr/bin", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("推荐：${runtime.recommendedVersion}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    OutlinedButton(
-                        enabled = runtime.installed && runtime.launchable,
-                        onClick = { DexForgeTerminalRuntimes.launch(context, runtime) }
-                    ) { Text("启动") }
-                    OutlinedButton(onClick = { uriHandler.openUri(runtime.downloadUrl) }) { Text("下载") }
-                    TextButton(onClick = { uriHandler.openUri(runtime.sourceUrl) }) { Text("源码") }
-                }
-            }
+            )
         }
 
-        Text("Python 宿主（可选，仅接收回传的 DEX/SO）", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
-        val commands = listOf(
-            "pkg update",
-            "pkg install python-pip -y",
-            "python3 -m pip --version"
-        )
-        commands.forEach { command ->
-            CommandCopyRow(command = command, copied = copiedCommand == command) { selected ->
-                scope.launch {
-                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("dexforge-command", selected)))
-                }
-                copiedCommand = selected
-            }
-        }
         Text(
-            "frida-server / frida-inject 由 App 向导释放到 /data/local/tmp，不依赖 Termux 或 Python。PyPI 官方 wheel 不匹配 Android/Termux bionic；直接运行 pip install frida==... 会回退源码编译并失败。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text("高级备用：用同版本 devkit 在 Termux / Termux-X 本地生成 Python 绑定", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
-        val advancedCommands = listOf(
-            "pkg install python-pip git wget xz-utils clang glib g-ir-scanner gobject-introspection -y",
-            "mkdir -p \$HOME/frida-devkit",
-            "cd \$HOME/frida-devkit",
-            "wget https://github.com/frida/frida/releases/download/$fridaVersion/frida-core-devkit-$fridaVersion-android-arm64.tar.xz",
-            "tar -xJf frida-core-devkit-$fridaVersion-android-arm64.tar.xz",
-            "git clone https://github.com/AbhiTheModder/frida-python.git",
-            "cd frida-python",
-            "FRIDA_VERSION=$fridaVersion FRIDA_CORE_DEVKIT=\$HOME/frida-devkit pip install .",
-            "python3 -c \"import frida; print(frida.__version__)\"",
-            "pip install --upgrade frida-tools"
-        )
-        advancedCommands.forEach { command ->
-            CommandCopyRow(command = command, copied = copiedCommand == command) { selected ->
-                scope.launch {
-                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("dexforge-command", selected)))
-                }
-                copiedCommand = selected
-            }
-        }
-        Text(
-            "devkit 和生成出的 Python 绑定必须与 frida-server、frida-inject 同版本；frida-tools 是独立命令行工具版本线，不参与该对齐。Python 宿主不可用时，Root 内存雕刻和原生 frida-inject 通道仍可独立工作。",
+            "frida-server / frida-inject 由 App 向导释放到 /data/local/tmp，不依赖 Termux 或 Python。Python 宿主不可用时，Root 内存雕刻和原生 frida-inject 通道仍可独立工作。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }
+
+@Composable
+private fun TerminalRuntimeCard(
+    runtime: TerminalRuntime,
+    fridaVersion: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    copiedCommand: String,
+    onCopy: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    val prefixDir = runtime.dataDir.ifBlank { "/data/data/${runtime.packageName}" }
+    val commands = deploymentCommands(fridaVersion)
+
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+            Text(runtime.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Text(
+                when {
+                    runtime.installed && runtime.versionName.isNotBlank() -> "已安装 · ${runtime.versionName}"
+                    runtime.installed -> "已安装"
+                    else -> "未安装"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (runtime.installed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
+            )
+        }
+        Text(runtime.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("扫描前缀：$prefixDir/files/usr/bin", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("推荐：${runtime.recommendedVersion}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            OutlinedButton(
+                enabled = runtime.installed && runtime.launchable,
+                onClick = { DexForgeTerminalRuntimes.launch(context, runtime) }
+            ) { Text("启动") }
+            OutlinedButton(onClick = { uriHandler.openUri(runtime.downloadUrl) }) { Text("下载") }
+            TextButton(onClick = { uriHandler.openUri(runtime.sourceUrl) }) { Text("源码") }
+            OutlinedButton(onClick = onToggle) { Text(if (expanded) "收起" else "部署指导") }
+        }
+
+        if (expanded) {
+            Text(
+                "在 ${runtime.name} 内安装可选 Python Frida 绑定。PyPI 官方 wheel 不匹配 Android/Termux bionic；不要直接跑 pip install frida==...，下面用同版本 Android devkit 生成绑定。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            commands.forEach { command ->
+                CommandCopyRow(command = command, copied = copiedCommand == command) { selected ->
+                    scope.launch {
+                        clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("dexforge-command", selected)))
+                    }
+                    onCopy(selected)
+                }
+            }
+            Text(
+                "生成出的 Python 绑定必须与 frida-server、frida-inject 同为 $fridaVersion；frida-tools 是独立命令行工具版本线，单独升级即可。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+private fun deploymentCommands(fridaVersion: String): List<String> = listOf(
+    "pkg update",
+    "pkg install python-pip git wget xz-utils clang glib g-ir-scanner gobject-introspection -y",
+    "mkdir -p \$HOME/frida-devkit",
+    "cd \$HOME/frida-devkit",
+    "wget https://github.com/frida/frida/releases/download/$fridaVersion/frida-core-devkit-$fridaVersion-android-arm64.tar.xz",
+    "tar -xJf frida-core-devkit-$fridaVersion-android-arm64.tar.xz",
+    "git clone https://github.com/AbhiTheModder/frida-python.git \$HOME/frida-python",
+    "cd \$HOME/frida-python",
+    "FRIDA_VERSION=$fridaVersion FRIDA_CORE_DEVKIT=\$HOME/frida-devkit pip install .",
+    "python3 -c \"import frida; print(frida.__version__)\"",
+    "pip install --upgrade frida-tools"
+)
 
 @Composable
 private fun FridaAssetRow(label: String, version: String, arch: String, sourceUrl: String) {
