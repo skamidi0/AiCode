@@ -700,7 +700,7 @@ private fun TerminalRuntimePanel(runtimes: List<TerminalRuntime>, fridaVersion: 
         commands.forEach { command ->
             CommandCopyRow(command = command, copied = copiedCommand == command) { selected ->
                 scope.launch {
-                    clipboard.setClipEntry(ClipData.newPlainText("dexforge-command", selected))
+                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("dexforge-command", selected)))
                 }
                 copiedCommand = selected
             }
