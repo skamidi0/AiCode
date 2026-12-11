@@ -220,6 +220,9 @@ class PhoneControlTool @Inject constructor(
                 "PHONE_CONTROL_DISABLED"
             )
         }
+        if (status.isStopped()) {
+            return ToolResult.Error("本轮手机操控已停止。", "PHONE_STOPPED")
+        }
         if (status.isTakeover()) {
             return ToolResult.Error("用户已接管手机；交还 AI 后再继续操作。", "USER_TAKEOVER")
         }

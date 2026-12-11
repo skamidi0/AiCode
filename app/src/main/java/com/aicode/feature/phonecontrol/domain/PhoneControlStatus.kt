@@ -29,7 +29,9 @@ class PhoneControlStatus @Inject constructor() {
         /** 本轮手机操控会话是否持续进行中（工具调用之间保持 true，直到释放控制）。 */
         val controlling: Boolean = false,
         /** 用户已接管手机，AI 暂不继续注入新手势。 */
-        val takeover: Boolean = false
+        val takeover: Boolean = false,
+        /** 本轮操控已被用户手动停止，后续手机操作不应继续执行。 */
+        val stopped: Boolean = false
     )
 
     private val _state = MutableStateFlow(State())
@@ -105,11 +107,14 @@ class PhoneControlStatus @Inject constructor() {
         _state.value = State(
             finished = true,
             resultSummary = "已停止手机操控",
-            success = false
+            success = false,
+            stopped = true
         )
     }
 
     fun isTakeover(): Boolean = _state.value.takeover
+
+    fun isStopped(): Boolean = _state.value.stopped
 
     /** 清空本轮手机控制状态。 */
     fun clear() {
