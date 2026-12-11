@@ -558,12 +558,12 @@ private fun FridaWizardPanel(
         detectedServerVersion.isNotBlank() ->
             "检测到已有 frida-server $detectedServerVersion；CLI、frida-inject 和 Python frida 模块都跟随这个版本，避免 server 与客户端版本错配。"
         else ->
-            "未检测到已有 server；向导使用 App 内置 Frida $fridaVersion，下面的下载文件和 Python 安装命令都跟随这个版本。"
+            "未检测到已有 server；向导使用默认 Frida $fridaVersion，下面的下载文件和 Python 安装命令都跟随这个版本。"
     }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         if (state == null) {
             Text(
-                "“一键配齐 Frida”会先检测 Root、ABI/架构和已有 server 版本；缺失的 server/inject 自动从内置资产或官方 Release 解压，复制到 /data/local/tmp、赋 755 权限后复测。下载文件按版本和架构自适应；Termux-X 只在你想让 Python 宿主直接接收 Frida DEX/SO 时才需要。",
+                "“一键配齐 Frida”会先检测 Root、ABI/架构和已有 server 版本；缺失的 server/inject 自动从官方 Release 下载解压，复制到 /data/local/tmp、赋 755 权限后复测。APK 不内置这两个二进制，首次使用需联网；Termux-X 只在你想让 Python 宿主直接接收 Frida DEX/SO 时才需要。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -725,8 +725,7 @@ private fun FridaAssetRow(label: String, version: String, arch: String, sourceUr
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             SelectionContainer { Text(fileName, style = MaterialTheme.typography.bodySmall) }
             if (sourceUrl.isNotBlank()) {
-                val sourceLabel = if (sourceUrl.startsWith("bundled://")) "向导来源：内置资产" else "向导来源：$sourceUrl"
-                Text(sourceLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("向导来源：$sourceUrl", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         OutlinedButton(onClick = { uriHandler.openUri(url) }) { Text("下载") }

@@ -1,4 +1,3 @@
-import java.io.File
 import java.io.FileInputStream
 import java.util.Properties
 
@@ -86,37 +85,13 @@ val syncAiDocs = tasks.register<Sync>("syncAiDocs") {
     into(layout.buildDirectory.dir("generated/aiDocs/docs"))
 }
 
-// DEXFORGE Frida 向导优先释放 APK 内置的 arm64 frida-inject / frida-server；架构或版本不匹配时仍走官方下载兜底。
-// 二进制压缩包由构建任务在 CI/本地构建时拉取到 build 生成目录，不提交进 Git 源码树。
-val fridaVersion = "17.31.1"
+// Frida server/inject 不在 APK 内置：首次需要时由向导从官方 Release 下载、解压并释放到 /data/local/tmp。
+// 这里只保证生成资产目录存在且为空，避免历史 build 缓存把 xz 重新打进 APK。
 val fridaAssetsRoot = layout.buildDirectory.dir("generated/frida/assets")
-val syncFridaAssets = tasks.register<Exec>("syncFridaAssets") {
-    description = "下载 arm64 Frida inject 与 server 压缩包到生成资产目录"
-    val assetsRoot = fridaAssetsRoot.get().asFile
-    val injectFile = File(assetsRoot, "dexforge/frida/arm64/frida-inject.xz")
-    val serverFile = File(assetsRoot, "dexforge/frida/arm64/frida-server.xz")
-    doFirst {
-        injectFile.parentFile.mkdirs()
-        serverFile.parentFile.mkdirs()
-    }
-    onlyIf {
-        !injectFile.exists() || injectFile.length() == 0L ||
-            !serverFile.exists() || serverFile.length() == 0L
-    }
-    commandLine(
-        "sh", "-c",
-        """
-        mkdir -p '${injectFile.parentFile}'
-        [ -s '${injectFile.absolutePath}' ] || curl -fL --retry 2 --connect-timeout 15 -A AiCode-DEXFORGE \
-          -o '${injectFile.absolutePath}' \
-          'https://github.com/frida/frida/releases/download/$fridaVersion/frida-inject-$fridaVersion-android-arm64.xz'
-        [ -s '${serverFile.absolutePath}' ] || curl -fL --retry 2 --connect-timeout 15 -A AiCode-DEXFORGE \
-          -o '${serverFile.absolutePath}' \
-          'https://github.com/frida/frida/releases/download/$fridaVersion/frida-server-$fridaVersion-android-arm64.xz'
-        """.trimIndent()
-    )
-    inputs.property("fridaVersion", fridaVersion)
-    outputs.dir(assetsRoot)
+val syncFridaAssets = tasks.register("syncFridaAssets") {
+    description = "Keep Frida asset directory empty; binaries are fetched on first use"
+    doFirst { fridaAssetsRoot.get().asFile.mkdirs() }
+    outputs.dir(fridaAssetsRoot)
 }
 
 android {
