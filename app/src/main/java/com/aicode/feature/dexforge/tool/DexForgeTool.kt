@@ -25,8 +25,8 @@ class DexForgeTool @Inject constructor(
     override val name = "DexForgeDump"
 
     override val description =
-        "DEXFORGE 内存/目录 DEX 脱壳工具。engine=mapping/deep/files/vdex/so 需要 Root；engine=apk 为免 Root 静态提取；" +
-            "Frida 模式二期接入。返回输出目录、DEX/SO 文件清单、SHA-256、壳特征与运行日志。目标应是自己拥有或已授权的样本。"
+        "DEXFORGE Root 内存/目录 DEX 脱壳工具。mapping/deep/files/vdex/so 需要 Root；apk 仅为免 Root 备用静态提取，" +
+            "加固样本通常只能拿到壳 DEX，不适合作为主力脱壳；Frida 模式二期接入。返回输出目录、DEX/SO 文件清单、SHA-256、壳特征与运行日志。目标应是自己拥有或已授权的样本。"
 
     override val capabilities = setOf(ToolCapability.EXECUTE_COMMANDS)
     override val permissionPolicy = ToolPermissionPolicy.ASK
@@ -41,7 +41,7 @@ class DexForgeTool @Inject constructor(
         "engine" to ToolParameter(
             name = "engine",
             type = ParameterType.STRING,
-            description = "auto | mapping | deep | files | vdex | apk | so；frida 为二期占位，默认 auto",
+            description = "auto | mapping | deep | files | vdex | apk | so；apk 是备用静态提取，frida 为二期占位，默认 auto",
             required = false
         ),
         "waitSeconds" to ToolParameter(

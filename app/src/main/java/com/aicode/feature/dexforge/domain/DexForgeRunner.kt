@@ -16,8 +16,7 @@ import java.util.zip.ZipFile
 /**
  * DEXFORGE 后端门面：Agent 工具和设置页工作台都调用这里。
  *
- * 一期复用现有 Root DEX dumper 与静态提取通道；后续如需完整移植 DEXFORGE 的 maps/DexCarver
- * 实现，可在本门面后替换内部引擎，不改变 AI 工具与 Compose 工作台接口。
+ * Root maps 内存雕刻为主，私有目录、VDEX/OAT、SO 为辅助通道；APK 静态提取只是免 Root 备用兜底。
  * 源码参考上游 DEXFORGE（MIT License, Copyright (c) 2026 738631760）。
  */
 object DexForgeRunner {
@@ -45,7 +44,7 @@ object DexForgeRunner {
             log.error("该引擎需要 Root；Shizuku 不能替代 Root 读取目标进程内存")
             return@withContext errorResult(
                 title = "Root 未就绪",
-                detail = "请先在 Root 权限页面授权 su；当前引擎：${request.engine.label}。静态 APK 提取不需要 Root。",
+                detail = "请先在 Root 权限页面授权 su；当前引擎：${request.engine.label}。备用静态提取不需要 Root，但不适合加固样本。",
                 log = log,
                 rootReady = false
             )
@@ -75,7 +74,7 @@ object DexForgeRunner {
             DexForgeEngine.FRIDA -> DexForgeResult(
                 ok = false,
                 title = "Frida 模式二期接入",
-                detail = "Frida 脚本已随 APK 打包；脚本注入、frida-server 检测和挂载放到二期。一期请选择 Root 原生引擎或静态提取。",
+                detail = "Frida 脚本已随 APK 打包；脚本注入、frida-server 检测和挂载放到二期。一期请选择 Root 原生引擎；静态提取仅作为备用兜底。",
                 outDir = outDir.absolutePath,
                 logs = log.snapshot(),
                 rootReady = rootReady,
@@ -119,14 +118,14 @@ object DexForgeRunner {
         request: DexForgeRequest,
         log: DexForgeRunLog
     ): DexForgeResult {
-        log.info("执行 APK 静态提取（免 Root）")
+        log.info("执行备用 APK 静态提取（免 Root）")
         val dex = UnpackEngine.staticExtract(apks, File(outDir, "apk-static"))
         return if (dex.isNotEmpty()) {
-            log.ok("静态提取 ${dex.size} 个 DEX；加固包通常只有壳 DEX")
+            log.ok("备用静态提取 ${dex.size} 个 DEX；加固包通常只有壳 DEX")
             DexForgeResult(
                 ok = true,
-                title = "静态提取完成",
-                detail = "已从 APK 原始 classes*.dex 提取 ${dex.size} 个文件。加固样本需 Root 内存引擎才能拿到业务 DEX。",
+                title = "备用静态提取完成",
+                detail = "已从 APK 原始 classes*.dex 提取 ${dex.size} 个文件。这是兜底通道；加固样本需 Root 内存引擎才能拿到业务 DEX。",
                 logs = log.snapshot(),
                 engineLabel = request.engine.label
             )
@@ -134,8 +133,8 @@ object DexForgeRunner {
             log.warn("APK 内未发现有效 classes*.dex")
             DexForgeResult(
                 ok = false,
-                title = "静态提取为空",
-                detail = "APK 中没有可提取的有效 classes*.dex。",
+                title = "备用静态提取为空",
+                detail = "APK 中没有可提取的有效 classes*.dex；请改用 Root 内存 maps 扫描。",
                 logs = log.snapshot(),
                 engineLabel = request.engine.label
             )
@@ -152,7 +151,7 @@ object DexForgeRunner {
     ): DexForgeResult {
         if (!rootReady) {
             val static = runStatic(context, UnpackEngine.acquireApks(context, pkg), outDir, request, log)
-            return static.copy(title = "未 Root，已退回静态提取", rootReady = false)
+            return static.copy(title = "未 Root，已退回备用静态提取", rootReady = false)
         }
 
         val memoryDir = File(outDir, "memory")

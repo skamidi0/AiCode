@@ -5,7 +5,7 @@ import java.io.File
 /**
  * DEXFORGE 接入 AiCode 后的领域模型。
  *
- * 一期只接入 Root 原生能力与静态提取；Frida 脚本保留在 assets 中供二期注入使用。
+ * Root 内存 maps 雕刻为主；APK 静态提取只是免 Root 备用通道。Frida 脚本保留在 assets 中供二期注入使用。
  */
 enum class DexForgeEngine(val id: String, val label: String, val rootRequired: Boolean) {
     AUTO("auto", "智能一键", true),
@@ -13,7 +13,7 @@ enum class DexForgeEngine(val id: String, val label: String, val rootRequired: B
     DEEP("deep", "深度内存扫描", true),
     FILES("files", "私有目录扫描", true),
     VDEX("vdex", "VDEX / OAT 提取", true),
-    APK("apk", "APK 静态提取", false),
+    APK("apk", "备用静态提取", false),
     SO("so", "加固 SO 转储", true),
     FRIDA("frida", "Frida 脚本（二期）", true);
 

@@ -89,7 +89,7 @@ fun DexForgeSection() {
     ) {
         Text("DEXFORGE 脱壳工作台", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
         Text(
-            "一期接入 Root 原生内存扫描、私有目录、VDEX/OAT 与 SO 转储；APK 静态提取免 Root。Frida 脚本已打包，注入能力放到二期。",
+            "Root maps 内存雕刻为主，配合私有目录、VDEX/OAT 与 SO 转储。APK 静态提取只是免 Root 备用通道；加固样本通常只能拿到壳 DEX。Frida 脚本已打包，注入能力放到二期。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -133,6 +133,13 @@ fun DexForgeSection() {
                     label = { Text(engine.label) }
                 )
             }
+        }
+        if (selectedEngine == DexForgeEngine.APK) {
+            Text(
+                "备用静态提取：未 Root 或内存扫描失败时使用；加固包通常只能解出壳 DEX，业务 DEX 需要 Root 内存引擎。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
 
         SettingSwitch(
