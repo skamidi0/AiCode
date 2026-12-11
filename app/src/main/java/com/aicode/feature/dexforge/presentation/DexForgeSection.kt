@@ -637,6 +637,7 @@ private fun TerminalRuntimePanel(runtimes: List<TerminalRuntime>, fridaVersion: 
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
     var copiedCommand by remember { mutableStateOf("") }
 
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -683,7 +684,9 @@ private fun TerminalRuntimePanel(runtimes: List<TerminalRuntime>, fridaVersion: 
         )
         commands.forEach { command ->
             CommandCopyRow(command = command, copied = copiedCommand == command) { selected ->
-                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("dexforge-command", selected)))
+                scope.launch {
+                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("dexforge-command", selected)))
+                }
                 copiedCommand = selected
             }
         }
