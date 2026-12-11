@@ -641,7 +641,7 @@ private fun FridaWizardPanel(
             "4. 将权限设为可执行（755），回到本页点“检测”。",
             "5. Termux-X / ZeroTermux / Termux 的原生前缀都会被通配扫描：/data/data/*/files/usr/bin；里面的 frida、frida-inject、python3 都会被识别。",
             "6. 如果 Frida 工具装在 Kali/proot 容器内部，通常不能直接 Hook 手机宿主 App；这种情况优先使用向导下载 Android 原生 frida-inject。",
-            "7. Python 宿主是可选接收端：当前 Android/Termux 没有官方 frida Python 预编译 wheel，不要在手机 Termux 里源码编译 frida。server/inject 由 App 向导释放到 /data/local/tmp；Python 宿主不可用时，Root 内存雕刻和原生 frida-inject 通道仍可独立工作。"
+            "7. Python 宿主是可选接收端：Termux 无官方 PyPI frida wheel；如需手动安装，使用与 server/inject 同版本的 Android devkit 和 frida-python 绑定生成器。Python 宿主不可用时，Root 内存雕刻和原生 frida-inject 通道仍可独立工作。"
         )
         steps.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
@@ -706,12 +706,33 @@ private fun TerminalRuntimePanel(runtimes: List<TerminalRuntime>, fridaVersion: 
             }
         }
         Text(
-            "frida-server / frida-inject 由 App 向导释放到 /data/local/tmp，不依赖 Termux 或 Python。当前 Android/Termux 没有官方 frida Python 预编译 wheel，不要在手机 Termux 里用 pip 源码编译 frida；Python 宿主不可用时可继续使用 Root 内存雕刻或原生 frida-inject 通道。",
+            "frida-server / frida-inject 由 App 向导释放到 /data/local/tmp，不依赖 Termux 或 Python。PyPI 官方 wheel 不匹配 Android/Termux bionic；直接运行 pip install frida==... 会回退源码编译并失败。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        Text("高级备用：用同版本 devkit 在 Termux / Termux-X 本地生成 Python 绑定", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+        val advancedCommands = listOf(
+            "pkg install python-pip git wget xz-utils clang glib g-ir-scanner gobject-introspection -y",
+            "mkdir -p \$HOME/frida-devkit",
+            "cd \$HOME/frida-devkit",
+            "wget https://github.com/frida/frida/releases/download/$fridaVersion/frida-core-devkit-$fridaVersion-android-arm64.tar.xz",
+            "tar -xJf frida-core-devkit-$fridaVersion-android-arm64.tar.xz",
+            "git clone https://github.com/AbhiTheModder/frida-python.git",
+            "cd frida-python",
+            "FRIDA_VERSION=$fridaVersion FRIDA_CORE_DEVKIT=\$HOME/frida-devkit pip install .",
+            "python3 -c \"import frida; print(frida.__version__)\"",
+            "pip install --upgrade frida-tools"
+        )
+        advancedCommands.forEach { command ->
+            CommandCopyRow(command = command, copied = copiedCommand == command) { selected ->
+                scope.launch {
+                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("dexforge-command", selected)))
+                }
+                copiedCommand = selected
+            }
+        }
         Text(
-            "若后续出现兼容 wheel，Python frida 绑定版本必须与 server/inject 一致；frida-tools 是独立命令行工具版本线，不参与该对齐。",
+            "devkit 和生成出的 Python 绑定必须与 frida-server、frida-inject 同版本；frida-tools 是独立命令行工具版本线，不参与该对齐。Python 宿主不可用时，Root 内存雕刻和原生 frida-inject 通道仍可独立工作。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
