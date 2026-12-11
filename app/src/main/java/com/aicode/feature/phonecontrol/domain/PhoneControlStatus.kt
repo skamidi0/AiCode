@@ -25,7 +25,11 @@ class PhoneControlStatus @Inject constructor() {
         /** 最近一次操作的结果摘要，无则 null。 */
         val resultSummary: String? = null,
         /** 最近一次操作是否成功；null 表示未知/未上报。 */
-        val success: Boolean? = null
+        val success: Boolean? = null,
+        /** 本轮手机操控会话是否持续进行中（工具调用之间保持 true，直到释放控制）。 */
+        val controlling: Boolean = false,
+        /** 用户已接管手机，AI 暂不继续注入新手势。 */
+        val takeover: Boolean = false
     )
 
     private val _state = MutableStateFlow(State())
@@ -41,6 +45,8 @@ class PhoneControlStatus @Inject constructor() {
         val prev = _state.value
         _state.value = prev.copy(
             active = true,
+            controlling = true,
+            takeover = false,
             currentAction = action,
             recentSteps = (listOf(action) + prev.recentSteps).take(maxSteps),
             finished = false,
@@ -75,6 +81,26 @@ class PhoneControlStatus @Inject constructor() {
             success = success
         )
     }
+
+    /** 用户点击「接管」：暂停 AI 注入，把操作交还给用户。 */
+    fun takeOver() {
+        val prev = _state.value
+        _state.value = prev.copy(
+            active = false,
+            takeover = true,
+            currentAction = null,
+            finished = true,
+            resultSummary = "用户已接管手机"
+        )
+    }
+
+    /** 用户把控制权交回 AI。 */
+    fun returnControlToAi() {
+        val prev = _state.value
+        _state.value = prev.copy(takeover = false)
+    }
+
+    fun isTakeover(): Boolean = _state.value.takeover
 
     /** 清空本轮手机控制状态。 */
     fun clear() {

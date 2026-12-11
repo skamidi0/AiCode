@@ -418,7 +418,7 @@
     <string name="settings_category_general">General</string>
     <string name="settings_category_data">Data &amp; Diagnostics</string>
     <string name="settings_category_help">Help &amp; About</string>
-    <string name="settings_category_background">Background</string>
+    <string name="settings_category_background">Background Phone Control</string>
     <string name="settings_category_system_permissions">System permissions</string>
     <string name="settings_user_guide">User Guide</string>
 
@@ -2274,8 +2274,6 @@
     <string name="characters_field_tags">Tags</string>
     <string name="characters_tags_hint">Comma separated, e.g. dev,backend</string>
     <string name="chat_default_role">Default role</string>
-    <string name="settings_team_chat">Team Chat</string>
-    <string name="team_chat_input_hint">Type a message…</string>
     <string name="settings_plugins">Plugins</string>
     <string name="plugins_more_in_drawer">More plugins</string>
     <string name="plugin_sessions_title">Plugin sessions</string>

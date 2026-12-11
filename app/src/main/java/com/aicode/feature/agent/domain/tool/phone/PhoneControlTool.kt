@@ -220,6 +220,9 @@ class PhoneControlTool @Inject constructor(
                 "PHONE_CONTROL_DISABLED"
             )
         }
+        if (status.isTakeover()) {
+            return ToolResult.Error("用户已接管手机；交还 AI 后再继续操作。", "USER_TAKEOVER")
+        }
         val action = args["action"]?.jsonPrimitive?.contentOrNull
             ?: return ToolResult.Error("缺少必需参数：action")
 

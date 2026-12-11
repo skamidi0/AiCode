@@ -209,7 +209,6 @@ internal enum class SettingsSection(@param:StringRes val titleRes: Int) {
     SkillEditor(R.string.settings_skills),
     SubAgents(R.string.settings_subagents),
     Teams(R.string.settings_teams),
-    TeamChat(R.string.settings_team_chat),
     SubAgentDetail(R.string.settings_subagents),
     SubAgentEditor(R.string.settings_subagents),
     Plugins(R.string.settings_plugins),
@@ -1766,19 +1765,6 @@ fun SettingsScreen(
                         onRefreshShizuku = { shizukuViewModel.refresh() }
                     )
                 }
-                SettingsSection.TeamChat -> {
-                    val teamChatViewModel: com.aicode.feature.team.presentation.TeamChatViewModel =
-                        androidx.hilt.navigation.compose.hiltViewModel()
-                    val chatState by teamChatViewModel.state.collectAsStateWithLifecycle()
-                    TeamChatSection(
-                        state = chatState,
-                        onSelectTeam = teamChatViewModel::selectTeam,
-                        onSetRounds = teamChatViewModel::setRounds,
-                        onSend = teamChatViewModel::send,
-                        onStop = teamChatViewModel::stop,
-                        onClear = teamChatViewModel::clearLines
-                    )
-                }
                 SettingsSection.Teams -> {
                     val teamsViewModel: TeamsViewModel =
                         androidx.hilt.navigation.compose.hiltViewModel()
@@ -2679,12 +2665,6 @@ internal fun SettingsMenu(
                 icon = FeatherIcons.Users,
                 title = stringResource(SettingsSection.Teams.titleRes),
                 onClick = { onOpen(SettingsSection.Teams) }
-            )
-            SettingsDivider()
-            SettingsRow(
-                icon = FeatherIcons.Users,
-                title = stringResource(SettingsSection.TeamChat.titleRes),
-                onClick = { onOpen(SettingsSection.TeamChat) }
             )
             SettingsDivider()
             SettingsRow(

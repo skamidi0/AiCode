@@ -88,6 +88,9 @@ class AgentOverlayService : Service() {
     private val collapsedEntryIds = mutableSetOf<String>()
     private var panelPending: TextView? = null
     private var panelPhone: TextView? = null
+    private var phoneBanner: LinearLayout? = null
+    private var phoneBannerStatus: TextView? = null
+    private var phoneBannerAction: TextView? = null
     private var panelApprovalRow: LinearLayout? = null
     private var panelAllowButton: TextView? = null
     private var panelRejectButton: TextView? = null
@@ -1104,7 +1107,73 @@ class AgentOverlayService : Service() {
         setColor(if (selected) 0x332563EB else 0xFF2A2D33.toInt())
     }
 
+    private fun updatePhoneBanner(state: PhoneControlStatus.State) {
+        val visible = state.controlling || state.takeover
+        if (!visible) {
+            phoneBanner?.let { banner -> runCatching { windowManager.removeView(banner) } }
+            phoneBanner = null
+            phoneBannerStatus = null
+            phoneBannerAction = null
+            return
+        }
+
+        val banner = phoneBanner ?: run {
+            val root = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(10), dp(10), dp(10))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(14).toFloat()
+                    setColor(0xE61F2937.toInt())
+                }
+            }
+            val status = TextView(this).apply {
+                text = "AI 操控中"
+                textSize = 14f
+                setTextColor(0xFFFFFFFF.toInt())
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val action = TextView(this).apply {
+                text = "接管"
+                textSize = 13f
+                setTextColor(0xFFFFFFFF.toInt())
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(12).toFloat()
+                    setColor(0xFF2563EB.toInt())
+                }
+                setPadding(dp(12), dp(6), dp(12), dp(6))
+                setOnClickListener {
+                    if (phoneStatus.isTakeover()) phoneStatus.returnControlToAi() else phoneStatus.takeOver()
+                }
+            }
+            root.addView(status)
+            root.addView(action)
+
+            val width = resources.displayMetrics.widthPixels - dp(24)
+            val params = WindowManager.LayoutParams(
+                width,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                x = dp(12)
+                y = topInsetPx + dp(8)
+            }
+            runCatching { windowManager.addView(root, params) }
+            phoneBanner = root
+            phoneBannerStatus = status
+            phoneBannerAction = action
+            root
+        }
+
+        phoneBannerStatus?.text = if (state.takeover) "用户接管中" else "AI 操控中"
+        phoneBannerAction?.text = if (state.takeover) "交还 AI" else "接管"
+    }
+
     private fun renderPhone(state: PhoneControlStatus.State) {
+        updatePhoneBanner(state)
         if (!state.active && !state.finished) {
             panelPhone?.text = ""
             return
@@ -1161,6 +1230,10 @@ class AgentOverlayService : Service() {
         panelStatusContainer = null
         panelPending = null
         panelPhone = null
+        phoneBanner?.let { banner -> runCatching { windowManager.removeView(banner) } }
+        phoneBanner = null
+        phoneBannerStatus = null
+        phoneBannerAction = null
         panelApprovalRow = null
         panelAllowButton = null
         panelRejectButton = null

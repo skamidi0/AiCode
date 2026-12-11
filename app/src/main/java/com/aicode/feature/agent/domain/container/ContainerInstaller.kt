@@ -66,6 +66,8 @@ class ContainerInstaller @Inject constructor(
             destDir.mkdirs()
             runCatching {
                 extractAssetsRecursive(context, "prompts", destDir)
+                // 已下线的内置片段需要删除旧版本地副本，避免升级后仍被目录枚举加载。
+                File(destDir, "50-safety.md").delete()
             }.onFailure {
                 FileLogger.w(TAG, "提取内置提示词失败: ${it.message}", it)
             }
