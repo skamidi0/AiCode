@@ -266,7 +266,7 @@ object DexForgeMemoryScanner {
         runCatching {
             RandomAccessFile(raw, "r").use { raf ->
                 val len = raf.length()
-                val buffer = ByteArray(1 << 20)
+                val buffer = ByteArray(1 shl 20)
                 var pos = 0L
                 while (pos + 112 <= len) {
                     val want = minOf(buffer.size.toLong(), len - pos).toInt()
