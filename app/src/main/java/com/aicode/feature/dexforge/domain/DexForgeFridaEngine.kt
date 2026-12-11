@@ -237,7 +237,7 @@ object DexForgeFridaEngine {
                 injectUrl = injectUrl,
                 serverUrl = serverUrl,
                 logs = logs
-            }
+            )
         }
 
     suspend fun writeScript(context: Context, assetName: String): File? = withContext(Dispatchers.IO) {
