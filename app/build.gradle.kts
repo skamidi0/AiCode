@@ -86,13 +86,8 @@ val syncAiDocs = tasks.register<Sync>("syncAiDocs") {
 }
 
 // Frida server/inject 不在 APK 内置：首次需要时由向导从官方 Release 下载、解压并释放到 /data/local/tmp。
-// 这里只保证生成资产目录存在且为空，避免历史 build 缓存把 xz 重新打进 APK。
+// 这里只保留空的生成资产目录占位，避免历史 build 缓存把 xz 重新打进 APK。
 val fridaAssetsRoot = layout.buildDirectory.dir("generated/frida/assets")
-val syncFridaAssets = tasks.register("syncFridaAssets") {
-    description = "Keep Frida asset directory empty; binaries are fetched on first use"
-    doFirst { fridaAssetsRoot.get().asFile.mkdirs() }
-    outputs.dir(fridaAssetsRoot)
-}
 
 android {
     namespace = "com.aicode"
@@ -315,7 +310,6 @@ android {
     }
 }
 
-tasks.named("preBuild") { dependsOn(syncFridaAssets) }
 
 // 彻底禁用 lintVital<Flavor>Release 任务（三 flavor 各一个），
 // 使其不进入 assembleRelease 的任务图——比 lint.checkReleaseBuilds=false 更省构建开销与内存。
