@@ -59,6 +59,7 @@ fun DexForgeSection() {
     var export by remember { mutableStateOf(settings.export) }
     var dumpSo by remember { mutableStateOf(settings.dumpSo) }
     var includeSystem by remember { mutableStateOf(settings.includeSystemApps) }
+    var maxScanMb by remember { mutableStateOf(settings.maxScanMb) }
     var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<DexForgeResult?>(null) }
     var upstream by remember { mutableStateOf<DexForgeUpstreamResult?>(null) }
@@ -76,6 +77,7 @@ fun DexForgeSection() {
         settings.export = export
         settings.dumpSo = dumpSo
         settings.includeSystemApps = includeSystem
+        settings.maxScanMb = maxScanMb
     }
 
     Column(
@@ -169,6 +171,13 @@ fun DexForgeSection() {
                 modifier = Modifier.weight(1f),
                 singleLine = true
             )
+            OutlinedTextField(
+                value = maxScanMb.toString(),
+                onValueChange = { maxScanMb = it.toIntOrNull()?.coerceIn(16, 1024) ?: maxScanMb },
+                label = { Text("上限 MB") },
+                modifier = Modifier.weight(1f),
+                singleLine = true
+            )
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md), verticalAlignment = Alignment.CenterVertically) {
@@ -186,7 +195,8 @@ fun DexForgeSection() {
                             rounds = rounds,
                             launchIfNeeded = launchIfNeeded,
                             export = export,
-                            dumpSo = dumpSo
+                            dumpSo = dumpSo,
+                            maxScanMb = maxScanMb
                         )
                         result = DexForgeRunner.run(context, request)
                         busy = false

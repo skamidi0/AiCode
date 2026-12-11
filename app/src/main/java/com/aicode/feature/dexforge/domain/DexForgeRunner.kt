@@ -35,6 +35,9 @@ object DexForgeRunner {
         if (pkg.isBlank()) {
             return@withContext errorResult("缺少目标包名", "请先选择或输入目标应用包名", log)
         }
+        if (!pkg.matches(Regex("[A-Za-z0-9._]+"))) {
+            return@withContext errorResult("包名格式不正确", "包名只能包含字母、数字、点和下划线：$pkg", log)
+        }
         log.info("目标：$pkg")
 
         val rootReady = UnpackEngine.isRootReady()
@@ -151,11 +154,48 @@ object DexForgeRunner {
             val static = runStatic(context, UnpackEngine.acquireApks(context, pkg), outDir, request, log)
             return static.copy(title = "未 Root，已退回静态提取", rootReady = false)
         }
-        log.info("Root 内存扫描：等待 ${request.waitSeconds}s，轮数 ${request.rounds}")
+
+        val memoryDir = File(outDir, "memory")
+        val initialDeep = request.engine == DexForgeEngine.DEEP
+        var scanner = DexForgeMemoryScanner.scan(
+            packageName = pkg,
+            outDir = memoryDir,
+            deep = initialDeep,
+            waitSeconds = request.waitSeconds,
+            rounds = request.rounds,
+            maxScanMb = request.maxScanMb,
+            launchIfNeeded = request.launchIfNeeded,
+            log = log
+        )
+        if (!initialDeep && scanner.dexFiles.isEmpty()) {
+            log.warn("基础 maps 扫描为空，补跑深度匿名内存扫描")
+            scanner = DexForgeMemoryScanner.scan(
+                packageName = pkg,
+                outDir = memoryDir,
+                deep = true,
+                waitSeconds = request.waitSeconds,
+                rounds = request.rounds,
+                maxScanMb = request.maxScanMb,
+                launchIfNeeded = request.launchIfNeeded,
+                log = log
+            )
+        }
+        if (scanner.dexFiles.isNotEmpty()) {
+            return DexForgeResult(
+                ok = true,
+                title = scanner.title,
+                detail = scanner.detail,
+                logs = log.snapshot(),
+                rootReady = true,
+                engineLabel = request.engine.label
+            )
+        }
+
+        log.warn("DEXFORGE maps 扫描未产出，回退现有 Root Dumper")
         val outcome = UnpackEngine.rootMemoryDump(
             context = context,
             packageName = pkg,
-            outDir = File(outDir, "memory"),
+            outDir = memoryDir,
             launchIfNeeded = request.launchIfNeeded,
             waitSeconds = request.waitSeconds,
             timeoutMs = (request.waitSeconds + 90).toLong() * request.rounds.coerceIn(1, 3)
