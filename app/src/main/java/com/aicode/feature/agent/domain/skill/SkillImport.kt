@@ -185,9 +185,11 @@ internal object SkillImporter {
         val archiveRoot = commonRoot(entries.keys)
         val grouped = skillDirs.associateWith { mutableMapOf<String, ByteArray>() }
         entries.forEach { (key, bytes) ->
+            // 单技能包中，包根目录下的 lib、assets、adapters、locale 等同级资源不属于指令文件子目录，
+            // 也要归到该技能；多技能包中无法归属到任一技能目录的共享资源先归入第一个技能。
             val owner = skillDirs
                 .filter { it.isEmpty() || key.startsWith("$it/") }
-                .maxByOrNull { it.length } ?: return@forEach
+                .maxByOrNull { it.length } ?: skillDirs.first()
             grouped.getValue(owner)[relativeToRoot(key, archiveRoot)] = bytes
         }
 
@@ -252,6 +254,10 @@ internal object SkillImporter {
         val path = normalize(rawPath) ?: return
         if (!isIgnoredArchivePath(path)) entries[path] = bytes
     }
+
+    /** 供选择器在扩展名被改成 `.txt` 等兜底后缀时，按文件魔数识别压缩包。 */
+    fun looksLikeArchive(bytes: ByteArray): Boolean =
+        looksLikeZip(bytes) || looksLikeSevenZ(bytes) || looksLikeGzip(bytes) || looksLikeXz(bytes)
 
     private fun looksLikeZip(bytes: ByteArray): Boolean =
         bytes.size >= 2 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4B.toByte()
