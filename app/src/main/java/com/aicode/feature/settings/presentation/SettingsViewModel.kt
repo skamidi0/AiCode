@@ -1807,7 +1807,8 @@ class SettingsViewModel @Inject constructor(
 
     /** 批量导入 Markdown 技能文件；每个文件独立校验，结果合并到同一份导入报告。 */
     fun importSkillFromMarkdown(uris: List<Uri>, scope: SkillScope) {
-        if (_skillImportState.value is SkillImportState.Running || uris.isEmpty()) return
+        if (uris.isEmpty()) return
+        // 不保留 Running 互斥：旧任务异常停滞时，再次选择文件可以直接替换状态，避免弹窗永久挂住。
         _skillImportState.value = SkillImportState.Running
         viewModelScope.launch {
             val report = runSkillImport {
@@ -1836,7 +1837,8 @@ class SettingsViewModel @Inject constructor(
 
     /** 批量导入技能压缩包；每个压缩包独立校验，结果合并到同一份导入报告。 */
     fun importSkillsFromZip(uris: List<Uri>, scope: SkillScope) {
-        if (_skillImportState.value is SkillImportState.Running || uris.isEmpty()) return
+        if (uris.isEmpty()) return
+        // 不保留 Running 互斥：旧任务异常停滞时，再次选择文件可以直接替换状态，避免弹窗永久挂住。
         _skillImportState.value = SkillImportState.Running
         viewModelScope.launch {
             val report = runSkillImport {
