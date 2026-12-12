@@ -48,6 +48,7 @@ import com.aicode.feature.dexforge.domain.DexForgeCatalog
 import com.aicode.feature.dexforge.domain.DexForgeEngine
 import com.aicode.feature.dexforge.domain.DexForgeFridaEngine
 import com.aicode.feature.dexforge.domain.DexForgeFridaEnv
+import com.aicode.feature.dexforge.domain.DexForgeFridaSetupResult
 import com.aicode.feature.dexforge.domain.DexForgeRequest
 import com.aicode.feature.dexforge.domain.DexForgeResult
 import com.aicode.feature.dexforge.domain.DexForgeRunner
@@ -101,6 +102,8 @@ fun DexForgeSection() {
     var fridaEnv by remember { mutableStateOf<DexForgeFridaEnv?>(null) }
     var terminalRuntimes by remember { mutableStateOf<List<TerminalRuntime>>(emptyList()) }
     var detectingFrida by remember { mutableStateOf(false) }
+    var fridaSetupBusy by remember { mutableStateOf(false) }
+    var fridaSetupResult by remember { mutableStateOf<DexForgeFridaSetupResult?>(null) }
     var busyLabel by remember { mutableStateOf("") }
     var result by remember { mutableStateOf<DexForgeResult?>(null) }
     var upstream by remember { mutableStateOf<DexForgeUpstreamResult?>(null) }
@@ -165,6 +168,34 @@ fun DexForgeSection() {
             busyLabel = "检测目标"
             targetStatus = DexForgeRunner.inspectTarget(context, pkg)
             busyLabel = ""
+        }
+    }
+
+    fun refreshFridaEnv() {
+        scope.launch {
+            detectingFrida = true
+            fridaEnv = DexForgeRunner.detectFridaEnv()
+            terminalRuntimes = DexForgeRunner.inspectTerminalRuntimes(DexForgeTerminalRuntimes.detect(context))
+            detectingFrida = false
+        }
+    }
+
+    fun setupFridaEnv() {
+        if (rootStatus?.ready != true) {
+            fridaSetupResult = null
+            return
+        }
+        fridaSetupBusy = true
+        fridaSetupResult = null
+        scope.launch {
+            try {
+                val setupResult = DexForgeRunner.setupFrida(context)
+                fridaSetupResult = setupResult
+                fridaEnv = setupResult.env ?: DexForgeRunner.detectFridaEnv()
+                terminalRuntimes = DexForgeRunner.inspectTerminalRuntimes(DexForgeTerminalRuntimes.detect(context))
+            } finally {
+                fridaSetupBusy = false
+            }
         }
     }
 
@@ -428,6 +459,8 @@ fun DexForgeSection() {
 
     @Composable
     fun ScriptsPanel() {
+        val rootReady = rootStatus?.ready == true
+        val fridaVersion = DexForgeFridaEngine.BUNDLED_FRIDA_VERSION
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm), modifier = Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 Text("Frida 环境", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
@@ -438,16 +471,22 @@ fun DexForgeSection() {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 OutlinedButton(
-                    enabled = !detectingFrida,
-                    onClick = {
-                        scope.launch {
-                            detectingFrida = true
-                            fridaEnv = DexForgeRunner.detectFridaEnv()
-                            terminalRuntimes = DexForgeRunner.inspectTerminalRuntimes(DexForgeTerminalRuntimes.detect(context))
-                            detectingFrida = false
-                        }
-                    }
+                    enabled = !detectingFrida && !fridaSetupBusy,
+                    onClick = { refreshFridaEnv() }
                 ) { Text(if (detectingFrida) "检测中…" else "重新检测") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                Button(
+                    enabled = rootReady && !detectingFrida && !fridaSetupBusy,
+                    onClick = { setupFridaEnv() }
+                ) {
+                    Text(when {
+                        fridaSetupBusy -> "安装中…"
+                        !rootReady -> "需 Root"
+                        else -> "一键安装"
+                    })
+                }
+                OutlinedButton(onClick = { activeTab = DexForgeTab.SETTINGS }) { Text("部署说明") }
             }
             val installedRuntimes = terminalRuntimes.filter { it.installed }
             val deployedRuntime = installedRuntimes.firstOrNull { it.hasHost || it.hasTerminalClient }
@@ -461,11 +500,13 @@ fun DexForgeSection() {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
-                "脚本模式需要设备上存在 frida-server；没有 Frida 时，所有脱壳引擎仍可走原生 Root 内存链路。部署说明见「设置」页终端向导。",
+                "一键安装会自动下载并释放与内置 Python 绑定同版本 $fridaVersion 的 frida-server、frida-inject 到 /data/local/tmp；需要 Root 和网络。Python 宿主不可用时，Root 内存雕刻和原生 frida-inject 通道仍可独立工作。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            OutlinedButton(onClick = { activeTab = DexForgeTab.SETTINGS }) { Text("部署说明") }
+            fridaSetupResult?.let { setupResult ->
+                FridaSetupResultCard(setupResult)
+            }
         }
 
         DexForgeCatalog.scripts.forEach { entry ->
@@ -1112,6 +1153,45 @@ private fun deploymentSteps(fridaVersion: String): List<FridaDeployStep> = listO
         )
     )
 )
+
+@Composable
+private fun FridaSetupResultCard(setupResult: DexForgeFridaSetupResult) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        Text(
+            setupResult.title,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = if (setupResult.ok) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error
+        )
+        Text(
+            "版本：${setupResult.selectedVersion.ifBlank { DexForgeFridaEngine.BUNDLED_FRIDA_VERSION }} · 架构：${setupResult.arch.ifBlank { "arm64" }}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        setupResult.env?.let { Text("环境：${it.summary}", style = MaterialTheme.typography.bodySmall) }
+        if (setupResult.detail.isNotBlank()) {
+            SelectionContainer {
+                Text(setupResult.detail.take(1_000), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (setupResult.serverUrl.isNotBlank()) {
+            Text("server 下载：${setupResult.serverUrl}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (setupResult.injectUrl.isNotBlank()) {
+            Text("inject 下载：${setupResult.injectUrl}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (setupResult.logs.isNotEmpty()) {
+            Text("安装日志", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+            SelectionContainer {
+                Text(
+                    setupResult.logs.takeLast(120).joinToString("\n"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
 
 @Composable
 private fun DeployStepBlock(

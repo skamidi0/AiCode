@@ -158,12 +158,11 @@ object DexForgeFridaEngine {
             val deviceAbi = Build.SUPPORTED_ABIS.firstOrNull().orEmpty()
             val arch = deviceArch(deviceAbi)
             val serverVersion = versionOf(env.serverPath)
-            // 已有 server 时沿用其版本，保证 CLI/inject/Python 与 server 同版本；未检测到 server 时使用向导固定版本。
-            val selectedVersion = serverVersion.ifBlank { BUNDLED_FRIDA_VERSION }
-            if (serverVersion.isNotBlank()) {
-                log("检测到已有 frida-server $serverVersion；客户端与 Python frida 模块跟随该版本")
-            } else {
-                log("未检测到 frida-server；使用向导固定 Frida $BUNDLED_FRIDA_VERSION")
+            // 向导固定以内置 Python 绑定版本为准；server/inject 必须与该版本一致，避免模块与二进制错配。
+            val selectedVersion = BUNDLED_FRIDA_VERSION
+            log("向导固定使用内置 Frida $selectedVersion；Python 绑定、server 与 inject 保持同版本")
+            if (serverVersion.isNotBlank() && serverVersion != selectedVersion) {
+                log("检测到已有 frida-server $serverVersion 与内置版本不一致；将释放 $selectedVersion 二进制")
             }
 
             val releaseUrl = "$RELEASE_PAGE_BASE/$selectedVersion"
@@ -171,9 +170,14 @@ object DexForgeFridaEngine {
             var injectUrl = releaseAssetUrl("frida-inject", selectedVersion, arch)
             var current = env
 
-            if (installMissingServer && !current.hasServer) {
-                log("未找到 frida-server；从官方 Release 获取 $selectedVersion Android $arch")
+            val serverMismatch = current.hasServer && !versionMatches(current.serverPath, selectedVersion)
+            if (installMissingServer && (!current.hasServer || serverMismatch)) {
+                log(if (current.hasServer) "frida-server 版本不一致；释放 $selectedVersion Android $arch" else "未找到 frida-server；从官方 Release 获取 $selectedVersion Android $arch")
                 val serverWorkDir = File(context.cacheDir, "frida-setup")
+                if (serverMismatch) {
+                    RootShell.run("pkill -f frida-server", 5_000L)
+                    log("已停止旧版本 frida-server，准备释放 $selectedVersion")
+                }
                 val bundledServer = releaseBundledBinary(
                     context,
                     "frida-server",
@@ -219,7 +223,8 @@ object DexForgeFridaEngine {
                 log("已检测到 server：${current.serverPath}")
             }
 
-            if (!current.hasInject) {
+            val injectMismatch = current.hasInject && !versionMatches(current.injectPath, selectedVersion)
+            if (!current.hasInject || injectMismatch) {
                 val injectWorkDir = File(context.cacheDir, "frida-setup")
                 val bundledInject = releaseBundledInject(context, arch, selectedVersion, logs)
                 val injectAsset = bundledInject ?: downloadAsset(
@@ -368,6 +373,11 @@ object DexForgeFridaEngine {
             ?.split(Regex("\\s+"))
             ?.firstOrNull { it.matches(Regex("\\d.*")) }
             .orEmpty()
+    }
+
+    private suspend fun versionMatches(path: String, expectedVersion: String): Boolean {
+        val actual = versionOf(path)
+        return actual.isBlank() || actual == expectedVersion
     }
 
     private suspend fun fridaPythonVersion(pythonPath: String): String {
