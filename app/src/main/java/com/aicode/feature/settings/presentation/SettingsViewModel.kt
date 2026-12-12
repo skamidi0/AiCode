@@ -309,6 +309,10 @@ data class SkillUiEntry(
     val disabled: Boolean,
     val instructions: String,
     val fileCount: Int = 0,
+    /** 技能包目录在当前执行环境中的完整容器路径。 */
+    val dirPath: String? = null,
+    /** 指令文件相对技能包目录的路径；用于详情页展示完整位置。 */
+    val instructionPath: String? = null,
     /** 手写技能里的 `required_tools`，编辑页不展示，保存时原样写回。 */
     val requiredTools: List<String> = emptyList()
 )
@@ -1701,6 +1705,8 @@ class SettingsViewModel @Inject constructor(
                         disabled = entry.skill.name.lowercase() in disabled,
                         instructions = entry.skill.instructions,
                         fileCount = entry.fileCount,
+                        dirPath = entry.skill.dirPath,
+                        instructionPath = entry.skill.instructionPath,
                         requiredTools = entry.skill.requiredTools
                     )
                 }
@@ -1747,8 +1753,8 @@ class SettingsViewModel @Inject constructor(
     fun deleteSkill(name: String, scope: SkillScope) = deleteSkills(listOf(name to scope))
 
     /**
-     * 批量删除技能（列表多选批量操作）。逐条串行删除，每删完一条从 [skillDeleting] 集合里移出；
-     * 远程模式下 SFTP 递归删除较慢，串行可避免把连接压满，界面也能看出删到哪了。
+     * 批量删除技能（列表多选批量操作）。仓库内一次性解析全部目标目录，再按受控并发递归删除；
+     * 避免每条技能都重复扫描整个技能目录，远程 SFTP 下也能缩短整批等待时间。
      */
     fun deleteSkills(targets: List<Pair<String, SkillScope>>) {
         if (targets.isEmpty() || _skillDeleting.value.isNotEmpty()) return
@@ -1756,10 +1762,8 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    targets.forEach { (name, scope) ->
-                        skillRepository.deleteSkill(name, scope)
-                        _skillDeleting.value = _skillDeleting.value - name
-                    }
+                    val deleted = skillRepository.deleteSkills(targets)
+                    _skillDeleting.value = _skillDeleting.value - deleted.toSet()
                 }
                 refreshSkills()
             } finally {

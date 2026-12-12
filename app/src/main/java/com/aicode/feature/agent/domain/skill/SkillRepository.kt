@@ -3,6 +3,10 @@ package com.aicode.feature.agent.domain.skill
 import com.aicode.core.util.FileLogger
 import com.aicode.feature.plugin.domain.PluginSkillSource
 import com.aicode.feature.workspace.domain.FileAccessProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import java.io.InputStream
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -226,9 +230,41 @@ class SkillRepository @Inject constructor(
         return safeDeleteSkillDir(fileAccess, dirPath)
     }
 
+    /**
+     * 批量删除技能：先一次性扫描并解析全部目标目录，再按 [BATCH_DELETE_CONCURRENCY] 分片并发删除。
+     * 返回成功删除的技能名；插件技能只读，不会被删除。
+     */
+    suspend fun deleteSkills(targets: List<Pair<String, SkillScope>>): List<String> {
+        if (targets.isEmpty()) return emptyList()
+        val entries = listAllSkills()
+        val matched = targets.mapNotNull { (name, scope) ->
+            entries.firstOrNull {
+                it.scope != SkillScope.PLUGIN &&
+                    it.scope == scope &&
+                    it.skill.name.equals(name, ignoreCase = true)
+            }
+        }
+        val deleted = mutableListOf<String>()
+        matched.chunked(BATCH_DELETE_CONCURRENCY).forEach { chunk ->
+            val chunkDeleted = coroutineScope {
+                chunk.map { entry ->
+                    async(Dispatchers.IO) {
+                        val dirPath = entry.skill.dirPath ?: return@async null
+                        if (safeDeleteSkillDir(fileAccess, dirPath)) entry.skill.name else null
+                    }
+                }.awaitAll()
+            }
+            deleted += chunkDeleted.filterNotNull()
+        }
+        return deleted
+    }
+
     companion object {
         private const val TAG = "SkillRepository"
         private const val MAX_TREE_DEPTH = 12
+
+        /** 批量删除时同时进行的目录数；远程 SFTP 通道由连接池限制，避免一次压满。 */
+        private const val BATCH_DELETE_CONCURRENCY = 3
 
         /** 新建技能时写入的指令文件名。 */
         private const val INSTRUCTION_FILE = "SKILL.md"
