@@ -1816,14 +1816,16 @@ class SettingsViewModel @Inject constructor(
                     val imported = mutableListOf<String>()
                     val failures = mutableListOf<SkillImportFailure>()
                     var fatal: SkillImportError? = null
+                    var detail: String? = null
                     uris.forEach { uri ->
                         val one = importMarkdownReport(uri, scope)
                         imported += one.imported
                         failures += one.failures
                         if (fatal == null) fatal = one.fatal
+                        if (detail == null) detail = one.detail
                     }
                     if (imported.isNotEmpty()) fatal = null
-                    SkillImportReport(imported, failures, fatal)
+                    SkillImportReport(imported, failures, fatal, detail)
                 }
             }
             finishSkillImport(report)
@@ -1846,14 +1848,16 @@ class SettingsViewModel @Inject constructor(
                     val imported = mutableListOf<String>()
                     val failures = mutableListOf<SkillImportFailure>()
                     var fatal: SkillImportError? = null
+                    var detail: String? = null
                     uris.forEach { uri ->
                         val one = importZipReport(uri, scope)
                         imported += one.imported
                         failures += one.failures
                         if (fatal == null) fatal = one.fatal
+                        if (detail == null) detail = one.detail
                     }
                     if (imported.isNotEmpty()) fatal = null
-                    SkillImportReport(imported, failures, fatal)
+                    SkillImportReport(imported, failures, fatal, detail)
                 }
             }
             finishSkillImport(report)
@@ -1861,14 +1865,18 @@ class SettingsViewModel @Inject constructor(
     }
 
     private suspend fun runSkillImport(block: suspend () -> SkillImportReport): SkillImportReport {
-        val timedOut = SkillImportReport(emptyList(), fatal = SkillImportError.IO_FAILED)
+        val timedOut = SkillImportReport(
+            emptyList(),
+            fatal = SkillImportError.IO_FAILED,
+            detail = "导入超过 ${SKILL_IMPORT_TIMEOUT_MS / 1000} 秒"
+        )
         return try {
             withTimeoutOrNull(SKILL_IMPORT_TIMEOUT_MS) { block() } ?: timedOut
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             FileLogger.e("SettingsViewModel", "技能导入失败", e)
-            SkillImportReport(emptyList(), fatal = SkillImportError.IO_FAILED)
+            SkillImportReport(emptyList(), fatal = SkillImportError.IO_FAILED, detail = describeImportFailure(e))
         }
     }
 
@@ -1882,7 +1890,7 @@ class SettingsViewModel @Inject constructor(
                 ?: throw java.io.IOException("无法读取所选文件")
             input.bufferedReader().use { it.readText() }
                 .let { text -> skillRepository.importMarkdown(text, name.substringBeforeLast('.'), scope) }
-        }.getOrElse { SkillImportReport(emptyList(), fatal = SkillImportError.IO_FAILED) }
+        }.getOrElse { SkillImportReport(emptyList(), fatal = SkillImportError.IO_FAILED, detail = describeImportFailure(it)) }
     }
 
     private fun importZipReport(uri: Uri, scope: SkillScope): SkillImportReport {
@@ -1891,12 +1899,26 @@ class SettingsViewModel @Inject constructor(
             val input = PickedUriReader.openInput(context, uri)
                 ?: throw java.io.IOException("无法读取所选文件")
             val all = input.use { it.readBytes() }
+            val byteDetail = "bytes=${all.size}, magic=${magicHex(all)}, name=$name"
             if (!name.hasExtension(ZIP_EXTENSIONS) && !SkillImporter.looksLikeArchive(all)) {
-                return SkillImportReport(emptyList(), fatal = SkillImportError.UNSUPPORTED_FILE)
+                return SkillImportReport(emptyList(), fatal = SkillImportError.UNSUPPORTED_FILE, detail = byteDetail)
             }
-            skillRepository.importZip(java.io.ByteArrayInputStream(all), name.substringBeforeLast('.'), scope)
-        }.getOrElse { SkillImportReport(emptyList(), fatal = SkillImportError.INVALID_ARCHIVE) }
+            val report = skillRepository.importZip(java.io.ByteArrayInputStream(all), name.substringBeforeLast('.'), scope)
+            report.copy(detail = listOfNotNull(report.detail, byteDetail).joinToString("; "))
+        }.getOrElse {
+            SkillImportReport(
+                emptyList(),
+                fatal = SkillImportError.IO_FAILED,
+                detail = describeImportFailure(it)
+            )
+        }
     }
+
+    private fun describeImportFailure(e: Throwable): String =
+        "${e.javaClass.simpleName}: ${e.message?.trim().orEmpty()}".take(240)
+
+    private fun magicHex(bytes: ByteArray): String =
+        bytes.take(4).joinToString(" ") { "%02x".format(it) }
 
     private suspend fun finishSkillImport(report: SkillImportReport) {
         _skillImportState.value = SkillImportState.Done(report)

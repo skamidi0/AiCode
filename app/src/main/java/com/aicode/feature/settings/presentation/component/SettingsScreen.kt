@@ -2896,6 +2896,13 @@ private fun SkillImportResultDialog(state: SkillImportState, onDismiss: () -> Un
                         val fatal = report.fatal
                         if (fatal != null) {
                             Text(stringResource(fatal.messageRes()))
+                            report.detail?.takeIf { it.isNotBlank() }?.let { detail ->
+                                Text(
+                                    text = detail,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         } else {
                             Text(
                                 stringResource(

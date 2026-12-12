@@ -47,7 +47,8 @@ data class SkillImportFailure(val name: String, val error: SkillImportError)
 data class SkillImportReport(
     val imported: List<String>,
     val failures: List<SkillImportFailure> = emptyList(),
-    val fatal: SkillImportError? = null
+    val fatal: SkillImportError? = null,
+    val detail: String? = null
 )
 
 /** 从压缩包解析出的单个技能：名称 + 该技能目录下的文件（相对技能根，`/` 分隔）。 */
@@ -91,7 +92,7 @@ internal object SkillImporter {
             SkillImportReport(imported = listOf(name))
         } catch (e: Exception) {
             FileLogger.e(TAG, "导入技能失败: $name", e)
-            SkillImportReport(emptyList(), fatal = SkillImportError.IO_FAILED)
+            SkillImportReport(emptyList(), fatal = SkillImportError.IO_FAILED, detail = describe(e))
         }
     }
 
@@ -104,7 +105,7 @@ internal object SkillImporter {
         fallbackName: String
     ): SkillImportReport {
         val skills = when (val read = readArchive(input, fallbackName)) {
-            is ArchiveRead.Failed -> return SkillImportReport(emptyList(), fatal = read.error)
+            is ArchiveRead.Failed -> return SkillImportReport(emptyList(), fatal = read.error, detail = read.detail)
             is ArchiveRead.Ok -> read.skills
         }
 
@@ -144,7 +145,7 @@ internal object SkillImporter {
 
     private sealed interface ArchiveRead {
         data class Ok(val skills: List<ArchivedSkill>) : ArchiveRead
-        data class Failed(val error: SkillImportError) : ArchiveRead
+        data class Failed(val error: SkillImportError, val detail: String? = null) : ArchiveRead
     }
 
     /**
@@ -170,9 +171,9 @@ internal object SkillImporter {
             if (total > MAX_TOTAL_BYTES) return ArchiveRead.Failed(SkillImportError.INVALID_ARCHIVE)
         } catch (e: Exception) {
             FileLogger.w(TAG, "读取压缩包失败", e)
-            return ArchiveRead.Failed(SkillImportError.INVALID_ARCHIVE)
+            return ArchiveRead.Failed(SkillImportError.INVALID_ARCHIVE, describe(e))
         }
-        if (entries.isEmpty()) return ArchiveRead.Failed(SkillImportError.INVALID_ARCHIVE)
+        if (entries.isEmpty()) return ArchiveRead.Failed(SkillImportError.INVALID_ARCHIVE, "压缩包内没有可读取的文件")
 
         // 技能目录：含指令文件的条目所在目录（相对路径，根目录为 ""）。
         val skillDirs = entries.keys
@@ -308,4 +309,9 @@ internal object SkillImporter {
 
     private fun isInstructionFile(name: String): Boolean =
         name.equals(SKILL_FILE, ignoreCase = true) || name.equals(CLAUDE_FILE, ignoreCase = true)
+
+    private fun describe(e: Throwable): String {
+        val message = e.message?.trim().orEmpty()
+        return "${e.javaClass.simpleName}: $message".take(240)
+    }
 }
