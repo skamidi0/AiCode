@@ -109,6 +109,29 @@ class SkillImporterTest {
     }
 
     @Test
+    fun importArchive_singleSkillKeepsPackageAssetsOutsideSkillDirectory() {
+        val root = tempRoot()
+        try {
+            val bytes = zipOf(
+                "JFlow-Studio/lib/cli.mjs" to "export {}",
+                "JFlow-Studio/assets/icon.webp" to "icon",
+                "JFlow-Studio/plugins/antigravity/assets/icon.webp" to "plugin-icon",
+                "JFlow-Studio/plugins/antigravity/skills/jailbreak-workflow/SKILL.md" to
+                    "---\nname: jailbreak-workflow\ndescription: d\n---\n正文"
+            )
+            val report = importZip(root, bytes)
+
+            assertEquals(listOf("jailbreak-workflow"), report.imported)
+            assertTrue(File(root, "jailbreak-workflow/SKILL.md").exists())
+            assertTrue(File(root, "jailbreak-workflow/archive/lib/cli.mjs").exists())
+            assertTrue(File(root, "jailbreak-workflow/archive/assets/icon.webp").exists())
+            assertTrue(File(root, "jailbreak-workflow/archive/plugins/antigravity/assets/icon.webp").exists())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun importArchive_multipleSkills() {
         val root = tempRoot()
         try {

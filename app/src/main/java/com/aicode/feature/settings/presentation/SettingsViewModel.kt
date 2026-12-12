@@ -688,13 +688,13 @@ class SettingsViewModel @Inject constructor(
     private val _skills = MutableStateFlow<List<SkillUiEntry>>(emptyList())
     val skills: StateFlow<List<SkillUiEntry>> = _skills.asStateFlow()
 
-    /** 全局技能根目录的容器路径，供技能页展开后展示并复制。 */
+    /** 全局技能根目录的后端真实路径，供技能页展开后展示并复制。 */
     val globalSkillsRoot: String
-        get() = skillRepository.skillsRoot(SkillScope.GLOBAL)
+        get() = skillRepository.displaySkillsRoot(SkillScope.GLOBAL)
 
-    /** 项目技能根目录的容器路径，供技能页展开后展示并复制。 */
+    /** 项目技能根目录的后端真实路径，供技能页展开后展示并复制。 */
     val projectSkillsRoot: String
-        get() = skillRepository.skillsRoot(SkillScope.PROJECT)
+        get() = skillRepository.displaySkillsRoot(SkillScope.PROJECT)
 
     private val _skillFiles = MutableStateFlow<List<SkillFileNode>>(emptyList())
     val skillFiles: StateFlow<List<SkillFileNode>> = _skillFiles.asStateFlow()

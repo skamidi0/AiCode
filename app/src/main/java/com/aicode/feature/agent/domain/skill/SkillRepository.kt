@@ -120,6 +120,13 @@ class SkillRepository @Inject constructor(
             SkillScope.PLUGIN -> ""
         }
 
+    /** 供设置页展示的技能根目录：解析到当前后端的真实绝对路径；解析失败时回退容器路径。 */
+    fun displaySkillsRoot(scope: SkillScope): String {
+        val raw = skillsRoot(scope)
+        if (raw.isEmpty()) return ""
+        return runCatching { fileAccess.resolvePath(raw) }.getOrDefault(raw)
+    }
+
     /** 列出技能包内的文件，供详情页展示完整文件树；运行时 `work/` 产物不计入。 */
     fun listSkillFiles(name: String, scope: SkillScope): List<SkillFileNode> {
         val entry = locateEntry(name, scope) ?: return emptyList()

@@ -68,6 +68,9 @@ internal object SkillImporter {
     private const val MAX_TOTAL_BYTES = 64L * 1024 * 1024
     private const val MAX_ENTRIES = 2000
 
+    /** 单技能包中，技能目录之外的配套资源统一放到这个子目录，避免与技能自身文件重名。 */
+    private const val PACKAGE_ASSET_PREFIX = "archive/"
+
     /**
      * 从 Markdown 文本导入单个技能：解析 frontmatter 取名称/描述/工具，再归一化为 SKILL.md 落盘。
      * [fallbackName] 用于正文缺 name 时兜底（如源文件名）。
@@ -182,12 +185,21 @@ internal object SkillImporter {
         if (skillDirs.isEmpty()) return ArchiveRead.Failed(SkillImportError.NO_SKILL_FOUND)
 
         // 归属：每个文件归到最深的祖先技能目录（根目录技能兜底匹配全部）。
+        // 只有一个技能时，技能目录外的插件脚本、图标、预设等配套文件也要保留；多技能包仍按目录隔离。
+        val archiveRoot = commonRoot(entries.keys)
+        val retainOutsideSkillDir = skillDirs.size == 1
         val grouped = skillDirs.associateWith { mutableMapOf<String, ByteArray>() }
         entries.forEach { (key, bytes) ->
             val owner = skillDirs
                 .filter { it.isEmpty() || key.startsWith("$it/") }
-                .maxByOrNull { it.length } ?: return@forEach
-            val relative = if (owner.isEmpty()) key else key.substring(owner.length + 1)
+                .maxByOrNull { it.length }
+                ?: if (retainOutsideSkillDir) skillDirs.first() else return@forEach
+            val relative = when {
+                owner.isEmpty() -> key
+                key.startsWith("$owner/") -> key.substring(owner.length + 1)
+                retainOutsideSkillDir -> PACKAGE_ASSET_PREFIX + relativeToRoot(key, archiveRoot)
+                else -> return@forEach
+            }
             grouped.getValue(owner)[relative] = bytes
         }
 
@@ -268,6 +280,20 @@ internal object SkillImporter {
         bytes.size >= 6 && bytes[0] == 0xFD.toByte() && bytes[1] == 0x37.toByte() &&
             bytes[2] == 0x7A.toByte() && bytes[3] == 0x58.toByte() &&
             bytes[4] == 0x5A.toByte() && bytes[5] == 0x00.toByte()
+
+    private fun commonRoot(paths: Collection<String>): String {
+        if (paths.isEmpty()) return ""
+        var root = paths.first().substringBeforeLast('/', "")
+        paths.drop(1).forEach { path ->
+            while (root.isNotEmpty() && !path.startsWith("$root/")) {
+                root = root.substringBeforeLast('/', "")
+            }
+        }
+        return root
+    }
+
+    private fun relativeToRoot(path: String, root: String): String =
+        if (root.isEmpty()) path else path.removePrefix("$root/")
 
     /** 归一化 zip 条目路径：反斜杠转正斜杠、去前导 `./`；拒绝绝对路径与含 `..` 的越界条目。 */
     private fun normalize(raw: String): String? {
