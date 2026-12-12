@@ -309,8 +309,6 @@ data class SkillUiEntry(
     val disabled: Boolean,
     val instructions: String,
     val fileCount: Int = 0,
-    /** 技能包目录在当前执行环境中的完整容器路径。 */
-    val dirPath: String? = null,
     /** 手写技能里的 `required_tools`，编辑页不展示，保存时原样写回。 */
     val requiredTools: List<String> = emptyList()
 )
@@ -689,6 +687,14 @@ class SettingsViewModel @Inject constructor(
 
     private val _skills = MutableStateFlow<List<SkillUiEntry>>(emptyList())
     val skills: StateFlow<List<SkillUiEntry>> = _skills.asStateFlow()
+
+    /** 全局技能根目录的容器路径，供技能页展开后展示并复制。 */
+    val globalSkillsRoot: String
+        get() = skillRepository.skillsRoot(SkillScope.GLOBAL)
+
+    /** 项目技能根目录的容器路径，供技能页展开后展示并复制。 */
+    val projectSkillsRoot: String
+        get() = skillRepository.skillsRoot(SkillScope.PROJECT)
 
     private val _skillFiles = MutableStateFlow<List<SkillFileNode>>(emptyList())
     val skillFiles: StateFlow<List<SkillFileNode>> = _skillFiles.asStateFlow()
@@ -1703,7 +1709,6 @@ class SettingsViewModel @Inject constructor(
                         disabled = entry.skill.name.lowercase() in disabled,
                         instructions = entry.skill.instructions,
                         fileCount = entry.fileCount,
-                        dirPath = entry.skill.dirPath,
                         requiredTools = entry.skill.requiredTools
                     )
                 }

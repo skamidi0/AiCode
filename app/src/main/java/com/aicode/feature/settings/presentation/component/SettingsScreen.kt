@@ -1,5 +1,6 @@
 package com.aicode.feature.settings.presentation.component
 
+import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -53,10 +54,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -64,6 +68,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -130,8 +135,14 @@ import com.aicode.feature.plugin.presentation.PluginsViewModel
 import com.aicode.feature.plugin.presentation.currentLanguageTag
 import com.aicode.feature.plugin.presentation.displayName
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.ArrowLeft
+import compose.icons.feathericons.Check
+import compose.icons.feathericons.ChevronDown
+import compose.icons.feathericons.ChevronUp
+import compose.icons.feathericons.Copy
+import compose.icons.feathericons.Folder
 import compose.icons.feathericons.Package
 import compose.icons.feathericons.Cpu
 import compose.icons.feathericons.BarChart2
@@ -479,6 +490,8 @@ fun SettingsScreen(
     var skillEditorReturn by remember { mutableStateOf(SettingsSection.Skills) }
     // 保存后要在详情页展示的技能名：列表刷新是异步的，先记名字等刷新完再换快照。
     var pendingSkillName by remember { mutableStateOf<String?>(null) }
+    // 技能页顶部路径面板展开状态：全局路径、项目路径上下两行分开展示。
+    var skillPathExpanded by remember { mutableStateOf(false) }
     // 记忆新建弹窗：由记忆页顶栏「＋」触发；弹窗状态由本层持有，与多选状态同生命周期。
     var showMemoryEditor by remember { mutableStateOf(false) }
     // 「添加技能」底部弹层：选择作用域后走手动新建 / 文件导入 / 压缩包导入。
@@ -982,32 +995,54 @@ fun SettingsScreen(
             Scaffold(
         containerColor = settingsPageBackground(),
         topBar = {
+            Column {
             TopAppBar(
                 title = {
-                    Text(
-                        text = if (current == SettingsSection.SkillDetail) {
-                            selectedSkill?.name ?: stringResource(current.titleRes)
-                        } else if (current == SettingsSection.SubAgentDetail) {
-                            selectedSubAgent?.name ?: stringResource(current.titleRes)
-                        } else if (current == SettingsSection.PluginDetail) {
-                            selectedPlugin?.displayName(pluginLanguageTag) ?: stringResource(current.titleRes)
-                        } else if (current == SettingsSection.PluginStoreDetail) {
-                            selectedStoreItem?.plugin?.name?.resolve(pluginLanguageTag)
-                                ?: stringResource(current.titleRes)
-                        } else if (current == SettingsSection.PluginDevDetail) {
-                            currentDevProject?.let { it.name?.resolve(pluginLanguageTag) ?: it.dirName }
-                                ?: stringResource(current.titleRes)
-                        } else if (current == SettingsSection.PluginPage) {
-                            activePluginPage?.title?.resolve(pluginLanguageTag) ?: stringResource(current.titleRes)
-                        } else if (current == SettingsSection.SessionDetail) {
-                            sessionDetailState?.session?.title ?: stringResource(current.titleRes)
-                        } else if (expanded && current == SettingsSection.Menu) {
-                            // 大屏左栏顶部已经写着「设置」，右栏空态不再重复
-                            ""
-                        } else {
-                            stringResource(current.titleRes)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = if (current == SettingsSection.SkillDetail) {
+                                selectedSkill?.name ?: stringResource(current.titleRes)
+                            } else if (current == SettingsSection.SubAgentDetail) {
+                                selectedSubAgent?.name ?: stringResource(current.titleRes)
+                            } else if (current == SettingsSection.PluginDetail) {
+                                selectedPlugin?.displayName(pluginLanguageTag) ?: stringResource(current.titleRes)
+                            } else if (current == SettingsSection.PluginStoreDetail) {
+                                selectedStoreItem?.plugin?.name?.resolve(pluginLanguageTag)
+                                    ?: stringResource(current.titleRes)
+                            } else if (current == SettingsSection.PluginDevDetail) {
+                                currentDevProject?.let { it.name?.resolve(pluginLanguageTag) ?: it.dirName }
+                                    ?: stringResource(current.titleRes)
+                            } else if (current == SettingsSection.PluginPage) {
+                                activePluginPage?.title?.resolve(pluginLanguageTag) ?: stringResource(current.titleRes)
+                            } else if (current == SettingsSection.SessionDetail) {
+                                sessionDetailState?.session?.title ?: stringResource(current.titleRes)
+                            } else if (expanded && current == SettingsSection.Menu) {
+                                // 大屏左栏顶部已经写着「设置」，右栏空态不再重复
+                                ""
+                            } else {
+                                stringResource(current.titleRes)
+                            }
+                        )
+                        if (current == SettingsSection.Skills) {
+                            Spacer(Modifier.width(Spacing.md))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.clickable { skillPathExpanded = !skillPathExpanded }
+                            ) {
+                                Text(
+                                    text = "技能存储路径",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Icon(
+                                    imageVector = if (skillPathExpanded) FeatherIcons.ChevronUp else FeatherIcons.ChevronDown,
+                                    contentDescription = if (skillPathExpanded) "收起路径" else "展开路径",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
-                    )
+                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = settingsPageBackground(),
@@ -1433,6 +1468,20 @@ fun SettingsScreen(
                     }
                 }
             )
+            if (current == SettingsSection.Skills && skillPathExpanded) {
+                Column(
+                    modifier = Modifier.padding(
+                        start = Spacing.lg,
+                        end = Spacing.lg,
+                        bottom = Spacing.xs
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+                ) {
+                    SkillRootPathRow(label = "全局路径", path = viewModel.globalSkillsRoot)
+                    SkillRootPathRow(label = "项目路径", path = viewModel.projectSkillsRoot)
+                }
+            }
+            }
         }
     ) { padding ->
         Box(
@@ -2930,4 +2979,67 @@ private fun SkillImportError.messageRes(): Int = when (this) {
     SkillImportError.INVALID_ARCHIVE -> R.string.skills_import_error_invalid_archive
     SkillImportError.UNSUPPORTED_FILE -> R.string.skills_import_error_unsupported_file
     SkillImportError.IO_FAILED -> R.string.skills_import_error_io
+}
+
+@Composable
+private fun SkillRootPathRow(label: String, path: String) {
+    val clipboard = LocalClipboard.current
+    val rowScope = rememberCoroutineScope()
+    var copied by remember { mutableStateOf(false) }
+
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1500)
+            copied = false
+        }
+    }
+
+    SettingsGroup {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.lg, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.md)
+        ) {
+            Icon(
+                imageVector = FeatherIcons.Folder,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp)
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = path,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                imageVector = if (copied) FeatherIcons.Check else FeatherIcons.Copy,
+                contentDescription = if (copied) "已复制" else "复制路径",
+                tint = if (copied) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .size(20.dp)
+                    .clickable {
+                        rowScope.launch {
+                            clipboard.setClipEntry(
+                                ClipEntry(ClipData.newPlainText("skill-root-path", path))
+                            )
+                            copied = true
+                        }
+                    }
+            )
+        }
+    }
 }
