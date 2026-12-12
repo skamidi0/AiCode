@@ -86,6 +86,10 @@ class AgentOverlayService : Service() {
     private var panelStatus: TextView? = null
     private var panelStatusContainer: LinearLayout? = null
     private val collapsedEntryIds = mutableSetOf<String>()
+    private val collapsedSectionIds = mutableSetOf<String>()
+    private val overlayCollapsePrefs by lazy {
+        getSharedPreferences("agent_overlay_section_collapse", MODE_PRIVATE)
+    }
     private var panelPending: TextView? = null
     private var panelPhone: TextView? = null
     private var phoneCluster: LinearLayout? = null
@@ -151,6 +155,13 @@ class AgentOverlayService : Service() {
     override fun onCreate() {
         super.onCreate()
         topInsetPx = statusBarHeightPx()
+        listOf(
+            OverlayChatBus.KIND_TOOL,
+            OverlayChatBus.KIND_MESSAGE,
+            OverlayChatBus.KIND_THINKING
+        ).forEach { kind ->
+            if (overlayCollapsePrefs.getBoolean(kind, false)) collapsedSectionIds.add(kind)
+        }
         createChannel()
         refreshForegroundState()
         ProcessLifecycleOwner.get().lifecycle.addObserver(lifecycleObserver)
@@ -497,7 +508,7 @@ class AgentOverlayService : Service() {
     }
 
     private fun buildCollapsibleChatRow(line: OverlayChatBus.OverlayChatLine): LinearLayout {
-        val expanded = line.id !in collapsedEntryIds
+        val expanded = line.kind !in collapsedSectionIds
         val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(6), 0, dp(6))
@@ -536,7 +547,10 @@ class AgentOverlayService : Service() {
             )
         )
         header.setOnClickListener {
-            if (!collapsedEntryIds.add(line.id)) collapsedEntryIds.remove(line.id)
+            if (!collapsedSectionIds.add(line.kind)) collapsedSectionIds.remove(line.kind)
+            overlayCollapsePrefs.edit()
+                .putBoolean(line.kind, line.kind in collapsedSectionIds)
+                .apply()
             renderChat()
         }
         outer.addView(header)
@@ -555,7 +569,12 @@ class AgentOverlayService : Service() {
     }
 
     private fun chatBadge(line: OverlayChatBus.OverlayChatLine): TextView = TextView(this).apply {
-        text = line.role
+        text = when (line.kind) {
+            OverlayChatBus.KIND_TOOL -> "工具"
+            OverlayChatBus.KIND_MESSAGE -> "会话"
+            OverlayChatBus.KIND_THINKING -> "思考"
+            else -> line.role
+        }
         textSize = 11f
         setTextColor(chatBadgeColor(line.kind))
         setPadding(dp(8), dp(2), dp(8), dp(2))

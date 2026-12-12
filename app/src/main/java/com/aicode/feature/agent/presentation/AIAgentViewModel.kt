@@ -1700,7 +1700,7 @@ class AIAgentViewModel @Inject constructor(
             _currentWorkspace.collect { slashCommandRegistry.refresh() }
         }
 
-        // 悬浮窗对话页只保留最近一条思考（默认折叠）、最近一条会话消息和最近一条工具调用。
+        // 悬浮窗对话页只保留最近一条工具调用、最近一条会话消息和最近一条思考；分区展开状态由悬浮窗持久化。
         viewModelScope.launch {
             messagesState.collectLatest { state ->
                 overlayChatBus.submit(

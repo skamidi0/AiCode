@@ -9,7 +9,7 @@ import javax.inject.Singleton
 /**
  * 悬浮窗对话总线：把当前会话的思考块、普通消息和工具调用折叠块快照转发给 Agent 审批悬浮窗。
  *
- * 面板只保留最近一条思考、最近一条工具调用和最近一条普通会话消息，顺序为思考 → 工具 → 会话；
+ * 面板只保留最近一条工具调用、最近一条普通会话消息和最近一条思考，顺序为工具 → 会话 → 思考；
  * 单条正文截断到 [MAX_TEXT] 字；不携带图片 base64，也不复制工具结果大段正文。
  * 总线只做快照转发，不持有渲染展开状态。
  */
@@ -45,7 +45,7 @@ class OverlayChatBus @Inject constructor() {
         val latestAssistant = cleaned.lastOrNull { it.kind == KIND_MESSAGE && it.role == ROLE_ASSISTANT }
         val latestMessage = latestAssistant
             ?: cleaned.lastOrNull { it.kind != KIND_THINKING && it.kind != KIND_TOOL }
-        _state.value = listOfNotNull(latestThinking, latestTool, latestMessage)
+        _state.value = listOfNotNull(latestTool, latestMessage, latestThinking)
     }
 
     private fun truncate(text: String): String =
