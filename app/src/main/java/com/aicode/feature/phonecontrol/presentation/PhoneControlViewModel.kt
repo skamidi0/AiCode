@@ -75,6 +75,26 @@ class PhoneControlViewModel @Inject constructor(
     init {
         shizukuManager.refreshState()
         refreshPermissions()
+        restoreAuthorization()
+    }
+
+    /** 启动后按记忆的授权方式恢复系统写入权限与无障碍服务；无记忆或服务已开启时不操作。 */
+    private fun restoreAuthorization() = viewModelScope.launch {
+        val method = repository.snapshot.grantMethod
+        if (method.isBlank() || A11yKeeper.isServiceEnabled(context)) return@launch
+        val granted = when (method) {
+            PermissionGranter.METHOD_SHIZUKU -> PermissionGranter.grantViaShizuku(
+                shizukuManager,
+                context.packageName
+            )
+            PermissionGranter.METHOD_ROOT -> PermissionGranter.grantViaRoot(
+                context,
+                context.packageName
+            )
+            else -> Result.success(false)
+        }.getOrDefault(false)
+        if (granted) A11yKeeper.enable(context)
+        refreshPermissions()
     }
 
     /** 刷新系统级权限状态（从系统设置返回后调用）。 */
@@ -128,6 +148,7 @@ class PhoneControlViewModel @Inject constructor(
     fun grantViaShizuku() = viewModelScope.launch {
         val granted = PermissionGranter.grantViaShizuku(shizukuManager, context.packageName).getOrDefault(false)
         if (granted) {
+            repository.setGrantMethod(PermissionGranter.METHOD_SHIZUKU)
             A11yKeeper.enable(context)
             log(context.getString(R.string.phone_shizuku_enabled))
         } else {
@@ -140,6 +161,7 @@ class PhoneControlViewModel @Inject constructor(
     fun grantViaRoot() = viewModelScope.launch {
         val granted = PermissionGranter.grantViaRoot(context, context.packageName).getOrDefault(false)
         if (granted) {
+            repository.setGrantMethod(PermissionGranter.METHOD_ROOT)
             A11yKeeper.enable(context)
             log(context.getString(R.string.phone_root_enabled))
         } else {
@@ -158,9 +180,21 @@ class PhoneControlViewModel @Inject constructor(
         refreshPermissions()
     }
 
-    /** 关闭无障碍服务。 */
+    /** 关闭无障碍服务，并撤销系统写入权限、清除授权方式记忆。 */
     fun disableAccessibility() = viewModelScope.launch {
         A11yKeeper.disable(context)
+        val method = repository.snapshot.grantMethod
+        when (method) {
+            PermissionGranter.METHOD_SHIZUKU -> PermissionGranter.revokeViaShizuku(
+                shizukuManager,
+                context.packageName
+            )
+            PermissionGranter.METHOD_ROOT -> PermissionGranter.revokeViaRoot(
+                context,
+                context.packageName
+            )
+        }
+        repository.setGrantMethod("")
         refreshPermissions()
     }
 

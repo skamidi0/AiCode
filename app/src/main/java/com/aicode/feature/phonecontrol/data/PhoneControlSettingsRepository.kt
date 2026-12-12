@@ -61,6 +61,7 @@ class PhoneControlSettingsRepository @Inject constructor(
         val OVERLAY_IDLE_OPACITY = floatPreferencesKey("overlay_idle_opacity")
         val OVERLAY_BALL_SIZE = intPreferencesKey("overlay_ball_size_dp")
         val CONFIRM_SENSITIVE = booleanPreferencesKey("confirm_sensitive")
+        val GRANT_METHOD = stringPreferencesKey("phone_control_grant_method")
         val RECENT_ACTIONS = stringPreferencesKey("recent_actions")
     }
 
@@ -86,6 +87,7 @@ class PhoneControlSettingsRepository @Inject constructor(
                 ownApp = prefs[UNLOCK_OWN_APP] ?: false
             ),
             confirmSensitive = prefs[CONFIRM_SENSITIVE] ?: true,
+            grantMethod = prefs[GRANT_METHOD].orEmpty(),
             overlay = OverlayPrefs(
                 idleOpacity = (prefs[OVERLAY_IDLE_OPACITY] ?: OverlayPrefs.DEFAULT_IDLE_OPACITY)
                     .coerceIn(OverlayPrefs.MIN_OPACITY, OverlayPrefs.MAX_OPACITY),
@@ -176,6 +178,11 @@ class PhoneControlSettingsRepository @Inject constructor(
 
     suspend fun setConfirmSensitive(enabled: Boolean) {
         context.phoneControlDataStore.edit { it[CONFIRM_SENSITIVE] = enabled }
+    }
+
+    /** 记忆成功授予系统写入权限的方式；空字符串表示清除记忆。 */
+    suspend fun setGrantMethod(method: String) {
+        context.phoneControlDataStore.edit { it[GRANT_METHOD] = method }
     }
 
     /** 追加一条最近操作日志（保留最近 [MAX_RECENT_ACTIONS] 条，最新在前）。 */

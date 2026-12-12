@@ -920,6 +920,7 @@ class SettingsViewModel @Inject constructor(
     init {
         shizukuManager.refreshState()
         _accessibilityEnabled.value = A11yKeeper.isServiceEnabled(context)
+        restorePhoneControlAuthorization()
         // 先同步拿本地目录（内存 → 磁盘缓存 → 内置 assets），保证首帧就有列表、断网也不为空
         containerImageCatalog.load()
         // 目录快照变化时同步刷新列表与源选项：启动预热从仓库拉到最新版本号后会在这里反映出来
@@ -2805,9 +2806,43 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    /** 释放操作：清空本轮操控状态并隐藏悬浮条；不停止无障碍服务本身。 */
-    fun releasePhoneControl() {
+    /** 释放操作：关闭无障碍、撤销系统写入权限并清除授权方式记忆；同时清空本轮操控状态。 */
+    fun releasePhoneControl() = viewModelScope.launch {
         phoneControlStatus.clear()
+        A11yKeeper.disable(context)
+        val method = phoneControlSettingsRepository.snapshot.grantMethod
+        when (method) {
+            PermissionGranter.METHOD_SHIZUKU -> PermissionGranter.revokeViaShizuku(
+                shizukuManager,
+                context.packageName
+            )
+            PermissionGranter.METHOD_ROOT -> PermissionGranter.revokeViaRoot(
+                context,
+                context.packageName
+            )
+        }
+        phoneControlSettingsRepository.setGrantMethod("")
+        phoneControlSettingsRepository.setEnabled(false)
+        refreshPhoneControlPermissions()
+    }
+
+    /** 启动后按记忆的授权方式恢复系统写入权限与无障碍服务；无记忆或服务已开启时不操作。 */
+    private fun restorePhoneControlAuthorization() = viewModelScope.launch {
+        val method = phoneControlSettingsRepository.snapshot.grantMethod
+        if (method.isBlank() || A11yKeeper.isServiceEnabled(context)) return@launch
+        val granted = when (method) {
+            PermissionGranter.METHOD_SHIZUKU -> PermissionGranter.grantViaShizuku(
+                shizukuManager,
+                context.packageName
+            )
+            PermissionGranter.METHOD_ROOT -> PermissionGranter.grantViaRoot(
+                context,
+                context.packageName
+            )
+            else -> Result.success(false)
+        }.getOrDefault(false)
+        if (granted) A11yKeeper.enable(context)
+        refreshPhoneControlPermissions()
     }
 
     fun setPhoneOverlayPrefs(overlay: OverlayPrefs) {
@@ -2830,6 +2865,7 @@ class SettingsViewModel @Inject constructor(
         val granted = PermissionGranter.grantViaShizuku(shizukuManager, context.packageName)
             .getOrDefault(false)
         if (granted) {
+            phoneControlSettingsRepository.setGrantMethod(PermissionGranter.METHOD_SHIZUKU)
             A11yKeeper.enable(context)
             restartOverlayIfEnabled()
         }
@@ -2840,6 +2876,7 @@ class SettingsViewModel @Inject constructor(
         val granted = PermissionGranter.grantViaRoot(context, context.packageName)
             .getOrDefault(false)
         if (granted) {
+            phoneControlSettingsRepository.setGrantMethod(PermissionGranter.METHOD_ROOT)
             A11yKeeper.enable(context)
             restartOverlayIfEnabled()
         }

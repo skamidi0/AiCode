@@ -95,6 +95,8 @@ data class PhoneControlSettings(
     val unlocks: PhoneUnlocks = PhoneUnlocks(),
     /** 敏感操作前二次确认（对应 Onvyra confirmSensitive）。 */
     val confirmSensitive: Boolean = true,
+    /** 上次成功授予无障碍系统写入权限所用的方式；空表示未记忆授权方式。 */
+    val grantMethod: String = "",
     /** 悬浮条配置。 */
     val overlay: OverlayPrefs = OverlayPrefs()
 ) {
