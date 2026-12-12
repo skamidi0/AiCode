@@ -57,11 +57,12 @@ class PhoneControlStatus @Inject constructor() {
         )
     }
 
-    /** 当前操作完成（保留最近步骤与结果摘要，供点开查看；悬浮球不自动隐藏）。 */
+    /** 当前操作完成（保留最近步骤与结果摘要，供点开查看；悬浮控件退出进行中态）。 */
     fun end() {
         val prev = _state.value
         _state.value = prev.copy(
             active = false,
+            controlling = false,
             currentAction = null,
             finished = true,
             resultSummary = prev.currentAction ?: prev.recentSteps.firstOrNull(),
@@ -77,6 +78,7 @@ class PhoneControlStatus @Inject constructor() {
         val prev = _state.value
         _state.value = prev.copy(
             active = false,
+            controlling = false,
             currentAction = null,
             finished = true,
             resultSummary = summary ?: prev.currentAction ?: prev.recentSteps.firstOrNull(),
@@ -96,10 +98,10 @@ class PhoneControlStatus @Inject constructor() {
         )
     }
 
-    /** 用户把控制权交回 AI。 */
+    /** 用户把控制权交回 AI；交回后不保留旧的操控进行中态，等待新的手机操作开始。 */
     fun returnControlToAi() {
         val prev = _state.value
-        _state.value = prev.copy(takeover = false)
+        _state.value = prev.copy(takeover = false, controlling = false)
     }
 
     /** 停止本轮手机操控：结束 AI 操作并隐藏操控悬浮件。 */

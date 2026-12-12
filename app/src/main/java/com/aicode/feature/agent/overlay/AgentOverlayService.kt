@@ -1144,7 +1144,10 @@ class AgentOverlayService : Service() {
     }
 
     private fun updatePhoneCluster(state: PhoneControlStatus.State) {
-        val visible = state.controlling || state.takeover
+        val overlayPermitted = Settings.canDrawOverlays(this)
+        val mainOverlayVisible = currentSettings.overlayEnabled && overlayPermitted &&
+            (!currentSettings.backgroundOnly || !foreground)
+        val visible = mainOverlayVisible && (state.active || state.takeover)
         if (!visible) {
             phoneCluster?.let { cluster -> runCatching { windowManager.removeView(cluster) } }
             phoneCluster = null
