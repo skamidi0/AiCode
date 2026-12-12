@@ -676,11 +676,6 @@ fun SettingsScreen(
         viewModel.refreshSubAgents()
     }
 
-    // 再次进入技能页时清掉可能残留的导入弹窗状态，避免上一次停滞把后续选择请求挡在 Running 分支。
-    LaunchedEffect(section) {
-        if (section == SettingsSection.Skills) viewModel.clearSkillImportState()
-    }
-
     // 编辑保存后回详情页：等列表刷新出新快照再换，避免详情页停在保存前的旧值（改名时按新名找）。
     LaunchedEffect(skills, pendingSkillName) {
         val target = pendingSkillName ?: return@LaunchedEffect
@@ -2896,13 +2891,6 @@ private fun SkillImportResultDialog(state: SkillImportState, onDismiss: () -> Un
                         val fatal = report.fatal
                         if (fatal != null) {
                             Text(stringResource(fatal.messageRes()))
-                            report.detail?.takeIf { it.isNotBlank() }?.let { detail ->
-                                Text(
-                                    text = detail,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
                         } else {
                             Text(
                                 stringResource(
