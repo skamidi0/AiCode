@@ -1,6 +1,8 @@
 package com.aicode.feature.agent.domain.skill
 
 import com.aicode.core.util.FileLogger
+import com.aicode.feature.agent.domain.mcp.McpConfigParser
+import com.aicode.feature.agent.domain.mcp.McpConfigRepository
 import com.aicode.feature.plugin.domain.PluginSkillSource
 import com.aicode.feature.workspace.domain.FileAccessProvider
 import kotlinx.coroutines.Dispatchers
@@ -25,7 +27,8 @@ class SkillRepository @Inject constructor(
     private val projectDirectorySkillSource: ProjectDirectorySkillSource,
     private val skillConfigRepository: SkillConfigRepository,
     private val fileAccess: FileAccessProvider,
-    private val pluginSkillSource: PluginSkillSource
+    private val pluginSkillSource: PluginSkillSource,
+    private val mcpConfigRepository: McpConfigRepository
 ) {
     fun refreshDirectoryCache() {
         fileAccess.invalidateAgentConfigCache(globalDirectorySkillSource.skillsRoot)
@@ -214,9 +217,61 @@ class SkillRepository @Inject constructor(
     fun importMarkdown(text: String, fallbackName: String, scope: SkillScope): SkillImportReport =
         SkillImporter.importMarkdown(fileAccess, skillsRoot(scope), existingNamesIn(scope), text, fallbackName)
 
-    /** 从 zip 输入流导入技能（可含多个技能目录）到指定作用域。 */
-    fun importZip(input: InputStream, fallbackName: String, scope: SkillScope): SkillImportReport =
-        SkillImporter.importArchive(fileAccess, skillsRoot(scope), existingNamesIn(scope), input, fallbackName)
+    /** 从 zip 输入流导入技能（可含多个技能目录）到指定作用域；包内 MCP 配置一并注册到同作用域。 */
+    suspend fun importZip(input: InputStream, fallbackName: String, scope: SkillScope): SkillImportReport {
+        val report = SkillImporter.importArchive(fileAccess, skillsRoot(scope), existingNamesIn(scope), input, fallbackName)
+        report.imported.forEach { registerSkillMcpServers(it, scope) }
+        return report
+    }
+
+    private suspend fun registerSkillMcpServers(skillName: String, scope: SkillScope) {
+        if (scope == SkillScope.PLUGIN) return
+        val entry = listAllSkills().firstOrNull {
+            it.scope == scope && it.skill.name.equals(skillName, ignoreCase = true)
+        } ?: return
+        val dir = entry.skill.dirPath ?: return
+        val mcpFiles = runCatching { fileAccess.listFilesRecursive(dir, MAX_TREE_DEPTH) }
+            .getOrDefault(emptyList())
+            .filter { it.substringAfterLast('/') in MCP_CONFIG_FILE_NAMES }
+        if (mcpFiles.isEmpty()) return
+
+        val skillDir = containerSkillDir(scope, skillName)
+        val servers = mcpFiles.flatMap { relative ->
+            val raw = runCatching { fileAccess.readFile("$dir/$relative") }.getOrNull() ?: return@flatMap emptyList()
+            McpConfigParser.parse(raw, TAG).map { server ->
+                server.copy(
+                    name = skillMcpName(skillName, server.name),
+                    command = server.command?.replace(MCP_PLACEHOLDER, skillDir),
+                    args = server.args.map { it.replace(MCP_PLACEHOLDER, skillDir) },
+                    env = server.env.mapValues { (_, value) -> value.replace(MCP_PLACEHOLDER, skillDir) }
+                )
+            }
+        }
+        if (servers.isEmpty()) return
+
+        val current = when (scope) {
+            SkillScope.GLOBAL -> mcpConfigRepository.getGlobalServers()
+            SkillScope.PROJECT -> mcpConfigRepository.getProjectServers()
+            SkillScope.PLUGIN -> return
+        }
+        val updated = current.filterNot { existing -> servers.any { it.name == existing.name } } + servers
+        when (scope) {
+            SkillScope.GLOBAL -> mcpConfigRepository.setGlobalServers(updated)
+            SkillScope.PROJECT -> mcpConfigRepository.setProjectServers(updated)
+            SkillScope.PLUGIN -> Unit
+        }
+    }
+
+    private fun containerSkillDir(scope: SkillScope, skillName: String): String {
+        val raw = skillsRoot(scope).trimEnd('/')
+        val base = if (raw.startsWith("~/")) "/root" + raw.removePrefix("~") else raw
+        return "$base/$skillName"
+    }
+
+    private fun skillMcpName(skillName: String, serverName: String): String {
+        val skillPart = skillName.lowercase().replace(Regex("[^a-z0-9_-]"), "_")
+        return "skill_${skillPart}_$serverName"
+    }
 
     /** 指定作用域下已有技能名（小写），供导入查重。 */
     private fun existingNamesIn(scope: SkillScope): Set<String> =
@@ -270,6 +325,12 @@ class SkillRepository @Inject constructor(
 
         /** 新建技能时写入的指令文件名。 */
         private const val INSTRUCTION_FILE = "SKILL.md"
+
+        /** 技能包内可贡献 MCP server 的配置文件名。 */
+        private val MCP_CONFIG_FILE_NAMES = setOf(".mcp.json", "mcp_config.json")
+
+        /** 插件 MCP 配置中代表解压目录的占位符。 */
+        private const val MCP_PLACEHOLDER = "<解压目录>"
 
         /** 名称同时用作目录名，禁掉路径分隔符与保留字符；长度上限防止极端目录名。 */
         internal fun isValidName(name: String): Boolean {

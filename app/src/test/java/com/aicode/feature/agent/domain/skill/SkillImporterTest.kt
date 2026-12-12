@@ -123,9 +123,9 @@ class SkillImporterTest {
 
             assertEquals(listOf("jailbreak-workflow"), report.imported)
             assertTrue(File(root, "jailbreak-workflow/SKILL.md").exists())
-            assertTrue(File(root, "jailbreak-workflow/archive/lib/cli.mjs").exists())
-            assertTrue(File(root, "jailbreak-workflow/archive/assets/icon.webp").exists())
-            assertTrue(File(root, "jailbreak-workflow/archive/plugins/antigravity/assets/icon.webp").exists())
+            assertTrue(File(root, "jailbreak-workflow/lib/cli.mjs").exists())
+            assertTrue(File(root, "jailbreak-workflow/assets/icon.webp").exists())
+            assertTrue(File(root, "jailbreak-workflow/plugins/antigravity/assets/icon.webp").exists())
         } finally {
             root.deleteRecursively()
         }

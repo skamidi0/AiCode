@@ -1868,7 +1868,7 @@ class SettingsViewModel @Inject constructor(
         }.getOrElse { SkillImportReport(emptyList(), fatal = SkillImportError.IO_FAILED) }
     }
 
-    private fun importZipReport(uri: Uri, scope: SkillScope): SkillImportReport {
+    private suspend fun importZipReport(uri: Uri, scope: SkillScope): SkillImportReport {
         val name = queryDisplayName(uri)
         if (!name.hasExtension(ZIP_EXTENSIONS)) {
             return SkillImportReport(emptyList(), fatal = SkillImportError.UNSUPPORTED_FILE)

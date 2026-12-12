@@ -1,7 +1,9 @@
 package com.aicode.feature.agent.domain.skill
 
+import com.aicode.feature.agent.domain.mcp.McpConfigRepository
 import com.aicode.feature.plugin.domain.PluginSkillSource
 import com.aicode.testutil.TestFileAccessProvider
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.spyk
@@ -29,7 +31,20 @@ class SkillRepositoryTest {
         every { listAllSkills() } returns emptyList()
         every { loadInstructions(any()) } returns null
     }
-    private val repository = SkillRepository(globalSource, projectSource, config, provider, pluginSource)
+    private val mcpConfigRepository = mockk<McpConfigRepository>().apply {
+        coEvery { getGlobalServers() } returns emptyList()
+        coEvery { getProjectServers() } returns emptyList()
+        coEvery { setGlobalServers(any()) } returns Unit
+        coEvery { setProjectServers(any()) } returns Unit
+    }
+    private val repository = SkillRepository(
+        globalSource,
+        projectSource,
+        config,
+        provider,
+        pluginSource,
+        mcpConfigRepository
+    )
 
     private fun skill(name: String) = Skill(
         name = name,
