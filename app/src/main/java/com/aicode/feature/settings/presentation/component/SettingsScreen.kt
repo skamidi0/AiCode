@@ -299,6 +299,10 @@ fun SettingsScreen(
     val mcpStatuses by viewModel.mcpStatuses.collectAsStateWithLifecycle()
     val mcpReloading by viewModel.mcpReloading.collectAsStateWithLifecycle()
     val skills by viewModel.skills.collectAsStateWithLifecycle()
+    val skillFiles by viewModel.skillFiles.collectAsStateWithLifecycle()
+    val selectedSkillFile by viewModel.selectedSkillFile.collectAsStateWithLifecycle()
+    val skillFileContent by viewModel.skillFileContent.collectAsStateWithLifecycle()
+    val skillFileError by viewModel.skillFileError.collectAsStateWithLifecycle()
     val skillSaveState by viewModel.skillSaveState.collectAsStateWithLifecycle()
     val skillImportState by viewModel.skillImportState.collectAsStateWithLifecycle()
     val skillDeleting by viewModel.skillDeleting.collectAsStateWithLifecycle()
@@ -1530,6 +1534,7 @@ fun SettingsScreen(
                     onOpenDetail = {
                         selectionFor(SettingsSection.Skills).exit()
                         selectedSkill = it
+                        viewModel.openSkillDetail(it)
                         section = SettingsSection.SkillDetail
                     },
                     onBatchDelete = { targets ->
@@ -1631,6 +1636,11 @@ fun SettingsScreen(
                 SettingsSection.SkillDetail -> selectedSkill?.let { entry ->
                     SkillDetailSection(
                         entry = entry,
+                        files = skillFiles,
+                        selectedFile = selectedSkillFile,
+                        fileContent = skillFileContent,
+                        fileError = skillFileError,
+                        onReadFile = { relative -> viewModel.readSkillFile(entry, relative) },
                         cache = skillMarkdownCache,
                         onToggle = { enabled ->
                             viewModel.setSkillEnabled(entry.name, enabled, entry.scope)

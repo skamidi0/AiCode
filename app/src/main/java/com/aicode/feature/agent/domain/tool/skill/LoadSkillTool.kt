@@ -57,7 +57,17 @@ class LoadSkillTool @Inject constructor(
             )
         }
 
-        FileLogger.d(TAG, "load_skill 加载成功: $skillName (${instructions.length} 字符)")
-        return ToolResult.Success(JsonPrimitive(instructions))
+        val dir = skillRepository.skillDirPath(skillName)
+        val files = skillRepository.listSkillFilesByName(skillName)
+        val resourceInfo = buildList {
+            if (dir != null) add("技能目录：$dir")
+            if (files.isNotEmpty()) {
+                add("包内文件：")
+                files.take(100).forEach { add("- ${it.relativePath}") }
+            }
+        }.joinToString("\n")
+        FileLogger.d(TAG, "load_skill 加载成功: $skillName (${instructions.length} 字符, ${files.size} 文件)")
+        val payload = if (resourceInfo.isEmpty()) instructions else "$instructions\n\n$resourceInfo"
+        return ToolResult.Success(JsonPrimitive(payload))
     }
 }

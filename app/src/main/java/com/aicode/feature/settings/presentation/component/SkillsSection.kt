@@ -452,6 +452,15 @@ private fun SkillRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (entry.fileCount > 0) {
+                    Text(
+                        text = "${entry.fileCount} 个文件",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.width(Spacing.sm))

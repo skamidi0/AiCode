@@ -39,14 +39,18 @@ class CharacterCardRepository @Inject constructor(
         private const val TAG = "CharacterCardRepository"
         private const val MAX_ENTRY_BYTES = 2 * 1024 * 1024
         private const val MAX_ARCHIVE_BYTES = 24 * 1024 * 1024
-        private const val MAX_ARCHIVE_ENTRIES = 64
+        private const val MAX_ARCHIVE_ENTRIES = 256
         private val AVATAR_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp", "gif")
         private val CARD_EXTENSIONS = setOf("json", "png", "md", "txt")
+        private val CARD_DOC_EXTENSIONS = setOf("json", "md", "txt")
         private val JSON = Json { ignoreUnknownKeys = true; prettyPrint = true; encodeDefaults = true }
     }
 
     private val dir: File
         get() = File(context.filesDir, "characters").apply { mkdirs() }
+
+    private val packageDir: File
+        get() = File(context.filesDir, "character_packages").apply { mkdirs() }
 
     private val _revision = MutableStateFlow(0L)
     val revision: StateFlow<Long> = _revision.asStateFlow()
@@ -115,7 +119,11 @@ class CharacterCardRepository @Inject constructor(
 
     fun delete(id: String): Boolean = runCatching {
         val ok = File(dir, "$id.json").let { it.exists() && it.delete() }
-        if (ok) _revision.value++
+        if (ok) {
+            File(packageDir, id).deleteRecursively()
+            deleteAvatar(id)
+            _revision.value++
+        }
         ok
     }.getOrDefault(false)
 
@@ -169,17 +177,34 @@ class CharacterCardRepository @Inject constructor(
 
     private fun importEntries(entries: List<Pair<String, ByteArray>>): List<ImportOutcome> {
         if (entries.size > MAX_ARCHIVE_ENTRIES) throw IOException("压缩包条目过多")
-        val avatars = entries
-            .filter { extensionOf(it.first) in AVATAR_EXTENSIONS }
-            .associate { (name, data) -> baseNameOf(name) to data }
+        val groups = entries.groupBy { archiveRoot(it.first) }
         val results = mutableListOf<ImportOutcome>()
-        entries
-            .filter { extensionOf(it.first) in CARD_EXTENSIONS }
-            .forEach { (name, data) ->
-                val fallbackName = name.substringAfterLast('/').substringBeforeLast('.')
-                val avatar = avatars[baseNameOf(name)] ?: avatars["avatar"]
-                results += importSingle(data, fallbackName, avatar)
-            }
+
+        groups.forEach { (root, group) ->
+            val avatars = group
+                .filter { extensionOf(it.first) in AVATAR_EXTENSIONS }
+                .associate { (name, data) -> baseNameOf(name) to data }
+            group
+                .filter { extensionOf(it.first) in CARD_EXTENSIONS }
+                .forEach { (name, data) ->
+                    val fallbackName = name.substringAfterLast('/').substringBeforeLast('.')
+                    val avatar = avatars[baseNameOf(name)]
+                        ?: avatars["avatar"]
+                        ?: avatars["icon"]
+                        ?: avatars.values.firstOrNull()
+                    val outcome = importSingle(data, fallbackName, avatar)
+                    val card = outcome.card
+                    if (card == null) {
+                        results += outcome
+                    } else {
+                        val assets = savePackageAssets(card.id, root, group)
+                        val persisted = card.copy(packageDir = card.id, archiveAssets = assets)
+                        save(persisted)
+                        results += outcome.copy(card = persisted)
+                    }
+                }
+        }
+
         return results.ifEmpty {
             listOf(ImportOutcome(error = "压缩包内没有有效的角色卡（JSON / PNG / MD / TXT）"))
         }
@@ -304,9 +329,14 @@ class CharacterCardRepository @Inject constructor(
             runCatching { File(path).takeIf { it.exists() && it.length() > 0 }?.readBytes() }.getOrNull()
         }
         val avatarExt = avatarExtension(avatarBytes)
+        val assets = loadPackageAssets(card)
         when (format.lowercase()) {
-            "7z" -> File(exports, "$safeName.7z").also { writeSevenZ(it, "$safeName.json", json, avatarBytes, avatarExt) }
-            else -> File(exports, "$safeName.zip").also { writeZip(it, "$safeName.json", json, avatarBytes, avatarExt) }
+            "7z" -> File(exports, "$safeName.7z").also {
+                writeSevenZ(it, "$safeName.json", json, avatarBytes, avatarExt, assets)
+            }
+            else -> File(exports, "$safeName.zip").also {
+                writeZip(it, "$safeName.json", json, avatarBytes, avatarExt, assets)
+            }
         }
     }.getOrNull()
 
@@ -315,7 +345,8 @@ class CharacterCardRepository @Inject constructor(
         jsonName: String,
         json: ByteArray,
         avatar: ByteArray?,
-        avatarExt: String
+        avatarExt: String,
+        assets: Map<String, ByteArray>
     ) {
         ZipOutputStream(target.outputStream().buffered()).use { zip ->
             zip.putNextEntry(ZipEntry(jsonName))
@@ -326,6 +357,11 @@ class CharacterCardRepository @Inject constructor(
                 zip.write(avatar)
                 zip.closeEntry()
             }
+            assets.forEach { (name, bytes) ->
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(bytes)
+                zip.closeEntry()
+            }
         }
     }
 
@@ -334,7 +370,8 @@ class CharacterCardRepository @Inject constructor(
         jsonName: String,
         json: ByteArray,
         avatar: ByteArray?,
-        avatarExt: String
+        avatarExt: String,
+        assets: Map<String, ByteArray>
     ) {
         SevenZOutputFile(target).use { archive ->
             fun writeEntry(name: String, bytes: ByteArray) {
@@ -346,6 +383,7 @@ class CharacterCardRepository @Inject constructor(
             }
             writeEntry(jsonName, json)
             if (avatar != null && avatar.isNotEmpty()) writeEntry("avatar.$avatarExt", avatar)
+            assets.forEach { (name, bytes) -> writeEntry(name, bytes) }
         }
     }
 
@@ -365,6 +403,51 @@ class CharacterCardRepository @Inject constructor(
 
     private fun baseNameOf(name: String): String =
         name.substringBeforeLast('.').trim().lowercase()
+
+    /** 压缩包按最外层目录分组；根目录散放的文件归到同一角色包。 */
+    private fun archiveRoot(path: String): String {
+        val segments = path.trim('/').split('/')
+        return if (segments.size > 1) segments.first() else ""
+    }
+
+    private fun stripRoot(root: String, path: String): String {
+        val cleaned = path.trim('/')
+        return if (root.isEmpty()) cleaned else cleaned.removePrefix("$root/")
+    }
+
+    /** 保存角色卡随包资产（图片、世界书、辅助文本等），保持压缩包内相对目录不拆散。 */
+    private fun savePackageAssets(
+        cardId: String,
+        root: String,
+        group: List<Pair<String, ByteArray>>
+    ): List<String> {
+        val target = File(packageDir, cardId)
+        val targetRoot = runCatching { target.canonicalPath }.getOrDefault(target.absolutePath)
+        val saved = mutableListOf<String>()
+        group.forEach { (path, data) ->
+            if (extensionOf(path) in CARD_DOC_EXTENSIONS) return@forEach
+            val relative = stripRoot(root, path)
+            val out = File(target, relative)
+            val outPath = runCatching { out.canonicalPath }.getOrDefault(out.absolutePath)
+            if (!outPath.startsWith(targetRoot)) return@forEach
+            out.parentFile?.mkdirs()
+            out.writeBytes(data)
+            saved += relative
+        }
+        return saved
+    }
+
+    private fun loadPackageAssets(card: CharacterCard): Map<String, ByteArray> {
+        val rootName = card.packageDir ?: card.id
+        val root = File(packageDir, rootName)
+        if (!root.exists() || !root.isDirectory) return emptyMap()
+        val result = mutableMapOf<String, ByteArray>()
+        root.walkTopDown().filter { it.isFile }.forEach { file ->
+            val relative = root.toPath().relativize(file.toPath()).toString().replace('\\', '/')
+            runCatching { file.readBytes() }.getOrNull()?.let { result[relative] = it }
+        }
+        return result
+    }
 
     private fun isZipArchive(bytes: ByteArray): Boolean = bytes.size >= 4 &&
         bytes[0] == 0x50.toByte() && bytes[1] == 0x4B.toByte()

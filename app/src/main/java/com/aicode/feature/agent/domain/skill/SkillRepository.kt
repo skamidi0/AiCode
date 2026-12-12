@@ -31,10 +31,11 @@ class SkillRepository @Inject constructor(
     /** 用户自建的全部技能（全局 + 项目级）。 */
     fun listOwnSkills(): List<SkillEntry> =
         mergeAll(globalDirectorySkillSource.listSkills(), projectDirectorySkillSource.listSkills())
+            .map { entry -> entry.copy(fileCount = countSkillFiles(entry.skill.dirPath)) }
 
     /** 全部技能条目（含用户自建与插件提供），用于设置页管理列表；同名技能项目级优先。 */
     fun listAllSkills(): List<SkillEntry> =
-        listOwnSkills() + pluginSkillSource.listAllSkills().map { SkillEntry(it, SkillScope.PLUGIN) }
+        listOwnSkills() + pluginSkillSource.listAllSkills().map { SkillEntry(it, SkillScope.PLUGIN, 0) }
 
     /** 启用的技能列表（注入系统提示词用），禁用技能被过滤；插件技能排在用户技能之后。 */
     fun listSkills(): List<Skill> {
@@ -115,6 +116,86 @@ class SkillRepository @Inject constructor(
             SkillScope.PLUGIN -> ""
         }
 
+    /** 列出技能包内的文件，供详情页展示完整文件树；运行时 `work/` 产物不计入。 */
+    fun listSkillFiles(name: String, scope: SkillScope): List<SkillFileNode> {
+        val entry = locateEntry(name, scope) ?: return emptyList()
+        val dir = entry.skill.dirPath ?: return emptyList()
+        return runCatching {
+            fileAccess.listFilesRecursive(dir, MAX_TREE_DEPTH)
+                .filter { relative -> relative.isNotBlank() && !isWorkRelative(relative) }
+                .sorted()
+                .map { relative ->
+                    val child = relative.trimEnd('/')
+                    SkillFileNode(
+                        name = child.substringAfterLast('/'),
+                        relativePath = child,
+                        size = runCatching { fileAccess.fileSize("$dir/$child") }.getOrDefault(0L),
+                        isDirectory = false
+                    )
+                }
+        }.getOrDefault(emptyList())
+    }
+
+    /** 读取技能包内指定相对路径的文本文件；路径穿越或文件不存在时返回 null。 */
+    fun readSkillFile(name: String, scope: SkillScope, relative: String): String? {
+        val entry = locateEntry(name, scope) ?: return null
+        val dir = entry.skill.dirPath ?: return null
+        val safe = safeRelative(relative) ?: return null
+        return runCatching { fileAccess.readFile("$dir/$safe") }.getOrNull()
+    }
+
+    /** 按技能名（忽略作用域）返回包目录，供运行时读取包内脚本和资源。 */
+    fun skillDirPath(name: String): String? =
+        locateEntry(name, SkillScope.GLOBAL)?.skill?.dirPath
+            ?: locateEntry(name, SkillScope.PROJECT)?.skill?.dirPath
+            ?: listAllSkills().firstOrNull { it.skill.name.equals(name, ignoreCase = true) }
+                ?.skill?.dirPath
+
+    /** 按技能名（忽略作用域）列出包内文件，供加载技能后展示可用资源。 */
+    fun listSkillFilesByName(name: String): List<SkillFileNode> {
+        val dir = skillDirPath(name) ?: return emptyList()
+        return runCatching {
+            fileAccess.listFilesRecursive(dir, MAX_TREE_DEPTH)
+                .filter { relative -> relative.isNotBlank() && !isWorkRelative(relative) }
+                .sorted()
+                .map { relative ->
+                    val child = relative.trimEnd('/')
+                    SkillFileNode(
+                        name = child.substringAfterLast('/'),
+                        relativePath = child,
+                        size = runCatching { fileAccess.fileSize("$dir/$child") }.getOrDefault(0L),
+                        isDirectory = false
+                    )
+                }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun locateEntry(name: String, scope: SkillScope): SkillEntry? =
+        listAllSkills().firstOrNull {
+            it.scope == scope && it.skill.name.equals(name, ignoreCase = true)
+        }
+
+    private fun countSkillFiles(dirPath: String?): Int {
+        val dir = dirPath ?: return 0
+        if (!fileAccess.isDirectory(dir)) return 0
+        return runCatching {
+            fileAccess.listFilesRecursive(dir, MAX_TREE_DEPTH)
+                .count { relative -> relative.isNotBlank() && !isWorkRelative(relative) }
+        }.getOrDefault(0)
+    }
+
+    private fun isWorkRelative(relative: String): Boolean {
+        val cleaned = relative.trim('/')
+        return cleaned == "work" || cleaned.startsWith("work/")
+    }
+
+    private fun safeRelative(relative: String): String? {
+        val segments = relative.trim('/').replace('\\', '/').split('/')
+            .filter { it.isNotEmpty() && it != "." }
+        if (segments.isEmpty() || segments.any { it == ".." }) return null
+        return segments.joinToString("/")
+    }
+
     /**
      * 从 Markdown 文本导入技能到指定作用域；[fallbackName] 为 frontmatter 缺 name 时的兜底名。
      * 名称非法 / 同名冲突 / 正文为空时整体失败，不落盘。
@@ -142,6 +223,7 @@ class SkillRepository @Inject constructor(
 
     companion object {
         private const val TAG = "SkillRepository"
+        private const val MAX_TREE_DEPTH = 12
 
         /** 新建技能时写入的指令文件名。 */
         private const val INSTRUCTION_FILE = "SKILL.md"

@@ -41,6 +41,10 @@ data class CharacterCard(
     val identityPrompt: String = "",
     /** 标签，逗号分隔存储，展示时拆分。 */
     val tags: String = "",
+    /** 压缩包导入后保留的角色包目录名（位于 character_packages 下）。 */
+    val packageDir: String? = null,
+    /** 角色包内随包资产的相对路径列表。 */
+    val archiveAssets: List<String> = emptyList(),
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L
 ) {

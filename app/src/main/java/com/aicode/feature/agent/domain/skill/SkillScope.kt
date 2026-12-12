@@ -6,5 +6,6 @@ enum class SkillScope { GLOBAL, PROJECT, PLUGIN }
 /** 一个生效的技能条目：技能本体 + 其来源作用域，供 UI 标注「全局/项目」。 */
 data class SkillEntry(
     val skill: Skill,
-    val scope: SkillScope
+    val scope: SkillScope,
+    val fileCount: Int = 0
 )

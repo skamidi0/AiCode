@@ -46,6 +46,7 @@ import com.aicode.feature.agent.domain.skill.SkillForm
 import com.aicode.feature.agent.domain.skill.SkillImportError
 import com.aicode.feature.agent.domain.skill.SkillImportFailure
 import com.aicode.feature.agent.domain.skill.SkillImportReport
+import com.aicode.feature.agent.domain.skill.SkillFileNode
 import com.aicode.feature.agent.domain.skill.SkillRepository
 import com.aicode.feature.agent.domain.skill.SkillSaveError
 import com.aicode.feature.agent.domain.skill.SkillScope
@@ -307,6 +308,7 @@ data class SkillUiEntry(
     val scope: SkillScope,
     val disabled: Boolean,
     val instructions: String,
+    val fileCount: Int = 0,
     /** 手写技能里的 `required_tools`，编辑页不展示，保存时原样写回。 */
     val requiredTools: List<String> = emptyList()
 )
@@ -447,8 +449,8 @@ class SettingsViewModel @Inject constructor(
         /** 技能文件导入接受的扩展名（小写，不含点）。 */
         val MARKDOWN_EXTENSIONS = setOf("md", "markdown", "txt")
 
-        /** 技能压缩包导入接受的扩展名（小写，不含点）。 */
-        val ZIP_EXTENSIONS = setOf("zip")
+        /** 技能压缩包导入接受的扩展名（小写，不含点）；兼容 zip、7z、tar、tar.gz、tar.xz。 */
+        val ZIP_EXTENSIONS = setOf("zip", "7z", "tar", "gz", "tgz", "xz")
     }
 
     /** 终端个性化配置。 */
@@ -685,6 +687,18 @@ class SettingsViewModel @Inject constructor(
 
     private val _skills = MutableStateFlow<List<SkillUiEntry>>(emptyList())
     val skills: StateFlow<List<SkillUiEntry>> = _skills.asStateFlow()
+
+    private val _skillFiles = MutableStateFlow<List<SkillFileNode>>(emptyList())
+    val skillFiles: StateFlow<List<SkillFileNode>> = _skillFiles.asStateFlow()
+
+    private val _selectedSkillFile = MutableStateFlow<String?>(null)
+    val selectedSkillFile: StateFlow<String?> = _selectedSkillFile.asStateFlow()
+
+    private val _skillFileContent = MutableStateFlow<String?>(null)
+    val skillFileContent: StateFlow<String?> = _skillFileContent.asStateFlow()
+
+    private val _skillFileError = MutableStateFlow(false)
+    val skillFileError: StateFlow<Boolean> = _skillFileError.asStateFlow()
 
     private val _skillSaveState = MutableStateFlow<SkillSaveState>(SkillSaveState.Idle)
     val skillSaveState: StateFlow<SkillSaveState> = _skillSaveState.asStateFlow()
@@ -1641,6 +1655,38 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { refreshSkillsNow() }
     }
 
+    /** 进入技能详情时读取整包文件清单，供文件树展示。 */
+    fun openSkillDetail(entry: SkillUiEntry) {
+        viewModelScope.launch {
+            _selectedSkillFile.value = null
+            _skillFileContent.value = null
+            _skillFileError.value = false
+            _skillFiles.value = withContext(Dispatchers.IO) {
+                skillRepository.listSkillFiles(entry.name, entry.scope)
+            }
+        }
+    }
+
+    /** 读取技能包内选中文件的文本内容；二进制或越界文件不展示正文。 */
+    fun readSkillFile(entry: SkillUiEntry, relative: String) {
+        viewModelScope.launch {
+            _selectedSkillFile.value = relative
+            _skillFileContent.value = null
+            _skillFileError.value = false
+            val content = withContext(Dispatchers.IO) {
+                skillRepository.readSkillFile(entry.name, entry.scope, relative)
+            }
+            _skillFileContent.value = content
+            _skillFileError.value = content == null
+        }
+    }
+
+    fun clearSkillFileSelection() {
+        _selectedSkillFile.value = null
+        _skillFileContent.value = null
+        _skillFileError.value = false
+    }
+
     private suspend fun refreshSkillsNow() {
         val backend = executionBackendRegistry.currentBackend()
         val refreshed = try {
@@ -1654,6 +1700,7 @@ class SettingsViewModel @Inject constructor(
                         scope = entry.scope,
                         disabled = entry.skill.name.lowercase() in disabled,
                         instructions = entry.skill.instructions,
+                        fileCount = entry.fileCount,
                         requiredTools = entry.skill.requiredTools
                     )
                 }

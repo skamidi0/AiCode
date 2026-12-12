@@ -2,6 +2,14 @@ package com.aicode.feature.agent.domain.skill
 
 import com.aicode.core.util.FileLogger
 import com.aicode.feature.workspace.domain.FileAccessProvider
+import org.apache.commons.compress.archivers.sevenz.SevenZArchiveEntry
+import org.apache.commons.compress.archivers.sevenz.SevenZFile
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
+import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
+import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
+import org.apache.commons.compress.utils.SeekableInMemoryByteChannel
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.zip.ZipInputStream
 
@@ -147,25 +155,19 @@ internal object SkillImporter {
         val entries = LinkedHashMap<String, ByteArray>()
         var total = 0L
         try {
-            ZipInputStream(input).use { zip ->
-                var count = 0
-                while (true) {
-                    val entry = zip.nextEntry ?: break
-                    if (entry.isDirectory) {
-                        zip.closeEntry()
-                        continue
-                    }
-                    if (++count > MAX_ENTRIES) return ArchiveRead.Failed(SkillImportError.INVALID_ARCHIVE)
-                    val path = normalize(entry.name)
-                    if (path != null) {
-                        val bytes = zip.readBytes()
-                        total += bytes.size
-                        if (total > MAX_TOTAL_BYTES) return ArchiveRead.Failed(SkillImportError.INVALID_ARCHIVE)
-                        entries[path] = bytes
-                    }
-                    zip.closeEntry()
-                }
+            val all = input.readBytes()
+            if (all.isEmpty()) return ArchiveRead.Failed(SkillImportError.INVALID_ARCHIVE)
+            when {
+                looksLikeZip(all) -> readZipEntries(all, entries)
+                looksLikeSevenZ(all) -> readSevenZEntries(all, entries)
+                looksLikeGzip(all) -> readTarEntries(GzipCompressorInputStream(ByteArrayInputStream(all)), entries)
+                looksLikeXz(all) -> readTarEntries(XZCompressorInputStream(ByteArrayInputStream(all)), entries)
+                else -> runCatching {
+                    readTarEntries(ByteArrayInputStream(all), entries)
+                }.getOrElse { return ArchiveRead.Failed(SkillImportError.INVALID_ARCHIVE) }
             }
+            entries.forEach { (_, bytes) -> total += bytes.size }
+            if (total > MAX_TOTAL_BYTES) return ArchiveRead.Failed(SkillImportError.INVALID_ARCHIVE)
         } catch (e: Exception) {
             FileLogger.w(TAG, "读取压缩包失败", e)
             return ArchiveRead.Failed(SkillImportError.INVALID_ARCHIVE)
@@ -200,6 +202,73 @@ internal object SkillImporter {
         return ArchiveRead.Ok(skills)
     }
 
+    private fun readZipEntries(bytes: ByteArray, entries: MutableMap<String, ByteArray>) {
+        ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                if (!entry.isDirectory) addArchiveEntry(entries, entry.name, zip.readBytes())
+                zip.closeEntry()
+            }
+        }
+    }
+
+    private fun readSevenZEntries(bytes: ByteArray, entries: MutableMap<String, ByteArray>) {
+        SeekableInMemoryByteChannel(bytes).use { channel ->
+            SevenZFile(channel).use { archive ->
+                while (true) {
+                    val entry = archive.nextEntry ?: break
+                    if (!entry.isDirectory) addArchiveEntry(entries, entry.name ?: "", readSevenZ(archive, entry))
+                }
+            }
+        }
+    }
+
+    private fun readSevenZ(archive: SevenZFile, entry: SevenZArchiveEntry): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (true) {
+            val read = archive.read(buffer, 0, buffer.size)
+            if (read < 0) break
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
+    }
+
+    private fun readTarEntries(stream: InputStream, entries: MutableMap<String, ByteArray>) {
+        TarArchiveInputStream(stream).use { tar ->
+            while (true) {
+                val entry = tar.nextEntry ?: break
+                if (!entry.isDirectory) addArchiveEntry(entries, entry.name, tar.readBytes())
+            }
+        }
+    }
+
+    private fun addArchiveEntry(
+        entries: MutableMap<String, ByteArray>,
+        rawPath: String,
+        bytes: ByteArray
+    ) {
+        if (entries.size >= MAX_ENTRIES) throw java.io.IOException("压缩包条目过多")
+        val path = normalize(rawPath) ?: return
+        if (!isIgnoredArchivePath(path)) entries[path] = bytes
+    }
+
+    private fun looksLikeZip(bytes: ByteArray): Boolean =
+        bytes.size >= 2 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4B.toByte()
+
+    private fun looksLikeSevenZ(bytes: ByteArray): Boolean =
+        bytes.size >= 6 && bytes[0] == 0x37.toByte() && bytes[1] == 0x7A.toByte() &&
+            bytes[2] == 0xBC.toByte() && bytes[3] == 0xAF.toByte() &&
+            bytes[4] == 0x27.toByte() && bytes[5] == 0x1C.toByte()
+
+    private fun looksLikeGzip(bytes: ByteArray): Boolean =
+        bytes.size >= 2 && bytes[0] == 0x1F.toByte() && bytes[1] == 0x8B.toByte()
+
+    private fun looksLikeXz(bytes: ByteArray): Boolean =
+        bytes.size >= 6 && bytes[0] == 0xFD.toByte() && bytes[1] == 0x37.toByte() &&
+            bytes[2] == 0x7A.toByte() && bytes[3] == 0x58.toByte() &&
+            bytes[4] == 0x5A.toByte() && bytes[5] == 0x00.toByte()
+
     /** 归一化 zip 条目路径：反斜杠转正斜杠、去前导 `./`；拒绝绝对路径与含 `..` 的越界条目。 */
     private fun normalize(raw: String): String? {
         val path = raw.replace('\\', '/').trimStart('/').removePrefix("./")
@@ -207,6 +276,14 @@ internal object SkillImporter {
         if (segments.any { it == ".." }) return null
         val cleaned = segments.filter { it.isNotEmpty() && it != "." }
         return if (cleaned.isEmpty()) null else cleaned.joinToString("/")
+    }
+
+    private fun isIgnoredArchivePath(path: String): Boolean {
+        val cleaned = path.trim('/')
+        return cleaned.startsWith("__MACOSX/") ||
+            cleaned == ".DS_Store" ||
+            cleaned.endsWith("/.DS_Store") ||
+            cleaned.startsWith(".git/")
     }
 
     private fun isInstructionFile(name: String): Boolean =
