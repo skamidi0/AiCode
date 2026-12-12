@@ -1004,7 +1004,7 @@ private fun TerminalRuntimeCard(
 
         if (expanded) {
             Text(
-                "在 ${runtime.name} 内安装可选 Python Frida 绑定；三张终端的命令相同，因为它们都是 arm64 Termux 兼容环境。PyPI 官方 wheel 不匹配 Android/Termux bionic；不要直接跑 pip install frida==...，下面用同版本 Android devkit 生成绑定。按下面 4 个步骤顺序粘贴；每组按钮复制整组命令，单条按钮只复制当前命令。",
+                "在 ${runtime.name} 内安装可选 Python Frida 绑定；三张终端的命令相同，因为它们都是 arm64 Termux 兼容环境。PyPI 官方 wheel 不匹配 Android/Termux bionic；不要直接跑 pip install frida==...，下面用同版本 Android devkit 生成绑定。按下面 4 个步骤顺序粘贴；每组命令必须整组复制，不要只复制单条。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1013,19 +1013,12 @@ private fun TerminalRuntimeCard(
                 DeployStepBlock(
                     step = step,
                     groupCopied = copiedCommand == groupKey,
-                    commandCopied = { command -> copiedCommand == "cmd:$command" },
                     onCopyGroup = {
                         val payload = step.commands.joinToString("\n")
                         scope.launch {
                             clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("dexforge-command", payload)))
                         }
                         onCopy(groupKey, payload)
-                    },
-                    onCopyCommand = { command ->
-                        scope.launch {
-                            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("dexforge-command", command)))
-                        }
-                        onCopy("cmd:$command", command)
                     }
                 )
             }
@@ -1124,9 +1117,7 @@ private fun deploymentSteps(fridaVersion: String): List<FridaDeployStep> = listO
 private fun DeployStepBlock(
     step: FridaDeployStep,
     groupCopied: Boolean,
-    commandCopied: (String) -> Boolean,
-    onCopyGroup: () -> Unit,
-    onCopyCommand: (String) -> Unit
+    onCopyGroup: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -1142,23 +1133,13 @@ private fun DeployStepBlock(
         }
         Text(step.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         step.commands.forEachIndexed { index, command ->
-            CommandCopyRow(
-                index = index + 1,
-                command = command,
-                copied = commandCopied(command),
-                onCopy = onCopyCommand
-            )
+            CommandRow(index = index + 1, command = command)
         }
     }
 }
 
 @Composable
-private fun CommandCopyRow(
-    index: Int,
-    command: String,
-    copied: Boolean,
-    onCopy: (String) -> Unit
-) {
+private fun CommandRow(index: Int, command: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
         Text(
             "$index.",
@@ -1168,7 +1149,6 @@ private fun CommandCopyRow(
         SelectionContainer {
             Text(command, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
         }
-        TextButton(onClick = { onCopy(command) }) { Text(if (copied) "已复制" else "复制") }
     }
 }
 
