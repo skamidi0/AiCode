@@ -15,8 +15,8 @@ import com.aicode.feature.workspace.domain.AgentConfigSnapshot
 object SkillDirectoryScanner {
     private const val TAG = "SkillDirectoryScanner"
 
-    /** 允许插件式技能包有较深的嵌套目录（如 `plugins/antigravity/skills/my-skill/SKILL.md`）。 */
-    private const val MAX_DEPTH = 8
+    /** 允许一定的嵌套深度（比如 repo/skills/my-skill/SKILL.md）。 */
+    private const val MAX_DEPTH = 4
     private const val SKILL_FILE = "SKILL.md"
     private const val CLAUDE_FILE = "CLAUDE.md"
     private val parsedSnapshots = AgentConfigParseCache<List<Skill>>()
@@ -28,42 +28,31 @@ object SkillDirectoryScanner {
      */
     fun scan(provider: FileAccessProvider, root: String): List<Skill> {
         val snapshot = provider.agentConfigSnapshot(root, AgentConfigKind.SKILLS)
-        return if (snapshot != null) fromSnapshot(snapshot, root) else scanDirectory(provider, root)
+        return if (snapshot != null) fromSnapshot(snapshot) else scanDirectory(provider, root)
     }
 
-    fun fromSnapshot(snapshot: AgentConfigSnapshot, root: String? = null): List<Skill> = parsedSnapshots.get(snapshot) { files ->
-        val base = root?.trimEnd('/').orEmpty()
+    fun fromSnapshot(snapshot: AgentConfigSnapshot): List<Skill> = parsedSnapshots.get(snapshot) { files ->
         files.mapNotNull { (path, text) ->
             val dir = path.substringBeforeLast('/')
-            val relative = if (base.isBlank()) null else path.removePrefix("$base/")
             runCatching {
-                SkillParser.parseText(text, dir.substringAfterLast('/'))
-                    .copy(
-                        dirPath = base.ifBlank { dir },
-                        instructionPath = relative?.takeIf { it.isNotBlank() && it != path }
-                    )
+                SkillParser.parseText(text, dir.substringAfterLast('/')).copy(dirPath = dir)
             }.onFailure { FileLogger.w(TAG, "解析技能失败: $path", it) }.getOrNull()
         }.sortedBy { it.name.lowercase() }
     }
 
     private fun scanDirectory(provider: FileAccessProvider, root: String): List<Skill> = runCatching {
-        val instructionFiles = provider.listFilesRecursive(root, MAX_DEPTH)
+        val dirs = provider.listFilesRecursive(root, MAX_DEPTH)
             .filter { relative ->
                 val name = relative.substringAfterLast('/')
                 name.equals(SKILL_FILE, ignoreCase = true) || name.equals(CLAUDE_FILE, ignoreCase = true)
             }
+            .map { it.substringBeforeLast('/', "") }
             .distinct()
 
         val base = root.trimEnd('/')
-        instructionFiles.mapNotNull { relative ->
-            val instructionPath = if (relative.isEmpty()) null else relative
-            val text = runCatching { provider.readFile("$base/$relative") }.getOrElse {
-                FileLogger.w(TAG, "读取 Skill 文件失败: $base/$relative", it)
-                return@mapNotNull null
-            }
-            val fallback = relative.substringBeforeLast('/').substringAfterLast('/')
-            SkillParser.parseText(text, fallback)
-                .copy(dirPath = base, instructionPath = instructionPath)
+        dirs.mapNotNull { relative ->
+            val dirPath = if (relative.isEmpty()) base else "$base/$relative"
+            SkillParser.parse(provider, dirPath)
         }.sortedBy { it.name.lowercase() }
     }.getOrElse { e ->
         FileLogger.w(TAG, "扫描技能目录失败: $root", e)

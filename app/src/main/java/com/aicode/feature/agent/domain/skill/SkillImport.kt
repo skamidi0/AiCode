@@ -181,14 +181,14 @@ internal object SkillImporter {
             .distinct()
         if (skillDirs.isEmpty()) return ArchiveRead.Failed(SkillImportError.NO_SKILL_FOUND)
 
-        // 压缩包常见外层目录（如 `JFlow-Studio/...`）需要整体剥掉；包内其他插件、脚本、资源仍保留在技能目录下。
-        val archiveRoot = commonRoot(entries.keys)
+        // 归属：每个文件归到最深的祖先技能目录（根目录技能兜底匹配全部）。
         val grouped = skillDirs.associateWith { mutableMapOf<String, ByteArray>() }
         entries.forEach { (key, bytes) ->
             val owner = skillDirs
                 .filter { it.isEmpty() || key.startsWith("$it/") }
                 .maxByOrNull { it.length } ?: return@forEach
-            grouped.getValue(owner)[relativeToRoot(key, archiveRoot)] = bytes
+            val relative = if (owner.isEmpty()) key else key.substring(owner.length + 1)
+            grouped.getValue(owner)[relative] = bytes
         }
 
         val skills = skillDirs.map { dir ->
@@ -268,20 +268,6 @@ internal object SkillImporter {
         bytes.size >= 6 && bytes[0] == 0xFD.toByte() && bytes[1] == 0x37.toByte() &&
             bytes[2] == 0x7A.toByte() && bytes[3] == 0x58.toByte() &&
             bytes[4] == 0x5A.toByte() && bytes[5] == 0x00.toByte()
-
-    private fun commonRoot(paths: Collection<String>): String {
-        if (paths.isEmpty()) return ""
-        var root = paths.first().substringBeforeLast('/', "")
-        paths.drop(1).forEach { path ->
-            while (root.isNotEmpty() && !path.startsWith("$root/")) {
-                root = root.substringBeforeLast('/', "")
-            }
-        }
-        return root
-    }
-
-    private fun relativeToRoot(path: String, root: String): String =
-        if (root.isEmpty()) path else path.removePrefix("$root/")
 
     /** 归一化 zip 条目路径：反斜杠转正斜杠、去前导 `./`；拒绝绝对路径与含 `..` 的越界条目。 */
     private fun normalize(raw: String): String? {
