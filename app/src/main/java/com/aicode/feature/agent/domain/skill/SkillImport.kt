@@ -2,16 +2,23 @@ package com.aicode.feature.agent.domain.skill
 
 import com.aicode.core.util.FileLogger
 import com.aicode.feature.workspace.domain.FileAccessProvider
+import com.aicode.feature.workspace.domain.readBytesBounded
 import org.apache.commons.compress.archivers.sevenz.SevenZArchiveEntry
 import org.apache.commons.compress.archivers.sevenz.SevenZFile
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
 import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
-import org.apache.commons.compress.utils.SeekableInMemoryByteChannel
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.IOException
 import java.io.InputStream
-import java.util.zip.ZipInputStream
+import java.util.concurrent.Executors
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 
 /** 导入单个技能失败的原因。 */
 enum class SkillImportError {
@@ -40,6 +47,17 @@ enum class SkillImportError {
 /** 批量导入中某个技能的失败记录。 */
 data class SkillImportFailure(val name: String, val error: SkillImportError)
 
+/** 压缩包内随技能一起注册的 MCP 配置；导入阶段直接保留内容，避免落盘后再次扫盘读取。 */
+data class SkillMcpConfig(val relativePath: String, val content: String)
+
+/** 导入进度：已处理文件数、候选文件总数、当前技能名和已用毫秒数。 */
+data class SkillImportProgress(
+    val processedFiles: Int,
+    val totalFiles: Int,
+    val currentSkill: String?,
+    val elapsedMillis: Long
+)
+
 /**
  * 一次导入的结果：[imported] 为成功写入的技能名；[failures] 为被跳过的技能及原因；
  * [fatal] 非空表示整体失败（一个技能都没导入，如压缩包非法或包内无技能）。
@@ -47,11 +65,33 @@ data class SkillImportFailure(val name: String, val error: SkillImportError)
 data class SkillImportReport(
     val imported: List<String>,
     val failures: List<SkillImportFailure> = emptyList(),
-    val fatal: SkillImportError? = null
+    val fatal: SkillImportError? = null,
+    val fileCounts: Map<String, Int> = emptyMap(),
+    val mcpConfigs: Map<String, List<SkillMcpConfig>> = emptyMap()
 )
 
-/** 从压缩包解析出的单个技能：名称 + 该技能目录下的文件（相对技能根，`/` 分隔）。 */
-internal data class ArchivedSkill(val name: String, val files: Map<String, ByteArray>)
+/** 压缩包元数据条目：只保留路径与类型标记，文件内容按需读取，避免整包条目字节长期驻留内存。 */
+private data class ArchiveEntry(
+    val path: String,
+    val size: Long,
+    val instruction: Boolean,
+    val mcp: Boolean
+)
+
+/** 已归属到某个技能目录的压缩包条目。 */
+private data class GroupedEntry(val entry: ArchiveEntry, val relativePath: String)
+
+private data class GroupedTarget(val ownerDir: String, val grouped: GroupedEntry)
+
+private class PlannedSkill(
+    val archiveDir: String,
+    val name: String,
+    val entries: List<GroupedEntry>,
+    val instructionBytes: ByteArray,
+    val primaryRelative: String,
+    val fileNames: MutableList<String> = mutableListOf(),
+    val mcpConfigs: MutableList<SkillMcpConfig> = mutableListOf()
+)
 
 /**
  * 技能导入的核心逻辑：把一份 Markdown 文本或一个 zip 压缩包写入指定作用域的技能根目录。
@@ -67,6 +107,14 @@ internal object SkillImporter {
     /** 解压总量与条目数上限，防止异常压缩包耗尽内存。 */
     private const val MAX_TOTAL_BYTES = 64L * 1024 * 1024
     private const val MAX_ENTRIES = 2000
+
+    /** 批量写盘并发度；本地 IO 与远程 SFTP 都由连接池/磁盘承担压力，避免一次压满。 */
+    private const val WRITE_CONCURRENCY = 3
+
+    private val MCP_CONFIG_FILE_NAMES = setOf(".mcp.json", "mcp_config.json")
+    private val IGNORED_DIRECTORIES = setOf("__MACOSX", ".git", "work", "__pycache__", "build", ".gradle")
+
+    private val writeExecutor = Executors.newFixedThreadPool(WRITE_CONCURRENCY)
 
     /**
      * 从 Markdown 文本导入单个技能：解析 frontmatter 取名称/描述/工具，再归一化为 SKILL.md 落盘。
@@ -95,43 +143,177 @@ internal object SkillImporter {
         }
     }
 
-    /** 从 zip 输入流导入技能（一个包内可含多个技能目录）。 */
+    /** 从压缩包输入流导入技能（一个包内可含多个技能目录）。 */
     fun importArchive(
         provider: FileAccessProvider,
         skillsRoot: String,
         existingNames: Set<String>,
         input: InputStream,
-        fallbackName: String
+        fallbackName: String,
+        onProgress: (SkillImportProgress) -> Unit = {}
     ): SkillImportReport {
-        val skills = when (val read = readArchive(input, fallbackName)) {
-            is ArchiveRead.Failed -> return SkillImportReport(emptyList(), fatal = read.error)
-            is ArchiveRead.Ok -> read.skills
-        }
+        val startNano = System.nanoTime()
+        val temp = copyToTemp(input) ?: return SkillImportReport(emptyList(), fatal = SkillImportError.INVALID_ARCHIVE)
+        var totalBytes = 0L
+        try {
+            val metadata = readMetadata(temp)
+            if (metadata.isEmpty()) return SkillImportReport(emptyList(), fatal = SkillImportError.INVALID_ARCHIVE)
 
-        val imported = mutableListOf<String>()
-        val failures = mutableListOf<SkillImportFailure>()
-        // 同批导入里已占用的名称，避免一个包内两个同名技能互相覆盖。
-        val used = existingNames.toMutableSet()
+            // 技能目录：含指令文件的条目所在目录（相对路径，根目录为 ""）。
+            val skillDirs = metadata
+                .filter { it.instruction }
+                .map { it.path.substringBeforeLast('/', "") }
+                .distinct()
+            if (skillDirs.isEmpty()) return SkillImportReport(emptyList(), fatal = SkillImportError.NO_SKILL_FOUND)
 
-        for (skill in skills) {
-            val name = skill.name.trim()
-            val error = validate(name, used) ?: if (skill.files.isEmpty()) SkillImportError.EMPTY_CONTENT else null
-            if (error != null) {
-                failures += SkillImportFailure(name, error)
-                continue
-            }
-            try {
-                skill.files.forEach { (relative, bytes) ->
-                    provider.writeBytes("${rootFor(skillsRoot, name)}/$relative", bytes, overwrite = true)
+            val grouped = groupEntries(metadata, skillDirs)
+            val groupedByPath = grouped.flatMap { (dir, entries) ->
+                entries.map { groupedEntry -> groupedEntry.entry.path to GroupedTarget(dir, groupedEntry) }
+            }.toMap()
+
+            val planned = mutableListOf<PlannedSkill>()
+            val failures = mutableListOf<SkillImportFailure>()
+            // 同批导入里已占用的名称，避免一个包内两个同名技能互相覆盖。
+            val used = existingNames.toMutableSet()
+
+            readInstructionEntries(
+                temp = temp,
+                grouped = grouped,
+                groupedByPath = groupedByPath,
+                planned = planned,
+                failures = failures,
+                used = used,
+                fallbackName = fallbackName,
+                onBytes = { bytes ->
+                    totalBytes += bytes.size
+                    checkTotalBytes(totalBytes)
                 }
+            )
+
+            if (planned.isEmpty()) {
+                return SkillImportReport(imported = emptyList(), failures = failures)
+            }
+
+            val totalFiles = planned.sumOf { it.entries.size }
+            val parents = planned.flatMap { skill ->
+                skill.entries.map { targetPath(skillsRoot, skill.name, it.relativePath) }
+            }.mapNotNull { path -> path.substringBeforeLast('/', "").ifEmpty { null } }.distinct()
+            parents.forEach { parent -> provider.mkdirs(parent) }
+
+            val futuresBySkill = LinkedHashMap<PlannedSkill, MutableList<java.util.concurrent.Future<Unit>>>()
+            var processed = 0
+            val contentReader = openReader(temp) ?: return SkillImportReport(emptyList(), fatal = SkillImportError.INVALID_ARCHIVE)
+            contentReader.use { reader ->
+                while (true) {
+                    val meta = reader.next() ?: break
+                    val target = groupedByPath[meta.path] ?: continue
+                    val skill = planned.firstOrNull { it.archiveDir == target.ownerDir } ?: continue
+                    val bytes = if (meta.instruction && target.grouped.relativePath == skill.primaryRelative) {
+                        skill.instructionBytes
+                    } else {
+                        reader.readBytes().also { readBytes ->
+                            totalBytes += readBytes.size
+                            checkTotalBytes(totalBytes)
+                        }
+                    }
+                    if (meta.mcp) {
+                        skill.mcpConfigs += SkillMcpConfig(
+                            relativePath = target.grouped.relativePath,
+                            content = bytes.toString(Charsets.UTF_8)
+                        )
+                    }
+                    skill.fileNames += target.grouped.relativePath
+                    val writeTarget = targetPath(skillsRoot, skill.name, target.grouped.relativePath)
+                    val future = writeExecutor.submit<Unit> {
+                        provider.writeStream(writeTarget, ByteArrayInputStream(bytes), overwrite = true)
+                    }
+                    futuresBySkill.getOrPut(skill) { mutableListOf() } += future
+                    processed++
+                    onProgress(
+                        SkillImportProgress(
+                            processedFiles = processed,
+                            totalFiles = totalFiles,
+                            currentSkill = skill.name,
+                            elapsedMillis = (System.nanoTime() - startNano) / 1_000_000
+                        )
+                    )
+                }
+            }
+
+            val imported = mutableListOf<String>()
+            val fileCounts = mutableMapOf<String, Int>()
+            val mcpConfigs = mutableMapOf<String, List<SkillMcpConfig>>()
+            planned.forEach { skill ->
+                var skillError: Exception? = null
+                futuresBySkill[skill].orEmpty().forEach { future ->
+                    runCatching { future.get() }.onFailure { error ->
+                        if (skillError == null) skillError = error as? Exception ?: IOException(error)
+                    }
+                }
+                if (skillError != null) {
+                    FileLogger.e(TAG, "写入技能文件失败: ${skill.name}", skillError)
+                    failures += SkillImportFailure(skill.name, SkillImportError.IO_FAILED)
+                } else {
+                    imported += skill.name
+                    fileCounts[skill.name] = skill.fileNames.size
+                    mcpConfigs[skill.name] = skill.mcpConfigs.toList()
+                }
+            }
+            return SkillImportReport(
+                imported = imported,
+                failures = failures,
+                fileCounts = fileCounts,
+                mcpConfigs = mcpConfigs
+            )
+        } catch (e: Exception) {
+            FileLogger.w(TAG, "读取压缩包失败", e)
+            return SkillImportReport(emptyList(), fatal = SkillImportError.INVALID_ARCHIVE)
+        } finally {
+            temp.delete()
+        }
+    }
+
+    private fun readInstructionEntries(
+        temp: File,
+        grouped: Map<String, List<GroupedEntry>>,
+        groupedByPath: Map<String, GroupedTarget>,
+        planned: MutableList<PlannedSkill>,
+        failures: MutableList<SkillImportFailure>,
+        used: MutableSet<String>,
+        fallbackName: String,
+        onBytes: (ByteArray) -> Unit
+    ) {
+        val reader = openReader(temp) ?: return
+        reader.use { archiveReader ->
+            while (true) {
+                val meta = archiveReader.next() ?: break
+                val target = groupedByPath[meta.path] ?: continue
+                if (!meta.instruction) continue
+                if (planned.any { it.archiveDir == target.ownerDir }) continue
+
+                val bytes = archiveReader.readBytes()
+                onBytes(bytes)
+                val text = bytes.toString(Charsets.UTF_8)
+                val dirFallback = target.ownerDir.substringAfterLast('/').ifBlank { fallbackName }
+                val parsed = SkillParser.parseText(text, dirFallback)
+                val name = parsed.name.trim()
+                val error = validate(name, used)
+                if (error != null) {
+                    failures += SkillImportFailure(name, error)
+                    continue
+                }
+                val entries = grouped.getValue(target.ownerDir)
+                val primaryEntry = entries.firstOrNull { it.entry.instruction } ?: continue
+                planned += PlannedSkill(
+                    archiveDir = target.ownerDir,
+                    name = name,
+                    entries = entries,
+                    instructionBytes = bytes,
+                    primaryRelative = primaryEntry.relativePath
+                )
                 used += name.lowercase()
-                imported += name
-            } catch (e: Exception) {
-                FileLogger.e(TAG, "导入技能失败: $name", e)
-                failures += SkillImportFailure(name, SkillImportError.IO_FAILED)
             }
         }
-        return SkillImportReport(imported = imported, failures = failures)
     }
 
     private fun validate(name: String, existingNames: Set<String>): SkillImportError? = when {
@@ -142,124 +324,104 @@ internal object SkillImporter {
 
     private fun rootFor(skillsRoot: String, name: String) = "${skillsRoot.trimEnd('/')}/$name"
 
-    private sealed interface ArchiveRead {
-        data class Ok(val skills: List<ArchivedSkill>) : ArchiveRead
-        data class Failed(val error: SkillImportError) : ArchiveRead
+    private fun targetPath(skillsRoot: String, name: String, relative: String) =
+        "${rootFor(skillsRoot, name)}/$relative"
+
+    private fun copyToTemp(input: InputStream): File? {
+        val temp = File.createTempFile("skill-import-", ".archive")
+        temp.deleteOnExit()
+        return try {
+            FileOutputStream(temp).use { output -> input.copyTo(output, 8192) }
+            if (temp.length() == 0L) {
+                temp.delete()
+                null
+            } else {
+                temp
+            }
+        } catch (e: Exception) {
+            temp.delete()
+            null
+        }
+    }
+
+    private fun readMetadata(file: File): List<ArchiveEntry> {
+        val reader = openReader(file) ?: return emptyList()
+        return reader.use { archiveReader ->
+            val entries = mutableListOf<ArchiveEntry>()
+            while (true) {
+                val entry = archiveReader.next() ?: break
+                if (entries.size >= MAX_ENTRIES) throw IOException("压缩包条目过多")
+                entries += entry
+            }
+            entries
+        }
     }
 
     /**
-     * 读取 zip 到内存并按「最深的、是其祖先目录的技能目录」把每个文件归属到一个技能，避免嵌套技能父子重复。
-     * 防 zip-slip、限制条目数与总量；非法包或包内无技能返回 [ArchiveRead.Failed]。
+     * 归属：每个文件归到最深的祖先技能目录（根目录技能兜底匹配全部）。
+     * 只有一个技能时，技能目录外的插件脚本、图标、预设等配套文件也要保留；多技能包仍按目录隔离。
      */
-    private fun readArchive(input: InputStream, fallbackName: String): ArchiveRead {
-        val entries = LinkedHashMap<String, ByteArray>()
-        var total = 0L
-        try {
-            val all = input.readBytes()
-            if (all.isEmpty()) return ArchiveRead.Failed(SkillImportError.INVALID_ARCHIVE)
-            when {
-                looksLikeZip(all) -> readZipEntries(all, entries)
-                looksLikeSevenZ(all) -> readSevenZEntries(all, entries)
-                looksLikeGzip(all) -> readTarEntries(GzipCompressorInputStream(ByteArrayInputStream(all)), entries)
-                looksLikeXz(all) -> readTarEntries(XZCompressorInputStream(ByteArrayInputStream(all)), entries)
-                else -> runCatching {
-                    readTarEntries(ByteArrayInputStream(all), entries)
-                }.getOrElse { return ArchiveRead.Failed(SkillImportError.INVALID_ARCHIVE) }
-            }
-            entries.forEach { (_, bytes) -> total += bytes.size }
-            if (total > MAX_TOTAL_BYTES) return ArchiveRead.Failed(SkillImportError.INVALID_ARCHIVE)
-        } catch (e: Exception) {
-            FileLogger.w(TAG, "读取压缩包失败", e)
-            return ArchiveRead.Failed(SkillImportError.INVALID_ARCHIVE)
-        }
-        if (entries.isEmpty()) return ArchiveRead.Failed(SkillImportError.INVALID_ARCHIVE)
-
-        // 技能目录：含指令文件的条目所在目录（相对路径，根目录为 ""）。
-        val skillDirs = entries.keys
-            .filter { isInstructionFile(it.substringAfterLast('/')) }
-            .map { it.substringBeforeLast('/', "") }
-            .distinct()
-        if (skillDirs.isEmpty()) return ArchiveRead.Failed(SkillImportError.NO_SKILL_FOUND)
-
-        // 归属：每个文件归到最深的祖先技能目录（根目录技能兜底匹配全部）。
-        // 只有一个技能时，技能目录外的插件脚本、图标、预设等配套文件也要保留；多技能包仍按目录隔离。
-        val archiveRoot = commonRoot(entries.keys)
+    private fun groupEntries(
+        entries: List<ArchiveEntry>,
+        skillDirs: List<String>
+    ): Map<String, List<GroupedEntry>> {
+        val archiveRoot = commonRoot(entries.map { it.path })
         val retainOutsideSkillDir = skillDirs.size == 1
-        val grouped = skillDirs.associateWith { mutableMapOf<String, ByteArray>() }
-        entries.forEach { (key, bytes) ->
+        val grouped = skillDirs.associateWith { mutableListOf<GroupedEntry>() }
+        entries.forEach { entry ->
             val owner = skillDirs
-                .filter { it.isEmpty() || key.startsWith("$it/") }
+                .filter { it.isEmpty() || entry.path.startsWith("$it/") }
                 .maxByOrNull { it.length }
                 ?: if (retainOutsideSkillDir) skillDirs.first() else return@forEach
             val relative = when {
-                owner.isEmpty() -> key
-                key.startsWith("$owner/") -> key.substring(owner.length + 1)
-                retainOutsideSkillDir -> relativeToRoot(key, archiveRoot)
+                owner.isEmpty() -> entry.path
+                entry.path.startsWith("$owner/") -> entry.path.substring(owner.length + 1)
+                retainOutsideSkillDir -> relativeToRoot(entry.path, archiveRoot)
                 else -> return@forEach
             }
-            grouped.getValue(owner)[relative] = bytes
+            grouped.getValue(owner) += GroupedEntry(entry, relative)
         }
-
-        val skills = skillDirs.map { dir ->
-            val files = grouped.getValue(dir)
-            val instructionText = files.entries
-                .firstOrNull { isInstructionFile(it.key.substringAfterLast('/')) }
-                ?.value?.toString(Charsets.UTF_8).orEmpty()
-            val dirFallback = dir.substringAfterLast('/').ifBlank { fallbackName }
-            ArchivedSkill(name = SkillParser.parseText(instructionText, dirFallback).name, files = files)
-        }
-        return ArchiveRead.Ok(skills)
+        return grouped
     }
 
-    private fun readZipEntries(bytes: ByteArray, entries: MutableMap<String, ByteArray>) {
-        ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
-            while (true) {
-                val entry = zip.nextEntry ?: break
-                if (!entry.isDirectory) addArchiveEntry(entries, entry.name, zip.readBytes())
-                zip.closeEntry()
-            }
-        }
-    }
-
-    private fun readSevenZEntries(bytes: ByteArray, entries: MutableMap<String, ByteArray>) {
-        SeekableInMemoryByteChannel(bytes).use { channel ->
-            SevenZFile(channel).use { archive ->
-                while (true) {
-                    val entry = archive.nextEntry ?: break
-                    if (!entry.isDirectory) addArchiveEntry(entries, entry.name ?: "", readSevenZ(archive, entry))
-                }
-            }
+    private fun openReader(file: File): ArchiveReader? {
+        val head = readHead(file)
+        return when {
+            looksLikeZip(head) -> ZipArchiveReader(file)
+            looksLikeSevenZ(head) -> SevenZipArchiveReader(file)
+            looksLikeGzip(head) -> StreamArchiveReader(
+                TarArchiveInputStream(GzipCompressorInputStream(FileInputStream(file)))
+            )
+            looksLikeXz(head) -> StreamArchiveReader(
+                TarArchiveInputStream(XZCompressorInputStream(FileInputStream(file)))
+            )
+            else -> runCatching {
+                StreamArchiveReader(TarArchiveInputStream(FileInputStream(file)))
+            }.getOrNull()
         }
     }
 
-    private fun readSevenZ(archive: SevenZFile, entry: SevenZArchiveEntry): ByteArray {
-        val out = ByteArrayOutputStream()
-        val buffer = ByteArray(8192)
-        while (true) {
-            val read = archive.read(buffer, 0, buffer.size)
-            if (read < 0) break
-            out.write(buffer, 0, read)
-        }
-        return out.toByteArray()
-    }
-
-    private fun readTarEntries(stream: InputStream, entries: MutableMap<String, ByteArray>) {
-        TarArchiveInputStream(stream).use { tar ->
-            while (true) {
-                val entry = tar.nextEntry ?: break
-                if (!entry.isDirectory) addArchiveEntry(entries, entry.name, tar.readBytes())
-            }
+    private fun readHead(file: File): ByteArray {
+        val buffer = ByteArray(8)
+        FileInputStream(file).use { input ->
+            val count = input.read(buffer)
+            return if (count < 0) ByteArray(0) else buffer.copyOf(count)
         }
     }
 
-    private fun addArchiveEntry(
-        entries: MutableMap<String, ByteArray>,
-        rawPath: String,
-        bytes: ByteArray
-    ) {
-        if (entries.size >= MAX_ENTRIES) throw java.io.IOException("压缩包条目过多")
-        val path = normalize(rawPath) ?: return
-        if (!isIgnoredArchivePath(path)) entries[path] = bytes
+    private fun archiveEntry(path: String, size: Long): ArchiveEntry? {
+        val normalized = normalize(path) ?: return null
+        if (isIgnoredArchivePath(normalized)) return null
+        return ArchiveEntry(
+            path = normalized,
+            size = size,
+            instruction = isInstructionFile(normalized.substringAfterLast('/')),
+            mcp = isMcpFile(normalized.substringAfterLast('/'))
+        )
+    }
+
+    private fun checkTotalBytes(total: Long) {
+        if (total > MAX_TOTAL_BYTES) throw IOException("压缩包解压后体积过大")
     }
 
     private fun looksLikeZip(bytes: ByteArray): Boolean =
@@ -303,12 +465,89 @@ internal object SkillImporter {
 
     private fun isIgnoredArchivePath(path: String): Boolean {
         val cleaned = path.trim('/')
-        return cleaned.startsWith("__MACOSX/") ||
-            cleaned == ".DS_Store" ||
+        val segments = cleaned.split('/')
+        return cleaned == ".DS_Store" ||
             cleaned.endsWith("/.DS_Store") ||
-            cleaned.startsWith(".git/")
+            segments.any { it in IGNORED_DIRECTORIES }
     }
 
     private fun isInstructionFile(name: String): Boolean =
         name.equals(SKILL_FILE, ignoreCase = true) || name.equals(CLAUDE_FILE, ignoreCase = true)
+
+    private fun isMcpFile(name: String): Boolean = name in MCP_CONFIG_FILE_NAMES
+
+    private interface ArchiveReader : AutoCloseable {
+        fun next(): ArchiveEntry?
+        fun readBytes(): ByteArray
+        override fun close()
+    }
+
+    private class ZipArchiveReader(private val file: File) : ArchiveReader {
+        private val zip = ZipFile(file)
+        private var current: ZipEntry? = null
+
+        override fun next(): ArchiveEntry? {
+            val entries = zip.entries()
+            while (entries.hasMoreElements()) {
+                val entry = entries.nextElement()
+                if (entry.isDirectory) continue
+                current = entry
+                return archiveEntry(entry.name, entry.size)
+            }
+            current = null
+            return null
+        }
+
+        override fun readBytes(): ByteArray {
+            val entry = current ?: throw IOException("no current zip entry")
+            return zip.getInputStream(entry).use { it.readBytesBounded(MAX_TOTAL_BYTES) }
+        }
+
+        override fun close() = zip.close()
+    }
+
+    private class SevenZipArchiveReader(file: File) : ArchiveReader {
+        private val archive = SevenZFile(file)
+        private var current: SevenZArchiveEntry? = null
+
+        override fun next(): ArchiveEntry? {
+            while (true) {
+                val entry = archive.nextEntry ?: return null
+                if (entry.isDirectory) continue
+                current = entry
+                return archiveEntry(entry.name ?: "", entry.size)
+            }
+        }
+
+        override fun readBytes(): ByteArray {
+            val entry = current ?: throw IOException("no current 7z entry")
+            val out = ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            while (true) {
+                val read = archive.read(buffer, 0, buffer.size)
+                if (read < 0) break
+                out.write(buffer, 0, read)
+            }
+            return out.toByteArray()
+        }
+
+        override fun close() = archive.close()
+    }
+
+    private class StreamArchiveReader(private val stream: TarArchiveInputStream) : ArchiveReader {
+        private var current: TarArchiveEntry? = null
+
+        override fun next(): ArchiveEntry? {
+            while (true) {
+                val entry = stream.nextEntry ?: return null
+                if (entry.isDirectory) continue
+                current = entry
+                return archiveEntry(entry.name, entry.size)
+            }
+        }
+
+        override fun readBytes(): ByteArray = stream.readBytesBounded(MAX_TOTAL_BYTES)
+
+        override fun close() = stream.close()
+    }
 }

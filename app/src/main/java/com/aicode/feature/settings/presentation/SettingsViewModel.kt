@@ -46,6 +46,7 @@ import com.aicode.feature.agent.domain.skill.SkillForm
 import com.aicode.feature.agent.domain.skill.SkillImportError
 import com.aicode.feature.agent.domain.skill.SkillImportFailure
 import com.aicode.feature.agent.domain.skill.SkillImportReport
+import com.aicode.feature.agent.domain.skill.SkillImportProgress
 import com.aicode.feature.agent.domain.skill.SkillFileNode
 import com.aicode.feature.agent.domain.skill.SkillRepository
 import com.aicode.feature.agent.domain.skill.SkillSaveError
@@ -338,10 +339,10 @@ sealed interface SkillSaveState {
     data class Failed(val error: SkillSaveError) : SkillSaveState
 }
 
-/** 技能导入的 UI 状态：空闲 / 导入中 / 完成（含结果报告）。 */
+/** 技能导入的 UI 状态：空闲 / 导入中（带文件进度）/ 完成（含结果报告）。 */
 sealed interface SkillImportState {
     data object Idle : SkillImportState
-    data object Running : SkillImportState
+    data class Running(val progress: SkillImportProgress) : SkillImportState
     data class Done(val report: SkillImportReport) : SkillImportState
 }
 
@@ -1810,7 +1811,7 @@ class SettingsViewModel @Inject constructor(
     /** 批量导入 Markdown 技能文件；每个文件独立校验，结果合并到同一份导入报告。 */
     fun importSkillFromMarkdown(uris: List<Uri>, scope: SkillScope) {
         if (_skillImportState.value is SkillImportState.Running || uris.isEmpty()) return
-        _skillImportState.value = SkillImportState.Running
+        _skillImportState.value = SkillImportState.Running(SkillImportProgress(0, 0, null, 0))
         viewModelScope.launch {
             val report = withContext(Dispatchers.IO) {
                 val imported = mutableListOf<String>()
@@ -1837,14 +1838,16 @@ class SettingsViewModel @Inject constructor(
     /** 批量导入技能压缩包；每个压缩包独立校验，结果合并到同一份导入报告。 */
     fun importSkillsFromZip(uris: List<Uri>, scope: SkillScope) {
         if (_skillImportState.value is SkillImportState.Running || uris.isEmpty()) return
-        _skillImportState.value = SkillImportState.Running
+        _skillImportState.value = SkillImportState.Running(SkillImportProgress(0, 0, null, 0))
         viewModelScope.launch {
             val report = withContext(Dispatchers.IO) {
                 val imported = mutableListOf<String>()
                 val failures = mutableListOf<SkillImportFailure>()
                 var fatal: SkillImportError? = null
                 uris.forEach { uri ->
-                    val one = importZipReport(uri, scope)
+                    val one = importZipReport(uri, scope) { progress ->
+                        _skillImportState.value = SkillImportState.Running(progress)
+                    }
                     imported += one.imported
                     failures += one.failures
                     if (fatal == null) fatal = one.fatal
@@ -1869,7 +1872,11 @@ class SettingsViewModel @Inject constructor(
         }.getOrElse { SkillImportReport(emptyList(), fatal = SkillImportError.IO_FAILED) }
     }
 
-    private suspend fun importZipReport(uri: Uri, scope: SkillScope): SkillImportReport {
+    private suspend fun importZipReport(
+        uri: Uri,
+        scope: SkillScope,
+        onProgress: (SkillImportProgress) -> Unit
+    ): SkillImportReport {
         val name = queryDisplayName(uri)
         if (!name.hasExtension(ZIP_EXTENSIONS)) {
             return SkillImportReport(emptyList(), fatal = SkillImportError.UNSUPPORTED_FILE)
@@ -1877,7 +1884,7 @@ class SettingsViewModel @Inject constructor(
         return runCatching {
             val input = PickedUriReader.openInput(context, uri)
                 ?: throw java.io.IOException("无法读取所选文件")
-            input.use { skillRepository.importZip(it, name.substringBeforeLast('.'), scope) }
+            input.use { skillRepository.importZip(it, name.substringBeforeLast('.'), scope, onProgress) }
         }.getOrElse { SkillImportReport(emptyList(), fatal = SkillImportError.INVALID_ARCHIVE) }
     }
 

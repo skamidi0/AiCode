@@ -1574,6 +1574,9 @@
     <string name="skills_add_from_zip">从压缩包导入</string>
     <string name="skills_add_from_zip_desc">选择 .zip，可含多个技能</string>
     <string name="skills_import_running">正在导入…</string>
+    <string name="skills_import_progress_files">正在导入 %1$d / %2$d 个文件</string>
+    <string name="skills_import_progress_skill">技能：%1$s</string>
+    <string name="skills_import_progress_elapsed">已用时 %1$d 秒</string>
     <string name="skills_import_result_title">导入结果</string>
     <string name="skills_import_success">已导入 %1$d 个技能</string>
     <string name="skills_import_partial">已导入 %1$d 个，%2$d 个跳过</string>

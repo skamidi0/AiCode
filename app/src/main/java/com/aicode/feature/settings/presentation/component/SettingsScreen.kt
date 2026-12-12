@@ -2920,16 +2920,37 @@ private fun PluginSettingsRows(
 private fun SkillImportResultDialog(state: SkillImportState, onDismiss: () -> Unit) {
     when (state) {
         SkillImportState.Idle -> Unit
-        SkillImportState.Running -> AlertDialog(
-            onDismissRequest = {},
-            title = { Text(stringResource(R.string.skills_import_running)) },
-            text = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                }
-            },
-            confirmButton = {}
-        )
+        is SkillImportState.Running -> {
+            val progress = state.progress
+            AlertDialog(
+                onDismissRequest = {},
+                title = { Text(stringResource(R.string.skills_import_running)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.md)
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                                Text(
+                                    stringResource(
+                                        R.string.skills_import_progress_files,
+                                        progress.processedFiles,
+                                        progress.totalFiles
+                                    )
+                                )
+                                progress.currentSkill?.let { skill ->
+                                    Text(stringResource(R.string.skills_import_progress_skill, skill))
+                                }
+                                Text(stringResource(R.string.skills_import_progress_elapsed, progress.elapsedMillis / 1000))
+                            }
+                        }
+                    }
+                },
+                confirmButton = {}
+            )
+        }
         is SkillImportState.Done -> {
             val report = state.report
             AlertDialog(
