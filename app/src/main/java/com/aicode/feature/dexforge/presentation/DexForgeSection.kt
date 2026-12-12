@@ -919,8 +919,8 @@ private fun TerminalRuntimePanel(runtimes: List<TerminalRuntime>, fridaVersion: 
                     }
                 },
                 copiedCommand = copiedCommand,
-                onCopy = { command ->
-                    copiedCommand = command
+                onCopy = { key, _ ->
+                    copiedCommand = key
                 }
             )
         }
@@ -940,14 +940,14 @@ private fun TerminalRuntimeCard(
     expanded: Boolean,
     onToggle: () -> Unit,
     copiedCommand: String,
-    onCopy: (String) -> Unit
+    onCopy: (String, String) -> Unit
 ) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val prefixDir = runtime.dataDir.ifBlank { "/data/data/${runtime.packageName}" }
-    val commands = deploymentCommands(fridaVersion)
+    val steps = deploymentSteps(fridaVersion)
 
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
@@ -1004,17 +1004,30 @@ private fun TerminalRuntimeCard(
 
         if (expanded) {
             Text(
-                "在 ${runtime.name} 内安装可选 Python Frida 绑定；三张终端的命令相同，因为它们都是 arm64 Termux 兼容环境。PyPI 官方 wheel 不匹配 Android/Termux bionic；不要直接跑 pip install frida==...，下面用同版本 Android devkit 生成绑定。",
+                "在 ${runtime.name} 内安装可选 Python Frida 绑定；三张终端的命令相同，因为它们都是 arm64 Termux 兼容环境。PyPI 官方 wheel 不匹配 Android/Termux bionic；不要直接跑 pip install frida==...，下面用同版本 Android devkit 生成绑定。按下面 4 个步骤顺序粘贴；每组按钮复制整组命令，单条按钮只复制当前命令。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            commands.forEach { command ->
-                CommandCopyRow(command = command, copied = copiedCommand == command) { selected ->
-                    scope.launch {
-                        clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("dexforge-command", selected)))
+            steps.forEachIndexed { stepIndex, step ->
+                val groupKey = "step:$stepIndex"
+                DeployStepBlock(
+                    step = step,
+                    groupCopied = copiedCommand == groupKey,
+                    commandCopied = { command -> copiedCommand == "cmd:$command" },
+                    onCopyGroup = {
+                        val payload = step.commands.joinToString("\n")
+                        scope.launch {
+                            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("dexforge-command", payload)))
+                        }
+                        onCopy(groupKey, payload)
+                    },
+                    onCopyCommand = { command ->
+                        scope.launch {
+                            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("dexforge-command", command)))
+                        }
+                        onCopy("cmd:$command", command)
                     }
-                    onCopy(selected)
-                }
+                )
             }
             Text(
                 "生成出的 Python 绑定必须与 frida-server、frida-inject 同为 $fridaVersion。不要在 Termux 内安装 frida-tools：它依赖 PyPI 官方 frida 包，会覆盖这里生成的本地绑定；App 的 Python 宿主只需要 import frida，不需要 frida-tools。",
@@ -1064,22 +1077,94 @@ private fun CompactButtonText(label: String) {
     )
 }
 
-private fun deploymentCommands(fridaVersion: String): List<String> = listOf(
-    "pkg update",
-    "pkg install python-pip git wget xz-utils clang glib g-ir-scanner gobject-introspection -y",
-    "mkdir -p \$HOME/frida-devkit",
-    "cd \$HOME/frida-devkit",
-    "wget https://github.com/frida/frida/releases/download/$fridaVersion/frida-core-devkit-$fridaVersion-android-arm64.tar.xz",
-    "tar -xJf frida-core-devkit-$fridaVersion-android-arm64.tar.xz",
-    "git clone https://github.com/AbhiTheModder/frida-python.git \$HOME/frida-python",
-    "cd \$HOME/frida-python",
-    "FRIDA_VERSION=$fridaVersion FRIDA_CORE_DEVKIT=\$HOME/frida-devkit pip install .",
-    "python3 -c \"import frida; print(frida.__version__)\""
+private data class FridaDeployStep(
+    val title: String,
+    val detail: String,
+    val commands: List<String>
+)
+
+private fun deploymentSteps(fridaVersion: String): List<FridaDeployStep> = listOf(
+    FridaDeployStep(
+        title = "1. 安装编译依赖",
+        detail = "先更新 Termux 软件源，再安装编译 Python Frida 绑定所需的工具和库。",
+        commands = listOf(
+            "pkg update",
+            "pkg install python-pip git wget xz-utils clang glib g-ir-scanner gobject-introspection -y"
+        )
+    ),
+    FridaDeployStep(
+        title = "2. 下载并解压 Frida devkit",
+        detail = "创建专用目录，进入目录后下载同版本 Android arm64 devkit 并解压。",
+        commands = listOf(
+            "mkdir -p \$HOME/frida-devkit",
+            "cd \$HOME/frida-devkit",
+            "wget https://github.com/frida/frida/releases/download/$fridaVersion/frida-core-devkit-$fridaVersion-android-arm64.tar.xz",
+            "tar -xJf frida-core-devkit-$fridaVersion-android-arm64.tar.xz"
+        )
+    ),
+    FridaDeployStep(
+        title = "3. 编译安装 Python Frida 绑定",
+        detail = "克隆 frida-python，进入源码目录后用上面解压的 devkit 本地编译安装。",
+        commands = listOf(
+            "git clone https://github.com/AbhiTheModder/frida-python.git \$HOME/frida-python",
+            "cd \$HOME/frida-python",
+            "FRIDA_VERSION=$fridaVersion FRIDA_CORE_DEVKIT=\$HOME/frida-devkit pip install ."
+        )
+    ),
+    FridaDeployStep(
+        title = "4. 验证 Frida 绑定",
+        detail = "安装完成后执行这条命令，能打印版本号即表示 Python 绑定可用。",
+        commands = listOf(
+            "python3 -c \"import frida; print(frida.__version__)\""
+        )
+    )
 )
 
 @Composable
-private fun CommandCopyRow(command: String, copied: Boolean, onCopy: (String) -> Unit) {
+private fun DeployStepBlock(
+    step: FridaDeployStep,
+    groupCopied: Boolean,
+    commandCopied: (String) -> Boolean,
+    onCopyGroup: () -> Unit,
+    onCopyCommand: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            Text(
+                step.title,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium
+            )
+            TextButton(onClick = onCopyGroup) {
+                Text(if (groupCopied) "已复制本组" else "复制本组")
+            }
+        }
+        Text(step.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        step.commands.forEachIndexed { index, command ->
+            CommandCopyRow(
+                index = index + 1,
+                command = command,
+                copied = commandCopied(command),
+                onCopy = onCopyCommand
+            )
+        }
+    }
+}
+
+@Composable
+private fun CommandCopyRow(
+    index: Int,
+    command: String,
+    copied: Boolean,
+    onCopy: (String) -> Unit
+) {
     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "$index.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         SelectionContainer {
             Text(command, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
         }
