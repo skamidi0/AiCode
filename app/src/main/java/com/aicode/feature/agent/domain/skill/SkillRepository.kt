@@ -82,11 +82,13 @@ class SkillRepository @Inject constructor(
             if (taken) return SkillSaveError.NAME_CONFLICT
         }
 
-        val existingDir = originalName?.let { old ->
+        val existing = originalName?.let { old ->
             entries.firstOrNull {
                 it.scope == scope && it.skill.name.equals(old, ignoreCase = true)
-            }?.skill?.dirPath
+            }
         }
+        val existingDir = existing?.skill?.dirPath
+        val existingInstructionPath = existing?.skill?.instructionPath
 
         val text = SkillParser.serialize(
             name = name,
@@ -99,7 +101,10 @@ class SkillRepository @Inject constructor(
         return try {
             val dir = existingDir?.takeIf { provider.isDirectory(it) } ?: "${skillsRoot(scope)}/$name"
             provider.mkdirs(dir)
-            val target = instructionFile(provider, dir) ?: "${dir.trimEnd('/')}/$INSTRUCTION_FILE"
+            val target = when {
+                !existingInstructionPath.isNullOrBlank() -> "${dir.trimEnd('/')}/$existingInstructionPath"
+                else -> instructionFile(provider, dir) ?: "${dir.trimEnd('/')}/$INSTRUCTION_FILE"
+            }
             provider.writeFile(target, text, overwrite = true)
             null
         } catch (e: Exception) {

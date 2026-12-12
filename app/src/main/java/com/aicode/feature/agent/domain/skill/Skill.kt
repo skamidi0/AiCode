@@ -7,6 +7,7 @@ package com.aicode.feature.agent.domain.skill
  * @param description 技能描述（何时使用该技能）
  * @param requiredTools 该技能所需的专属工具列表（可选）
  * @param dirPath 技能所在目录的容器路径（本地/远程统一视角，如 `~/workspace/.aicode/skills/foo`）
+ * @param instructionPath 指令文件相对 [dirPath] 的路径；标准布局为 `SKILL.md`，嵌套插件包可能更深。
  * @param instructions 技能指令正文（剥离 Frontmatter 后的内容）
  */
 data class Skill(
@@ -14,6 +15,7 @@ data class Skill(
     val description: String,
     val requiredTools: List<String> = emptyList(),
     val dirPath: String? = null,
+    val instructionPath: String? = null,
     val instructions: String
 )
 

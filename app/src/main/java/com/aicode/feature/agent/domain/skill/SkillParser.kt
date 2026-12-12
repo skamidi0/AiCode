@@ -14,10 +14,18 @@ object SkillParser {
      * 解析一个 skill 目录；无 SKILL.md / CLAUDE.md 或无 name 时视为非法，返回 null。
      * 目录经 [provider] 以容器路径读取，本地/远程统一。
      */
-    fun parse(provider: FileAccessProvider, dirPath: String): Skill? {
+    fun parse(provider: FileAccessProvider, dirPath: String): Skill? =
+        parseInstruction(provider, dirPath, null)
+
+    /** 读取指令文件；[instructionPath] 为嵌套插件包内的相对路径，标准布局传 null。 */
+    fun parseInstruction(
+        provider: FileAccessProvider,
+        dirPath: String,
+        instructionPath: String?
+    ): Skill? {
         val dir = dirPath.trimEnd('/')
-        // 优先 SKILL.md，其次 CLAUDE.md（兼容只用 CLAUDE.md 的技能）；名称匹配忽略大小写
-        val fileName = runCatching {
+        val relative = instructionPath?.takeIf { it.isNotBlank() }
+        val fileName = relative?.substringAfterLast('/') ?: runCatching {
             provider.listFiles(dir).map { it.name }
         }.getOrElse {
             FileLogger.w(TAG, "列出技能目录失败: $dir", it)
@@ -27,12 +35,13 @@ object SkillParser {
                 ?: names.firstOrNull { it.equals(CLAUDE_FILE, ignoreCase = true) }
         } ?: return null
 
-        val text = runCatching { provider.readFile("$dir/$fileName") }.getOrElse {
-            FileLogger.w(TAG, "读取 Skill 文件失败: $dir/$fileName", it)
+        val fullPath = if (relative != null) "$dir/$relative" else "$dir/$fileName"
+        val text = runCatching { provider.readFile(fullPath) }.getOrElse {
+            FileLogger.w(TAG, "读取 Skill 文件失败: $fullPath", it)
             return null
         }
-
-        return parseText(text, dir.substringAfterLast('/').ifBlank { dir }).copy(dirPath = dir)
+        return parseText(text, dir.substringAfterLast('/').ifBlank { dir })
+            .copy(dirPath = dir, instructionPath = relative)
     }
 
     /**

@@ -21,9 +21,10 @@ class GlobalDirectorySkillSource @Inject constructor(
 
     override fun loadInstructions(name: String): String? {
         val snapshot = fileAccess.cachedAgentConfigSnapshot(skillsRoot, AgentConfigKind.SKILLS)
-        val skills = snapshot?.let(SkillDirectoryScanner::fromSnapshot) ?: listSkills()
+        val skills = snapshot?.let { SkillDirectoryScanner.fromSnapshot(it, skillsRoot) } ?: listSkills()
         val skill = skills.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: return null
         val dir = skill.dirPath ?: return skill.instructions
-        return SkillParser.parse(fileAccess, dir)?.takeIf { it.name.equals(name, ignoreCase = true) }?.instructions
+        return SkillParser.parseInstruction(fileAccess, dir, skill.instructionPath)
+            ?.takeIf { it.name.equals(name, ignoreCase = true) }?.instructions
     }
 }
