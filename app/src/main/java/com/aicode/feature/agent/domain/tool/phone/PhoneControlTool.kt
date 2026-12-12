@@ -229,6 +229,7 @@ class PhoneControlTool @Inject constructor(
         val action = args["action"]?.jsonPrimitive?.contentOrNull
             ?: return ToolResult.Error("缺少必需参数：action")
 
+        status.begin(actionLabel(action, args))
         return try {
             when (action) {
                 ACTION_OPEN_APP -> openApp(args)
@@ -248,7 +249,50 @@ class PhoneControlTool @Inject constructor(
         } catch (e: Exception) {
             FileLogger.e(TAG, "PhoneControl $action 失败", e)
             ToolResult.Error("执行无障碍控制操作失败：${e.message}")
+        } finally {
+            status.end()
         }
+    }
+
+    private fun actionLabel(action: String, args: Map<String, JsonElement>): String = when (action) {
+        ACTION_OPEN_APP -> context.getString(
+            R.string.phone_action_open_app,
+            args["package_name"]?.jsonPrimitive?.contentOrNull ?: "（未指定）"
+        )
+        ACTION_READ_SCREEN -> context.getString(R.string.phone_action_read_screen)
+        ACTION_CLICK_ELEMENT -> context.getString(
+            R.string.phone_action_click_element,
+            args["element_id"]?.jsonPrimitive?.intOrNull ?: -1
+        )
+        ACTION_CLICK_TEXT -> {
+            val text = args["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val desc = args["content_description"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            context.getString(R.string.phone_action_click_text, text.ifBlank { desc }.ifBlank { "（未指定）" })
+        }
+        ACTION_TAP -> context.getString(
+            R.string.phone_action_tap,
+            args["x"]?.jsonPrimitive?.intOrNull ?: -1,
+            args["y"]?.jsonPrimitive?.intOrNull ?: -1
+        )
+        ACTION_SWIPE -> context.getString(
+            R.string.phone_action_swipe,
+            args["x"]?.jsonPrimitive?.intOrNull ?: -1,
+            args["y"]?.jsonPrimitive?.intOrNull ?: -1,
+            args["x2"]?.jsonPrimitive?.intOrNull ?: -1,
+            args["y2"]?.jsonPrimitive?.intOrNull ?: -1
+        )
+        ACTION_LONG_PRESS -> context.getString(
+            R.string.phone_action_long_press,
+            args["x"]?.jsonPrimitive?.intOrNull ?: -1,
+            args["y"]?.jsonPrimitive?.intOrNull ?: -1
+        )
+        ACTION_INPUT_TEXT -> context.getString(R.string.phone_action_input_text)
+        ACTION_KEY_EVENT -> context.getString(
+            R.string.phone_action_press_key,
+            args["keycode"]?.jsonPrimitive?.contentOrNull ?: "?"
+        )
+        ACTION_LIST_APPS -> context.getString(R.string.phone_action_list_apps)
+        else -> "未知操作"
     }
 
     private fun a11yError(): ToolResult =
@@ -261,10 +305,8 @@ class PhoneControlTool @Inject constructor(
             return ToolResult.Error("非法的包名：$pkg")
         }
         val service = PhoneAccessibilityService.current() ?: return a11yError()
-        status.begin(context.getString(R.string.phone_action_open_app, pkg))
         val ok = service.openApp(pkg)
         if (ok) awaitForeground(service, pkg)
-        status.end()
         return if (ok) {
             ToolResult.Success(JsonPrimitive("已打开应用 $pkg"))
         } else {
@@ -274,9 +316,7 @@ class PhoneControlTool @Inject constructor(
 
     private suspend fun readScreen(): ToolResult {
         val service = PhoneAccessibilityService.current() ?: return a11yError()
-        status.begin(context.getString(R.string.phone_action_read_screen))
         val elements = service.readScreenElements()
-        status.end()
         if (elements.isEmpty()) {
             return ToolResult.Success(JsonPrimitive("当前屏幕无可交互元素"))
         }
@@ -290,9 +330,7 @@ class PhoneControlTool @Inject constructor(
         val id = args["element_id"]?.jsonPrimitive?.intOrNull
             ?: return ToolResult.Error("缺少必需参数：element_id")
         val service = PhoneAccessibilityService.current() ?: return a11yError()
-        status.begin(context.getString(R.string.phone_action_click_element, id))
         val ok = service.clickElement(id)
-        status.end()
         return if (ok) {
             ToolResult.Success(JsonPrimitive("已点击元素 [$id]"))
         } else {
@@ -309,9 +347,7 @@ class PhoneControlTool @Inject constructor(
         }
         val service = PhoneAccessibilityService.current() ?: return a11yError()
         val query = text ?: contentDescription.orEmpty()
-        status.begin(context.getString(R.string.phone_action_click_text, query))
         val ok = service.clickByText(text, contentDescription)
-        status.end()
         return if (ok) {
             ToolResult.Success(JsonPrimitive("已点击「$query」"))
         } else {
@@ -338,9 +374,7 @@ class PhoneControlTool @Inject constructor(
         val y = args["y"]?.jsonPrimitive?.intOrNull
             ?: return ToolResult.Error("缺少必需参数：y")
         val service = PhoneAccessibilityService.current() ?: return a11yError()
-        status.begin(context.getString(R.string.phone_action_tap, x, y))
         val ok = service.tap(x.toFloat(), y.toFloat())
-        status.end()
         return if (ok) {
             ToolResult.Success(JsonPrimitive("已点击 ($x, $y)"))
         } else {
@@ -359,9 +393,7 @@ class PhoneControlTool @Inject constructor(
             ?: return ToolResult.Error("缺少必需参数：y2（终点 y）")
         val duration = args["duration"]?.jsonPrimitive?.intOrNull ?: 300
         val service = PhoneAccessibilityService.current() ?: return a11yError()
-        status.begin(context.getString(R.string.phone_action_swipe, x1, y1, x2, y2))
         val ok = service.swipe(x1.toFloat(), y1.toFloat(), x2.toFloat(), y2.toFloat(), duration.toLong())
-        status.end()
         return if (ok) {
             ToolResult.Success(JsonPrimitive("已滑动 ($x1,$y1) → ($x2,$y2)，时长 ${duration}ms"))
         } else {
@@ -375,9 +407,7 @@ class PhoneControlTool @Inject constructor(
         val y = args["y"]?.jsonPrimitive?.intOrNull
             ?: return ToolResult.Error("缺少必需参数：y")
         val service = PhoneAccessibilityService.current() ?: return a11yError()
-        status.begin(context.getString(R.string.phone_action_long_press, x, y))
         val ok = service.longPress(x.toFloat(), y.toFloat())
-        status.end()
         return if (ok) {
             ToolResult.Success(JsonPrimitive("已长按 ($x, $y)"))
         } else {
@@ -392,9 +422,7 @@ class PhoneControlTool @Inject constructor(
             return ToolResult.Error("输入文本包含不允许的字符（;&|`$\\\\）")
         }
         val service = PhoneAccessibilityService.current() ?: return a11yError()
-        status.begin(context.getString(R.string.phone_action_input_text))
         val ok = service.typeText(text)
-        status.end()
         return if (ok) {
             ToolResult.Success(JsonPrimitive("已输入文字：$text"))
         } else {
@@ -408,9 +436,7 @@ class PhoneControlTool @Inject constructor(
         val globalAction = GLOBAL_ACTIONS[keycodeName]
             ?: return ToolResult.Error("不支持的按键：$keycodeName（支持：${GLOBAL_ACTIONS.keys.joinToString("/")}）")
         val service = PhoneAccessibilityService.current() ?: return a11yError()
-        status.begin(context.getString(R.string.phone_action_press_key, keycodeName))
         val ok = service.performGlobal(globalAction)
-        status.end()
         return if (ok) {
             ToolResult.Success(JsonPrimitive("已执行按键：$keycodeName"))
         } else {

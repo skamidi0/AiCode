@@ -2607,6 +2607,7 @@
         <string name="phone_action_click_text_query">%1$s（描述：%2$s）</string>
         <string name="phone_action_click_text_summary">按文本/描述点击：%1$s</string>
         <string name="phone_action_input_text">正在输入文字</string>
+        <string name="phone_action_list_apps">正在列出已安装应用</string>
         <string name="phone_action_long_press">正在长按 (%1$d, %2$d)</string>
         <string name="phone_action_open_app">正在打开 %1$s</string>
         <string name="phone_action_press_key">正在执行按键 %1$s</string>
