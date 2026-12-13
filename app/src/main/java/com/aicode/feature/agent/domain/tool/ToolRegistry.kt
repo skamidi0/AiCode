@@ -35,6 +35,9 @@ class ToolRegistry {
         }
     }
 
+    /** 工具目录：供提示词、内省接口和快照测试读取同一组结构化元数据，避免描述三处漂移。 */
+    fun getToolDirectory(): List<AgentTool> = getAvailableTools()
+
     fun hasTool(name: String): Boolean {
         return tools.containsKey(name)
     }

@@ -114,7 +114,10 @@ class PluginIntrospectionServiceTest {
         assertEquals(3, tools.size)
         assertEquals(listOf("plugin", "mcp", "builtin"), tools.map { it["type"]!!.jsonPrimitive.content })
         assertEquals(
-            setOf("name", "description", "type", "permissionPolicy", "capabilities"),
+            setOf(
+                "name", "description", "type", "permissionPolicy", "capabilities",
+                "group", "summary", "prerequisites", "outputFields", "relatedTools", "exampleInput"
+            ),
             tools.first().keys
         )
         assertEquals("ask", tools[0]["permissionPolicy"]!!.jsonPrimitive.content)

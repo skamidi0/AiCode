@@ -148,7 +148,7 @@ class ContainerInstallerResetTest {
     @Test
     fun 已发布的安装标记必须继续被认作已安装() {
         val rootfs = File(filesDir, "rootfs").apply { mkdirs() }
-        File(rootfs, ".installed").writeText("alpine-3.21.3-v6")
+        File(rootfs, ".installed").writeText("ubuntu-24.04-v1")
 
         assertTrue("改了 INSTALL_VERSION 会让所有老用户被静默清空重装", installer.isInstalled())
     }

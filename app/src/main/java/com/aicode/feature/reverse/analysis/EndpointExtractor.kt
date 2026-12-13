@@ -25,7 +25,7 @@ object EndpointExtractor {
     private val secretRegex = Regex(
         """(?i)(api[_-]?key|client[_-]?secret|access[_-]?token|auth[_-]?token|secret|bearer)\s*[=:]\s*([^\s,;]{4,120})"""
     )
-    private val authorizationRegex = Regex("""(?i)authorization\s*[:=]\s*([^\s,;]{4,120})""")
+    private val authorizationRegex = Regex("""(?i)authorization\s*[:=]\s*([^\s,;]+(?:\s+[^\s,;]+){0,3})""")
     private val bearerRegex = Regex("""Bearer\s+[A-Za-z0-9._-]{8,120}""")
 
     fun extractUrls(strings: List<String>): List<EndpointCandidate> {

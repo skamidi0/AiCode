@@ -5,6 +5,8 @@ import com.aicode.feature.agent.domain.tool.AgentTool
 import com.aicode.feature.agent.domain.tool.ParameterType
 import com.aicode.feature.agent.domain.tool.ToolCapability
 import com.aicode.feature.agent.domain.tool.ToolParameter
+import com.aicode.feature.agent.domain.tool.ToolMetadata
+import com.aicode.feature.agent.domain.tool.ToolPagination
 import com.aicode.feature.agent.domain.tool.ToolPermissionPolicy
 import com.aicode.feature.agent.domain.tool.ToolResult
 import com.aicode.feature.dexforge.domain.DexForgeEngine
@@ -33,6 +35,18 @@ class DexForgeTool @Inject constructor(
 
     override val capabilities = setOf(ToolCapability.EXECUTE_COMMANDS)
     override val permissionPolicy = ToolPermissionPolicy.ASK
+
+    override val metadata: ToolMetadata = ToolMetadata(
+        group = "reverse-unpacking",
+        summary = "运行 DEXFORGE 脱壳：按 AUTO 或指定引擎产出 DEX/SO、壳特征、输出目录和日志。",
+        prerequisites = listOf(
+            "内存、eBPF、Frida 通道需要 Root；apk 静态提取免 Root，但加固样本通常只有壳 DEX。",
+            "调用前先用 DexForgeControl 的 status/inspect 确认 Root、eBPF、Frida 和壳特征。"
+        ),
+        exampleInput = mapOf("package" to "com.example.app", "engine" to "auto"),
+        outputFields = listOf("outDir", "exportedDir", "dexFiles", "soFiles", "packers", "detail"),
+        relatedTools = listOf("DexForgeControl", "UnpackDiagnose", "RuntimeTrace", "ReverseTriage")
+    )
 
     override val parameters: Map<String, ToolParameter> = mapOf(
         "package" to ToolParameter(
@@ -124,6 +138,18 @@ class DexForgeTool @Inject constructor(
             type = ParameterType.BOOLEAN,
             description = "eBPF uprobe 无产物时是否回退 maps-only，默认 true",
             required = false
+        ),
+        "offset" to ToolParameter(
+            name = "offset",
+            type = ParameterType.INTEGER,
+            description = "产物列表分页起始偏移，默认 0",
+            required = false
+        ),
+        "limit" to ToolParameter(
+            name = "limit",
+            type = ParameterType.INTEGER,
+            description = "产物列表分页条数，默认 50，最大 200",
+            required = false
         )
     )
 
@@ -156,14 +182,17 @@ class DexForgeTool @Inject constructor(
         }
         if (!result.ok) {
             return ToolResult.Partial(
-                JsonPrimitive(formatResult(result)),
+                JsonPrimitive(formatResult(result, args)),
                 message = result.title
             )
         }
-        return ToolResult.Success(JsonPrimitive(formatResult(result)))
+        return ToolResult.Success(JsonPrimitive(formatResult(result, args)))
     }
 
-    private fun formatResult(result: com.aicode.feature.dexforge.domain.DexForgeResult): String = buildString {
+    private fun formatResult(
+        result: com.aicode.feature.dexforge.domain.DexForgeResult,
+        args: Map<String, JsonElement>
+    ): String = buildString {
         appendLine("DEXFORGE 脱壳完成")
         appendLine("引擎：${result.engineLabel}")
         if (result.selectionReason.isNotBlank()) {
@@ -173,19 +202,34 @@ class DexForgeTool @Inject constructor(
         result.outDir?.let { appendLine("输出目录：$it") }
         result.exportedDir?.let { appendLine("外部副本：$it") }
         result.fridaEnv?.let { appendLine("Frida：${it.summary}") }
-        appendLine("DEX 数量：${result.dexFiles.size}")
-        result.dexFiles.forEach {
-            appendLine("- ${it.relativePath} | ${it.sizeBytes / 1024} KB | ${it.sha256.take(16)}…")
+        appendPagedFiles("DEX", result.dexFiles, args) {
+            "- ${it.relativePath} | ${it.sizeBytes / 1024} KB | ${it.sha256.take(16)}…"
         }
-        if (result.soFiles.isNotEmpty()) {
-            appendLine("SO 数量：${result.soFiles.size}")
-            result.soFiles.forEach { appendLine("- ${it.relativePath} | ${it.sizeBytes / 1024} KB") }
+        appendPagedFiles("SO", result.soFiles, args) {
+            "- ${it.relativePath} | ${it.sizeBytes / 1024} KB"
         }
         if (result.packers.isNotEmpty()) {
             appendLine("壳特征：${result.packers.joinToString { it.name }}")
         }
+        val (logText, logPagination) = ToolPagination.paginate(result.logs, args) { it }
+        if (result.logs.isNotEmpty()) {
+            appendLine("日志分页：$logPagination")
+            appendLine(logText)
+        }
         appendLine()
         append(result.detail.take(1_200))
+    }
+
+    private fun StringBuilder.appendPagedFiles(
+        label: String,
+        files: List<com.aicode.feature.dexforge.domain.DexForgeFileInfo>,
+        args: Map<String, JsonElement>,
+        line: (com.aicode.feature.dexforge.domain.DexForgeFileInfo) -> String
+    ) {
+        if (files.isEmpty()) return
+        val (text, pagination) = ToolPagination.paginate(files, args, line)
+        appendLine("$label 分页：$pagination")
+        appendLine(text)
     }
 
     private fun Map<String, JsonElement>.intOrNull(key: String): Int? =

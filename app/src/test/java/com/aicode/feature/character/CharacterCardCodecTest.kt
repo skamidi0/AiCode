@@ -1,5 +1,6 @@
 package com.aicode.feature.character
 
+import com.aicode.feature.character.domain.CharacterCard
 import com.aicode.feature.character.domain.CharacterCardCodec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull

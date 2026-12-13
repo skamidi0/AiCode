@@ -52,6 +52,12 @@ class PluginIntrospectionService @Inject constructor(
                     put("type", toolType(tool.name))
                     put("permissionPolicy", tool.permissionPolicy.name.lowercase(Locale.ROOT))
                     put("capabilities", JsonArray(tool.capabilities.map { capabilityName(it) }))
+                    put("group", tool.metadata.group)
+                    put("summary", tool.metadata.summary.ifBlank { tool.description })
+                    put("prerequisites", JsonArray(tool.metadata.prerequisites.map(::JsonPrimitive)))
+                    put("outputFields", JsonArray(tool.metadata.outputFields.map(::JsonPrimitive)))
+                    put("relatedTools", JsonArray(tool.metadata.relatedTools.map(::JsonPrimitive)))
+                    put("exampleInput", JsonObject(tool.metadata.exampleInput.mapValues { JsonPrimitive(it.value) }))
                     if (includeSchema) {
                         val schema = schemaJson(tool)
                         if (schema != null && schema.second <= MAX_SCHEMA_BYTES && schema.second <= schemaBudget) {

@@ -216,7 +216,7 @@ class ToolPermissionPolicyEngine @Inject constructor(
 
         val rules = loadRules(project).filter { it.toolName == toolName }
         return if (isShellTool(toolName, args)) {
-            evaluateShell(rules, args)
+            evaluateShell(toolName, rules, args)
         } else {
             evaluateGeneric(rules, capabilities)
         }
@@ -399,6 +399,7 @@ class ToolPermissionPolicyEngine @Inject constructor(
     }
 
     private fun evaluateShell(
+        toolName: String,
         rules: List<PermissionRule>,
         args: Map<String, JsonElement>
     ): EvalResult {
@@ -431,6 +432,15 @@ class ToolPermissionPolicyEngine @Inject constructor(
                     deniedByPattern.toCompact(),
                     segment.joinToString(" ")
                 )
+            )
+        }
+
+        // Shizuku 直接操作宿主系统：DENY 规则优先；其余情况一律单次弹窗，不允许记忆命令前缀。
+        if (toolName == SHIZUKU_TOOL) {
+            return EvalResult(
+                Verdict.ASK,
+                emptyList(),
+                rememberDisabledReason = appContext.getString(R.string.tool_shizuku_confirmation_reason)
             )
         }
 

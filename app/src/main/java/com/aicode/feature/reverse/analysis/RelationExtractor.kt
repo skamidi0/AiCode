@@ -25,10 +25,10 @@ data class RelationGraph(
 object RelationExtractor {
 
     private val methodRefRegex = Regex(
-        """L(?<owner>[A-Za-z0-9_$/]+);->(?<member>[A-Za-z0-9_$<>]+)\((?<args>[^)]*)\)(?<returnType>[A-Za-z0-9_$/;<>\[\]*])"""
+        """L(?<owner>[A-Za-z0-9_$/]+);->(?<member>[A-Za-z0-9_$<>]+)\((?<args>[^)]*)\)(?<returnType>[A-Za-z0-9_$/;<>\[\];]*)"""
     )
     private val fieldRefRegex = Regex(
-        """L(?<owner>[A-Za-z0-9_$/]+);->(?<member>[A-Za-z0-9_$<>]+):(?<type>[A-Za-z0-9_$/;<>\[\]*])"""
+        """L(?<owner>[A-Za-z0-9_$/]+);->(?<member>[A-Za-z0-9_$<>]+):(?<type>[A-Za-z0-9_$/;<>\[\];]*)"""
     )
     private val classDescriptorRegex = Regex("""L[A-Za-z0-9_$/]+;""")
 
@@ -42,7 +42,7 @@ object RelationExtractor {
                 val member = match.groups["member"]?.value.orEmpty()
                 val args = match.groups["args"]?.value.orEmpty()
                 val returnType = match.groups["returnType"]?.value.orEmpty()
-                val target = descriptors(args).firstOrNull() ?: descriptors(returnType).firstOrNull().orEmpty()
+                val target = descriptors(returnType).firstOrNull() ?: descriptors(args).firstOrNull().orEmpty()
                 if (owner.isNotBlank() && member.isNotBlank()) {
                     nodes.add(owner)
                     if (target.isNotBlank()) nodes.add(target)

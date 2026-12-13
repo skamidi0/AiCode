@@ -50,6 +50,20 @@ data class ToolParameter(
     val itemsSchema: Map<String, Any>? = null
 )
 
+/**
+ * 结构化工具发现元数据：function-calling schema 只保留名称、描述和参数，
+ * 分组、前置条件、示例、输出字段和关联工具由 [AgentTool.metadata] 统一提供，
+ * 供运行时工具目录、快照测试和系统提示词复用，避免三处说明手工漂移。
+ */
+data class ToolMetadata(
+    val group: String = "general",
+    val summary: String = "",
+    val prerequisites: List<String> = emptyList(),
+    val exampleInput: Map<String, String> = emptyMap(),
+    val outputFields: List<String> = emptyList(),
+    val relatedTools: List<String> = emptyList()
+)
+
 enum class ParameterType {
     STRING, INTEGER, BOOLEAN, ARRAY, OBJECT
 }
@@ -111,6 +125,7 @@ abstract class AgentTool {
     abstract val parameters: Map<String, ToolParameter>
     open val permissionPolicy: ToolPermissionPolicy = ToolPermissionPolicy.AUTO_APPROVE
     open val capabilities: Set<ToolCapability> = emptySet()
+    open val metadata: ToolMetadata = ToolMetadata()
 
     /**
      * 工具在不在「可派发清单」里。默认全部可用；需要跟随设置开关的工具（如 Root、Shizuku 后端）

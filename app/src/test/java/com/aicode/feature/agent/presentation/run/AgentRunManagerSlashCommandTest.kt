@@ -35,6 +35,7 @@ import com.aicode.feature.agent.domain.workflow.AgentEvent
 import com.aicode.feature.agent.domain.workflow.AgentWorkflow
 import com.aicode.feature.agent.domain.workflow.AgentWorkflowRegistry
 import com.aicode.feature.agent.domain.workflow.WorkflowDescriptor
+import com.aicode.feature.agent.overlay.AgentOverlayStatus
 import com.aicode.feature.agent.presentation.MessageRole
 import com.aicode.feature.agent.presentation.notification.AgentApprovalNotificationManager
 import com.aicode.feature.agent.presentation.notification.AgentLiveNotificationManager
@@ -100,6 +101,7 @@ class AgentRunManagerSlashCommandTest {
     private val subAgentEventBus = mockk<SubAgentEventBus>(relaxed = true)
     private val agentNotificationCenter = mockk<AgentNotificationCenter>(relaxed = true)
     private val agentDefinitionRepository = mockk<AgentDefinitionRepository>(relaxed = true)
+    private val overlayStatus = mockk<AgentOverlayStatus>(relaxed = true)
     private val context = mockk<Context>(relaxed = true)
     private val powerManager = mockk<PowerManager>(relaxed = true)
     private val wakeLock = mockk<PowerManager.WakeLock>(relaxed = true)
@@ -191,6 +193,7 @@ class AgentRunManagerSlashCommandTest {
             subAgentEventBus = subAgentEventBus,
             agentNotificationCenter = agentNotificationCenter,
             agentDefinitionRepository = agentDefinitionRepository,
+            overlayStatus = overlayStatus,
             context = context
         )
     }
@@ -558,12 +561,14 @@ class AgentRunManagerSlashCommandTest {
         // 轮询等待第一轮真正进入 flow 体（不阻塞测试线程，避免与 manager 自己的调度器互相等待）。
         waitFor("首轮进入执行") { running.get() == 1 }
 
+        // 先让后续消息入队，避免旧任务在 stop 后的异步取消已结束、队列被立即消费造成测试竞态。
+        manager.enqueueAgentRequest(request = "after-stop", projectRoot = workspace, targetSessionId = sessionId)
+        waitFor("等待请求入队") { manager.queuedRequests.value[sessionId].orEmpty().isNotEmpty() }
+
         manager.stopAgentSession(sessionId)
         // 用户看到「已停止」后立刻发下一条：此刻第一轮仍挂在 sleep 上，尚未退出。
-        manager.enqueueAgentRequest(request = "after-stop", projectRoot = workspace, targetSessionId = sessionId)
 
         // 关键断言：绝不并发第二个 run，消息此刻应躺在队列里并被标记为「正在停止」。
-        waitFor("等待请求入队") { manager.queuedRequests.value[sessionId].orEmpty().isNotEmpty() }
         assertEquals(1, maxRunning.get())
         assertTrue(manager.cancellingSessions.value.contains(sessionId))
         assertEquals(

@@ -28,6 +28,7 @@ import com.aicode.feature.agent.domain.workflow.AgentEvent
 import com.aicode.feature.agent.domain.workflow.AgentWorkflow
 import com.aicode.feature.agent.domain.workflow.AgentWorkflowRegistry
 import com.aicode.feature.agent.domain.workflow.WorkflowDescriptor
+import com.aicode.feature.agent.overlay.AgentOverlayStatus
 import com.aicode.feature.agent.presentation.AgentUIState
 import com.aicode.feature.agent.presentation.notification.AgentApprovalNotificationManager
 import com.aicode.feature.agent.presentation.notification.AgentLiveNotificationManager
@@ -93,6 +94,7 @@ class AgentRunManagerExternalTurnTest {
     private val subAgentEventBus = mockk<SubAgentEventBus>(relaxed = true)
     private val agentNotificationCenter = mockk<AgentNotificationCenter>(relaxed = true)
     private val agentDefinitionRepository = mockk<AgentDefinitionRepository>(relaxed = true)
+    private val overlayStatus = mockk<AgentOverlayStatus>(relaxed = true)
     private val context = mockk<Context>(relaxed = true)
     private val powerManager = mockk<PowerManager>(relaxed = true)
     private val wakeLock = mockk<PowerManager.WakeLock>(relaxed = true)
@@ -138,6 +140,7 @@ class AgentRunManagerExternalTurnTest {
             subAgentEventBus = subAgentEventBus,
             agentNotificationCenter = agentNotificationCenter,
             agentDefinitionRepository = agentDefinitionRepository,
+            overlayStatus = overlayStatus,
             context = context
         )
     }

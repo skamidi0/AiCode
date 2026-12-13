@@ -64,7 +64,7 @@ class UpdateDownloadUrlTest {
 
     @Test
     fun buildDownloadUrl_builtInMirrorsAreUsable() {
-        assertEquals("https://cdn.gh-proxy.com/$original", buildDownloadUrl(original, DEFAULT_DOWNLOAD_MIRROR))
+        assertEquals("https://v6.gh-proxy.org/$original", buildDownloadUrl(original, DEFAULT_DOWNLOAD_MIRROR))
         assertTrue(isValidDownloadMirror(ALT_DOWNLOAD_MIRROR))
     }
 }

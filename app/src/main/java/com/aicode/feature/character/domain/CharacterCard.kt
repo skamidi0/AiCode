@@ -312,7 +312,7 @@ object CharacterCardCodec {
         return CharacterCard(
             id = newId(),
             name = finalName,
-            description = description.take(CharacterCard.MAX_FIELD_LENGTH),
+            description = finalBody.take(CharacterCard.MAX_FIELD_LENGTH),
             identityPrompt = finalBody.take(MAX_IDENTITY_LENGTH),
             tags = tags.take(200),
             createdAt = now,

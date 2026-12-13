@@ -178,9 +178,9 @@ class AgentRunManager @Inject constructor(
     private val externalSessionIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val commandJobs = ConcurrentHashMap<String, Job>()
 
-    /** 会话是否被占用：有活跃 run，或正在执行命令（压缩、斜杠命令）。准入判定必须与登记在 `synchronized(sessionJobs)` 内原子完成。 */
+    /** 会话是否被占用：run 尚未从注册表移除（含取消收尾阶段），或正在执行命令。准入判定必须与登记在 `synchronized(sessionJobs)` 内原子完成。 */
     private fun isSessionBusy(sessionId: String): Boolean =
-        sessionJobs[sessionId]?.isActive == true || sessionId in _runningCommandSessions.value
+        sessionJobs[sessionId] != null || sessionId in _runningCommandSessions.value
     private val chatRequestConsumerId = UUID.randomUUID().toString()
     private val goalEmptyTurnCounts = ConcurrentHashMap<String, Int>()
 

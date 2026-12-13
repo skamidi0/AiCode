@@ -73,13 +73,8 @@ object TraceCapabilityProbe {
             TraceChannel(
                 id = "BINDER_TRACE",
                 label = "Binder IPC 观察",
-                available = rootReady && installed && processRunning,
-                blocker = when {
-                    !rootReady -> "Binder trace 需要 Root uid 0；当前 Root 未就绪。"
-                    !installed -> "目标应用未安装或 PackageManager 不可见。"
-                    !processRunning -> "目标进程未运行；启动目标进程后再采集。"
-                    else -> ""
-                },
+                available = false,
+                blocker = "Binder trace 通道尚未捆绑到诊断流程；当前只保留运行时 trace 开关，不代表 IPC 参数已解码。",
                 evidence = "Root shell 调用 Android 自带 am trace-ipc；当前只保留时序文本，Parcel 参数未解码。"
             )
         )

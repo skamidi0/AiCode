@@ -1590,7 +1590,7 @@ class PluginManifestParserTest {
 
     @Test
     fun executionBackend_defaultsMatchApiContract() {
-        assertEquals(SemVer(1, 0, 0), PluginApi.VERSION)
+        assertEquals(SemVer(1, 1, 0), PluginApi.VERSION)
         val backend = """{"id":"cloud","title":"Cloud","handlers":{"fs":"fs","exec":"exec"}}"""
         val expected = PluginExecutionBackendCapabilitiesRef(
             filesystem = true,

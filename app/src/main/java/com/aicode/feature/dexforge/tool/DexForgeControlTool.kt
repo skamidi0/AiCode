@@ -5,7 +5,10 @@ import com.aicode.feature.agent.domain.tool.AgentTool
 import com.aicode.feature.agent.domain.tool.ParameterType
 import com.aicode.feature.agent.domain.tool.ToolCapability
 import com.aicode.feature.agent.domain.tool.ToolParameter
+import com.aicode.feature.agent.domain.tool.PrivilegedCommandGuard
+import com.aicode.feature.agent.domain.tool.ToolMetadata
 import com.aicode.feature.agent.domain.tool.ToolPermissionPolicy
+import com.aicode.feature.agent.domain.tool.ToolPagination
 import com.aicode.feature.agent.domain.tool.ToolResult
 import com.aicode.feature.dexforge.domain.DexForgeCatalog
 import com.aicode.feature.dexforge.domain.DexForgeEbpfEngine
@@ -21,7 +24,6 @@ import com.aicode.feature.reverse.ReverseDownloadConfig
 import com.aicode.feature.reverse.ReverseDownloadMode
 import com.aicode.feature.reverse.ReverseDownloadSettingsRepository
 import com.aicode.feature.reverse.ReverseToolsInstaller
-import com.aicode.feature.root.domain.RootShell
 import com.aicode.feature.unpack.RuntimeTraceSettingsRepository
 import com.aicode.feature.unpack.UnpackEngine
 import com.aicode.feature.unpack.UnpackToolCatalog
@@ -60,12 +62,36 @@ class DexForgeControlTool @Inject constructor(
     override val capabilities = setOf(ToolCapability.EXECUTE_COMMANDS)
     override val permissionPolicy = ToolPermissionPolicy.ASK
 
+    override val metadata: ToolMetadata = ToolMetadata(
+        group = "reverse-unpacking",
+        summary = "DEXFORGE/eBPFDexDumper 控制面：状态、目标预检、本地参数、eBPF、Frida、终端、壳库脚本、trace 开关、镜像线路和 DenyList。",
+        prerequisites = listOf(
+            "预检、设置和目录查询可免 Root；内存、eBPF、Frida 运行通道需要 Root。",
+            "运行脱壳使用 DexForgeDump；本工具不直接转储 DEX。"
+        ),
+        exampleInput = mapOf("action" to "status"),
+        outputFields = listOf("rootReady", "ebpf", "frida", "settings", "pagination"),
+        relatedTools = listOf("DexForgeDump", "UnpackDiagnose", "ReverseTriage", "RuntimeTrace")
+    )
+
+    private companion object {
+        val ACTIONS = listOf(
+            "help", "status", "inspect", "pids", "listApps", "launch", "settingsGet", "settingsSet",
+            "ebpfStatus", "ebpfCheck", "ebpfUpdate", "ebpfTest", "fridaStatus", "fridaSetup",
+            "terminalRuntimes", "terminalLaunch", "engines", "catalog", "applyPacker", "scripts",
+            "scriptContent", "exportScript", "upstream", "traceStatus", "traceSet", "mirrors",
+            "mirrorMode", "mirrorSelect", "mirrorFilter", "mirrorToggle", "mirrorFallback",
+            "mirrorAdd", "mirrorDelete", "mirrorTest", "mirrorTestAll", "denylist"
+        )
+    }
+
     override val parameters: Map<String, ToolParameter> = mapOf(
         "action" to ToolParameter(
             name = "action",
             type = ParameterType.STRING,
-            description = "help | status | inspect | pids | listApps | launch | settingsGet | settingsSet | ebpfStatus | ebpfCheck | ebpfUpdate | ebpfTest | fridaStatus | fridaSetup | terminalRuntimes | terminalLaunch | engines | catalog | applyPacker | scripts | scriptContent | exportScript | upstream | traceStatus | traceSet | mirrors | mirrorMode | mirrorSelect | mirrorFilter | mirrorToggle | mirrorFallback | mirrorAdd | mirrorDelete | mirrorTest | mirrorTestAll | denylist",
-            required = true
+            description = "控制动作；先调 help 获取工具目录、前置条件和推荐流程",
+            required = true,
+            enum = ACTIONS
         ),
         "package" to ToolParameter(
             name = "package",
@@ -114,6 +140,18 @@ class DexForgeControlTool @Inject constructor(
             type = ParameterType.BOOLEAN,
             description = "mirrorAdd 的镜像是否能代理 api.github.com；纯下载镜像传 false，默认 true",
             required = false
+        ),
+        "offset" to ToolParameter(
+            name = "offset",
+            type = ParameterType.INTEGER,
+            description = "列表分页起始偏移，默认 0",
+            required = false
+        ),
+        "limit" to ToolParameter(
+            name = "limit",
+            type = ParameterType.INTEGER,
+            description = "列表分页条数，默认 50，最大 200",
+            required = false
         )
     )
 
@@ -131,14 +169,13 @@ class DexForgeControlTool @Inject constructor(
                 "pids" -> JsonObject(
                     mapOf("pids" to JsonPrimitive(DexForgeRunner.runningPids(requiredPackage(args)).joinToString(",")))
                 )
-                "listapps" -> JsonObject(
-                    mapOf(
-                        "apps" to JsonPrimitive(
-                            DexForgeRunner.listApps(context, args.booleanOrNull("includeSystemApps") ?: false)
-                                .joinToString("\n") { "${it.packageName} | ${it.label} | system=${it.isSystem}" }
-                        )
-                    )
-                )
+                "listapps" -> {
+                    val apps = DexForgeRunner.listApps(context, args.booleanOrNull("includeSystemApps") ?: false)
+                    val (text, pagination) = ToolPagination.paginate(apps, args) {
+                        "${it.packageName} | ${it.label} | system=${it.isSystem}"
+                    }
+                    JsonObject(mapOf("apps" to JsonPrimitive(text), "pagination" to pagination))
+                }
                 "launch" -> JsonObject(
                     mapOf("launched" to JsonPrimitive(DexForgeRunner.launchTarget(context, requiredPackage(args))))
                 )
@@ -152,18 +189,18 @@ class DexForgeControlTool @Inject constructor(
                     mapOf("frida" to JsonPrimitive(DexForgeRunner.detectFridaEnv().summary))
                 )
                 "fridasetup" -> fridaSetupPayload()
-                "terminalruntimes" -> terminalPayload()
+                "terminalruntimes" -> terminalPayload(args)
                 "terminallaunch" -> terminalLaunchPayload(args)
                 "engines" -> enginesPayload()
                 "catalog" -> catalogPayload()
                 "applypacker" -> applyPackerPayload(args)
-                "scripts" -> scriptsPayload()
+                "scripts" -> scriptsPayload(args)
                 "scriptcontent" -> scriptContentPayload(args)
                 "exportscript" -> exportScriptPayload(args)
                 "upstream" -> upstreamPayload()
                 "tracestatus" -> traceSettingsPayload()
                 "traceset" -> traceSetPayload(args)
-                "mirrors" -> mirrorPayload()
+                "mirrors" -> mirrorPayload(args = args)
                 "mirrormode" -> mirrorModePayload(args)
                 "mirrorselect" -> mirrorSelectPayload(args)
                 "mirrorfilter" -> mirrorFilterPayload(args)
@@ -179,6 +216,8 @@ class DexForgeControlTool @Inject constructor(
             ToolResult.Success(data)
         } catch (e: ControlException) {
             ToolResult.Error(e.message ?: "DEXFORGE 控制操作失败", code = e.code)
+        } catch (e: IllegalArgumentException) {
+            ToolResult.Error(e.message ?: "DEXFORGE 参数无效", code = PrivilegedCommandGuard.errorCode(e))
         } catch (e: Exception) {
             ToolResult.Error(e.message ?: "DEXFORGE 控制操作失败", code = "INTERNAL")
         }
@@ -447,26 +486,21 @@ class DexForgeControlTool @Inject constructor(
         )
     }
 
-    private suspend fun terminalPayload(): JsonObject {
+    private suspend fun terminalPayload(args: Map<String, JsonElement>): JsonObject {
         val runtimes = DexForgeRunner.inspectTerminalRuntimes(DexForgeTerminalRuntimes.detect(context))
-        return JsonObject(
-            mapOf(
-                "runtimes" to JsonPrimitive(
-                    runtimes.joinToString("\n") { runtime ->
-                        buildString {
-                            append("${runtime.id} | ${runtime.name}")
-                            append(" | pkg=${runtime.packageName} | installed=${runtime.installed}")
-                            append(" | version=${runtime.versionName.ifBlank { "未知" }} | launchable=${runtime.launchable}")
-                            append(" | host=${runtime.hostPythonPath.ifBlank { "无" }}/${runtime.hostVersion.ifBlank { "-" }}")
-                            append(" | server=${runtime.serverPath.ifBlank { "无" }} | cli=${runtime.cliPath.ifBlank { "无" }}")
-                            append(" | inject=${runtime.injectPath.ifBlank { "无" }}")
-                            append(" | download=${runtime.downloadUrl} | source=${runtime.sourceUrl}")
-                            append(" | desc=${runtime.description}")
-                        }
-                    }
-                )
-            )
-        )
+        val (text, pagination) = ToolPagination.paginate(runtimes, args) { runtime ->
+            buildString {
+                append("${runtime.id} | ${runtime.name}")
+                append(" | pkg=${runtime.packageName} | installed=${runtime.installed}")
+                append(" | version=${runtime.versionName.ifBlank { "未知" }} | launchable=${runtime.launchable}")
+                append(" | host=${runtime.hostPythonPath.ifBlank { "无" }}/${runtime.hostVersion.ifBlank { "-" }}")
+                append(" | server=${runtime.serverPath.ifBlank { "无" }} | cli=${runtime.cliPath.ifBlank { "无" }}")
+                append(" | inject=${runtime.injectPath.ifBlank { "无" }}")
+                append(" | download=${runtime.downloadUrl} | source=${runtime.sourceUrl}")
+                append(" | desc=${runtime.description}")
+            }
+        }
+        return JsonObject(mapOf("runtimes" to JsonPrimitive(text), "pagination" to pagination))
     }
 
     private suspend fun terminalLaunchPayload(args: Map<String, JsonElement>): JsonObject {
@@ -485,15 +519,12 @@ class DexForgeControlTool @Inject constructor(
         )
     }
 
-    private fun scriptsPayload(): JsonObject = JsonObject(
-        mapOf(
-            "scripts" to JsonPrimitive(
-                DexForgeCatalog.scripts.joinToString("\n") { script ->
-                    "${script.name} | ${script.title} | ${script.tag} | ${script.summary}"
-                }
-            )
-        )
-    )
+    private fun scriptsPayload(args: Map<String, JsonElement>): JsonObject {
+        val (text, pagination) = ToolPagination.paginate(DexForgeCatalog.scripts, args) { script ->
+            "${script.name} | ${script.title} | ${script.tag} | ${script.summary}"
+        }
+        return JsonObject(mapOf("scripts" to JsonPrimitive(text), "pagination" to pagination))
+    }
 
     private fun scriptContentPayload(args: Map<String, JsonElement>): JsonObject {
         val name = args["key"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
@@ -555,31 +586,43 @@ class DexForgeControlTool @Inject constructor(
         val pkg = requiredPackage(args)
         val verb = args["value"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase()
             ?.let { if (it == "remove" || it == "rm" || it == "off") "rm" else "add" } ?: "add"
-        val output = RootShell.run("magisk --denylist $verb $pkg", 10_000L)
+        val timeoutMs = PrivilegedCommandGuard.resolveTimeoutMs(args)
+        val output = PrivilegedCommandGuard.runRoot(
+            action = "denylist",
+            pkg = pkg,
+            command = "magisk --denylist $verb $pkg",
+            timeoutMs = timeoutMs,
+            description = "Magisk DenyList 更新"
+        )
         return JsonObject(
             mapOf(
                 "verb" to JsonPrimitive(verb),
                 "package" to JsonPrimitive(pkg),
                 "exitCode" to JsonPrimitive(output.exitCode),
-                "output" to JsonPrimitive(output.output.ifBlank { "无输出" })
+                "output" to JsonPrimitive(output.output.take(1_200).ifBlank { "无输出" })
             )
         )
     }
 
-    private fun mirrorPayload(config: com.aicode.feature.reverse.ReverseDownloadConfig = downloadSettings.load()): JsonObject = JsonObject(
-        mapOf(
-            "mode" to JsonPrimitive(config.mode.name),
-            "filter" to JsonPrimitive(config.filter.name),
-            "selectedMirrorId" to JsonPrimitive(config.selectedMirrorId.orEmpty()),
-            "fallbackToOfficial" to JsonPrimitive(config.fallbackToOfficial),
-            "mirrors" to JsonPrimitive(
-                config.mirrors.joinToString("\n") { mirror ->
-                    val selected = mirror.id == config.selectedMirrorId
-                    "${mirror.id} | ${mirror.name} | channel=${mirror.channel.name} | enabled=${mirror.enabled} | apiCapable=${mirror.apiCapable} | selected=$selected | speed=${mirror.speedLabel} | error=${mirror.lastTestError.orEmpty()}"
-                }
+    private fun mirrorPayload(
+        config: com.aicode.feature.reverse.ReverseDownloadConfig = downloadSettings.load(),
+        args: Map<String, JsonElement> = emptyMap()
+    ): JsonObject {
+        val (text, pagination) = ToolPagination.paginate(config.mirrors, args) { mirror ->
+            val selected = mirror.id == config.selectedMirrorId
+            "${mirror.id} | ${mirror.name} | channel=${mirror.channel.name} | enabled=${mirror.enabled} | apiCapable=${mirror.apiCapable} | selected=$selected | speed=${mirror.speedLabel} | error=${mirror.lastTestError.orEmpty()}"
+        }
+        return JsonObject(
+            mapOf(
+                "mode" to JsonPrimitive(config.mode.name),
+                "filter" to JsonPrimitive(config.filter.name),
+                "selectedMirrorId" to JsonPrimitive(config.selectedMirrorId.orEmpty()),
+                "fallbackToOfficial" to JsonPrimitive(config.fallbackToOfficial),
+                "mirrors" to JsonPrimitive(text),
+                "pagination" to pagination
             )
         )
-    )
+    }
 
     private fun mirrorModePayload(args: Map<String, JsonElement>): JsonObject {
         val raw = args["value"]?.jsonPrimitive?.contentOrNull?.trim()?.uppercase().orEmpty()
@@ -687,9 +730,7 @@ class DexForgeControlTool @Inject constructor(
     }
 
     private fun requiredPackage(args: Map<String, JsonElement>): String {
-        val pkg = args["package"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-        if (pkg.isBlank()) throw ControlException("缺少参数：package", "BAD_ARGS")
-        return pkg
+        return PrivilegedCommandGuard.requirePackage(args["package"]?.jsonPrimitive?.contentOrNull)
     }
 
     private fun String.toBool(): Boolean = trim().lowercase() in listOf("true", "1", "on", "yes")
