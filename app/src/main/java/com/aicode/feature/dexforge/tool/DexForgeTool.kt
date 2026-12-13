@@ -88,6 +88,24 @@ class DexForgeTool @Inject constructor(
             description = "单次内存扫描上限 MB，默认 128，范围 16~1024",
             required = false
         ),
+        "includeSystemApps" to ToolParameter(
+            name = "includeSystemApps",
+            type = ParameterType.BOOLEAN,
+            description = "枚举应用列表时是否包含系统应用，默认 false",
+            required = false
+        ),
+        "strongCapture" to ToolParameter(
+            name = "strongCapture",
+            type = ParameterType.BOOLEAN,
+            description = "内存扫描是否启用强力捕获，默认 true",
+            required = false
+        ),
+        "pollIntervalMs" to ToolParameter(
+            name = "pollIntervalMs",
+            type = ParameterType.INTEGER,
+            description = "多轮扫描之间的等待间隔毫秒，默认 800，范围 0~10000",
+            required = false
+        ),
         "soFilter" to ToolParameter(
             name = "soFilter",
             type = ParameterType.STRING,
@@ -122,6 +140,9 @@ class DexForgeTool @Inject constructor(
             export = args.booleanOrNull("export") ?: true,
             dumpSo = args.booleanOrNull("dumpSo") ?: false,
             maxScanMb = (args.intOrNull("maxScanMb") ?: 128).coerceIn(16, 1024),
+            includeSystemApps = args.booleanOrNull("includeSystemApps") ?: false,
+            strongCapture = args.booleanOrNull("strongCapture") ?: true,
+            pollIntervalMs = (args.intOrNull("pollIntervalMs") ?: 800).coerceIn(0, 10_000),
             fridaScript = args["fridaScript"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
             soFilter = args["soFilter"]?.jsonPrimitive?.contentOrNull?.trim() ?: "libapp.so",
             probeMode = normalizeProbeMode(args["probeMode"]?.jsonPrimitive?.contentOrNull),

@@ -9,6 +9,7 @@ import com.aicode.feature.agent.domain.tool.ToolPermissionPolicy
 import com.aicode.feature.agent.domain.tool.ToolResult
 import com.aicode.feature.unpack.UnpackDiagnostics
 import com.aicode.feature.unpack.UnpackEngine
+import com.aicode.feature.unpack.UnpackOutcome
 import com.aicode.feature.workspace.domain.WorkspacePathMapper
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.serialization.json.JsonElement
@@ -87,7 +88,19 @@ class UnpackApkTool @Inject constructor(
         "mode" to ToolParameter(
             name = "mode",
             type = ParameterType.STRING,
-            description = "auto | static | memory，默认 auto",
+            description = "auto | static | memory | ebpf | lsp，默认 auto；ebpf 强制 eBPFDexDumper，lsp 取回 LSPosed 产物",
+            required = false
+        ),
+        "probeMode" to ToolParameter(
+            name = "probeMode",
+            type = ParameterType.STRING,
+            description = "eBPF 探测模式：auto（默认）、uprobe、maps-only；内核不支持 uprobe 时可切 maps-only",
+            required = false
+        ),
+        "ebpfMapsFallback" to ToolParameter(
+            name = "ebpfMapsFallback",
+            type = ParameterType.BOOLEAN,
+            description = "eBPF uprobe 无产物时是否回退 maps-only，默认 true",
             required = false
         )
     )
@@ -152,7 +165,7 @@ class UnpackApkTool @Inject constructor(
         }
 
         val useMemory = when (mode) {
-            "memory" -> true
+            "memory", "ebpf" -> true
             "static" -> false
             else -> pkg.isNotBlank() && UnpackEngine.isRootReady()
         }
@@ -173,15 +186,38 @@ class UnpackApkTool @Inject constructor(
                 ?.let { it == "true" || it == "1" } ?: false
             val soFilter = args["soFilter"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
                 .ifBlank { "libapp.so" }
-            var outcome = UnpackEngine.rootEbpfDump(
-                context, pkg, out, seconds, launch,
-                rounds = rounds, dumpSo = dumpSo, soFilter = soFilter
-            )
-            var engine = "eBPF"
-            if (!outcome.ok) {
-                val fallback = java.io.File(context.filesDir, "unpack/$tag/scan-$stamp")
-                outcome = UnpackEngine.rootMemoryDump(context, pkg, fallback, launchIfNeeded = false)
-                engine = "内存扫描兜底"
+            val probeMode = args["probeMode"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+                .let { if (it == "uprobe" || it == "maps-only") it else "auto" }
+            val ebpfMapsFallback = args["ebpfMapsFallback"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase()
+                ?.let { it == "true" || it == "1" } ?: true
+            val evidence = packers.flatMap { it.evidence }.joinToString(" ").lowercase()
+            val ebpfHints = listOf("libjiagu", "libjiagu_art", "libjiagu_x86", "libprotectclass", "libexec", "libexecmain", "ijiami")
+            val preferEbpf = mode == "ebpf" || ebpfHints.any { evidence.contains(it) }
+            val memoryDir = java.io.File(context.filesDir, "unpack/$tag/scan-$stamp")
+            var outcome: UnpackOutcome
+            var engine: String
+            if (preferEbpf) {
+                outcome = UnpackEngine.rootEbpfDump(
+                    context, pkg, out, seconds, launch,
+                    rounds = rounds, dumpSo = dumpSo, soFilter = soFilter,
+                    probeMode = probeMode, mapsFallback = ebpfMapsFallback
+                )
+                engine = "eBPF"
+                if (!outcome.ok) {
+                    outcome = UnpackEngine.rootMemoryDump(context, pkg, memoryDir, launchIfNeeded = false)
+                    engine = "内存扫描兜底"
+                }
+            } else {
+                outcome = UnpackEngine.rootMemoryDump(context, pkg, memoryDir, launchIfNeeded = launch)
+                engine = "内存扫描"
+                if (!outcome.ok) {
+                    outcome = UnpackEngine.rootEbpfDump(
+                        context, pkg, out, seconds, false,
+                        rounds = rounds, dumpSo = dumpSo, soFilter = soFilter,
+                        probeMode = probeMode, mapsFallback = ebpfMapsFallback
+                    )
+                    engine = "eBPF 兜底"
+                }
             }
             val diagnostics = UnpackDiagnostics.collect(context, pkg, java.io.File(outcome.outDir ?: out.absolutePath))
             val ext = UnpackEngine.exportToExternal(context, out, "$tag-memory-$stamp")
