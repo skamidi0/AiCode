@@ -102,10 +102,24 @@ class ReverseTriageTool @Inject constructor(
         val staticCandidates = extractStatic(manifest, requireNotNull(fingerprintOutput).strings)
         fingerprintOutput = null
 
-        val dexModel = if (runtimeSettings.current().dexModelEnabled) {
-            DexClassModelExtractor.extract(archive)
-        } else {
-            com.aicode.feature.reverse.analysis.DexClassModel(emptyList(), 0, emptyList())
+        var dexModel = com.aicode.feature.reverse.analysis.DexClassModel(emptyList(), 0, emptyList())
+        if (runtimeSettings.current().dexModelEnabled) {
+            dexModel = try {
+                DexClassModelExtractor.extract(archive)
+            } catch (oom: OutOfMemoryError) {
+                runtimeSettings.update { it.copy(dexModelEnabled = false) }
+                com.aicode.feature.reverse.analysis.DexClassModel(
+                    emptyList(),
+                    0,
+                    listOf("DEX 类模型因内存不足已自动关闭，避免再次崩溃")
+                )
+            } catch (e: Exception) {
+                com.aicode.feature.reverse.analysis.DexClassModel(
+                    emptyList(),
+                    0,
+                    listOf("DEX 类模型解析失败：${e.message ?: e.javaClass.simpleName}")
+                )
+            }
         }
 
         val reportNotes = packers.map { "壳特征命中：${it.name}" } + fingerprint.recommendations +

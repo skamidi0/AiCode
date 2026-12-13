@@ -103,7 +103,7 @@ object ApkFingerprint {
                         entries.add(entry.name)
                         if (entry.name.lowercase().matches(Regex("classes.*\\.dex"))) {
                             dexCount++
-                            if (entry.size <= MAX_DEX_SCAN_BYTES) {
+                            if (entry.size <= MAX_DEX_SCAN_BYTES && strings.size < MAX_STRING_TOKENS) {
                                 zip.getInputStream(entry).use { input ->
                                     strings.addAll(printableTokens(input.readBytes()))
                                 }

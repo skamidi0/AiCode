@@ -45,8 +45,17 @@ data class DexClassModel(
 object DexClassModelExtractor {
 
     private const val NO_INDEX = 0xffffffff.toInt()
-    private const val MAX_ENTRIES = 300
-    private const val MAX_DEX_BYTES = 3L * 1024 * 1024
+    private const val MAX_ENTRIES = 120
+    private const val MAX_STRINGS = 20_000
+    private const val MAX_TYPES = 12_000
+    private const val MAX_FIELD_IDS = 12_000
+    private const val MAX_PROTOS = 8_000
+    private const val MAX_METHOD_IDS = 12_000
+    private const val MAX_PARAMS = 16
+    private const val MAX_CLASS_FIELDS = 32
+    private const val MAX_CLASS_METHODS = 32
+    private const val MAX_DEX_BYTES = 2L * 1024 * 1024
+    private const val MAX_HEAP_USED_BYTES = 220L * 1024 * 1024
     private const val ACC_NATIVE = 0x00000100
 
     fun extract(apks: List<ResolvedApk>): DexClassModel {
@@ -54,12 +63,23 @@ object DexClassModelExtractor {
         val errors = mutableListOf<String>()
         var dexCount = 0
 
+        val usedHeap = Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()
+        if (usedHeap > MAX_HEAP_USED_BYTES) {
+            return DexClassModel(
+                entries = emptyList(),
+                dexFileCount = dexCount,
+                parseErrors = listOf("堆内存占用过高，已跳过 DEX 类模型，避免 OOM")
+            )
+        }
+
         apks.forEach { apk ->
+            if (entries.size >= MAX_ENTRIES) return@forEach
             runCatching {
                 ZipFile(apk.file).use { zip ->
                     zip.entries().asSequence()
                         .filter { !it.isDirectory && it.name.matches(Regex("classes.*\\.dex")) }
                         .forEach { entry ->
+                            if (entries.size >= MAX_ENTRIES) return@forEach
                             dexCount++
                             if (entry.size > MAX_DEX_BYTES) return@forEach
                             val bytes = zip.getInputStream(entry).use { it.readBytes() }
@@ -145,8 +165,9 @@ object DexClassModelExtractor {
     private data class MethodId(val name: String, val proto: ProtoId)
 
     private fun readStrings(bytes: ByteArray, header: Header): List<String> {
-        val out = ArrayList<String>(header.stringIdsSize)
-        for (i in 0 until header.stringIdsSize) {
+        val limit = minOf(header.stringIdsSize, MAX_STRINGS)
+        val out = ArrayList<String>(limit)
+        for (i in 0 until limit) {
             val off = u32(bytes, header.stringIdsOff + i * 4)
             val afterUleb = nextUlebOffset(bytes, off)
             val end = bytes.indexOf(0, afterUleb).takeIf { it > afterUleb } ?: bytes.size
@@ -156,8 +177,9 @@ object DexClassModelExtractor {
     }
 
     private fun readTypes(bytes: ByteArray, header: Header, strings: List<String>): List<String> {
-        val out = ArrayList<String>(header.typeIdsSize)
-        for (i in 0 until header.typeIdsSize) {
+        val limit = minOf(header.typeIdsSize, MAX_TYPES)
+        val out = ArrayList<String>(limit)
+        for (i in 0 until limit) {
             val descriptorIdx = u32(bytes, header.typeIdsOff + i * 4)
             out += strings.getOrElse(descriptorIdx) { "" }
         }
@@ -170,8 +192,9 @@ object DexClassModelExtractor {
         types: List<String>,
         strings: List<String>
     ): List<FieldId> {
-        val out = ArrayList<FieldId>(header.fieldIdsSize)
-        for (i in 0 until header.fieldIdsSize) {
+        val limit = minOf(header.fieldIdsSize, MAX_FIELD_IDS)
+        val out = ArrayList<FieldId>(limit)
+        for (i in 0 until limit) {
             val off = header.fieldIdsOff + i * 8
             val typeIdx = u16(bytes, off + 2)
             val nameIdx = u16(bytes, off + 4)
@@ -181,8 +204,9 @@ object DexClassModelExtractor {
     }
 
     private fun readProtos(bytes: ByteArray, header: Header, types: List<String>): List<ProtoId> {
-        val out = ArrayList<ProtoId>(header.protoIdsSize)
-        for (i in 0 until header.protoIdsSize) {
+        val limit = minOf(header.protoIdsSize, MAX_PROTOS)
+        val out = ArrayList<ProtoId>(limit)
+        for (i in 0 until limit) {
             val off = header.protoIdsOff + i * 12
             val returnTypeIdx = u32(bytes, off + 4)
             val paramsOff = u32(bytes, off + 8)
@@ -199,8 +223,9 @@ object DexClassModelExtractor {
         strings: List<String>,
         protos: List<ProtoId>
     ): List<MethodId> {
-        val out = ArrayList<MethodId>(header.methodIdsSize)
-        for (i in 0 until header.methodIdsSize) {
+        val limit = minOf(header.methodIdsSize, MAX_METHOD_IDS)
+        val out = ArrayList<MethodId>(limit)
+        for (i in 0 until limit) {
             val off = header.methodIdsOff + i * 8
             val protoIdx = u16(bytes, off + 2)
             val nameIdx = u16(bytes, off + 4)
@@ -221,7 +246,7 @@ object DexClassModelExtractor {
 
     private fun readParameterTypes(bytes: ByteArray, off: Int, types: List<String>): List<String> {
         if (off <= 0) return emptyList()
-        val size = u32(bytes, off)
+        val size = minOf(u32(bytes, off), MAX_PARAMS)
         return (0 until size).mapNotNull { i ->
             val idx = u32(bytes, off + 4 + i * 4)
             types.getOrNull(idx)
@@ -244,7 +269,7 @@ object DexClassModelExtractor {
         var fieldIndex = 0
         val fields = mutableListOf<DexClassField>()
         repeat(staticFields + instanceFields) {
-            if (fields.size >= 40) return@repeat
+            if (fields.size >= MAX_CLASS_FIELDS) return@repeat
             val idxDiff = readUleb128(bytes, cursor); cursor = nextUlebOffset(bytes, cursor)
             readUleb128(bytes, cursor); cursor = nextUlebOffset(bytes, cursor)
             fieldIndex += idxDiff
@@ -254,7 +279,7 @@ object DexClassModelExtractor {
         var methodIndex = 0
         val methods = mutableListOf<DexClassMethod>()
         repeat(directMethods + virtualMethods) {
-            if (methods.size >= 40) return@repeat
+            if (methods.size >= MAX_CLASS_METHODS) return@repeat
             val idxDiff = readUleb128(bytes, cursor); cursor = nextUlebOffset(bytes, cursor)
             val access = readUleb128(bytes, cursor); cursor = nextUlebOffset(bytes, cursor)
             methodIndex += idxDiff

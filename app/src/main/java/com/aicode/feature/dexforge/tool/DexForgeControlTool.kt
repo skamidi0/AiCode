@@ -13,6 +13,9 @@ import com.aicode.feature.dexforge.domain.DexForgeRunner
 import com.aicode.feature.dexforge.domain.DexForgeSettingsRepository
 import com.aicode.feature.dexforge.domain.DexForgeTerminalRuntimes
 import com.aicode.feature.dexforge.domain.DexForgeUpstreamChecker
+import com.aicode.feature.reverse.MirrorFilter
+import com.aicode.feature.reverse.ReverseDownloadMode
+import com.aicode.feature.reverse.ReverseDownloadSettingsRepository
 import com.aicode.feature.root.domain.RootShell
 import com.aicode.feature.unpack.UnpackEngine
 import com.aicode.feature.unpack.UnpackToolCatalog
@@ -31,7 +34,8 @@ import javax.inject.Inject
  */
 class DexForgeControlTool @Inject constructor(
     @param:ApplicationContext private val context: Context,
-    private val ebpfUpdater: UnpackToolUpdater
+    private val ebpfUpdater: UnpackToolUpdater,
+    private val downloadSettings: ReverseDownloadSettingsRepository
 ) : AgentTool() {
 
     override val name = "DexForgeControl"
@@ -40,7 +44,7 @@ class DexForgeControlTool @Inject constructor(
         "DEXFORGE 与 eBPFDexDumper 全量控制工具。action=status 查看 Root/eBPF/Frida/设置状态；inspect/pids 预检目标壳特征与进程；" +
             "listApps 枚举应用；launch 拉起目标；settingsGet/settingsSet 读写本地默认参数；ebpfStatus/ebpfCheck/ebpfUpdate 查看并更新 eBPF 二进制；" +
             "fridaStatus/fridaSetup/terminalRuntimes 检测或部署 Frida 与终端宿主；catalog/scripts 返回壳库与脚本目录；upstream 检查 DEXFORGE 上游；" +
-            "denylist 操作 Magisk DenyList。运行脱壳仍使用 DexForgeDump。"
+            "mirrors/mirrorMode/mirrorSelect/mirrorFilter/mirrorToggle/mirrorFallback 控制逆向工具与 eBPF 二进制下载线路；denylist 操作 Magisk DenyList。运行脱壳仍使用 DexForgeDump。"
 
     override val capabilities = setOf(ToolCapability.EXECUTE_COMMANDS)
     override val permissionPolicy = ToolPermissionPolicy.ASK
@@ -49,7 +53,7 @@ class DexForgeControlTool @Inject constructor(
         "action" to ToolParameter(
             name = "action",
             type = ParameterType.STRING,
-            description = "status | inspect | pids | listApps | launch | settingsGet | settingsSet | ebpfStatus | ebpfCheck | ebpfUpdate | fridaStatus | fridaSetup | terminalRuntimes | catalog | scripts | upstream | denylist",
+            description = "status | inspect | pids | listApps | launch | settingsGet | settingsSet | ebpfStatus | ebpfCheck | ebpfUpdate | fridaStatus | fridaSetup | terminalRuntimes | catalog | scripts | upstream | mirrors | mirrorMode | mirrorSelect | mirrorFilter | mirrorToggle | mirrorFallback | denylist",
             required = true
         ),
         "package" to ToolParameter(
@@ -124,6 +128,12 @@ class DexForgeControlTool @Inject constructor(
                 "catalog" -> catalogPayload()
                 "scripts" -> scriptsPayload()
                 "upstream" -> upstreamPayload()
+                "mirrors" -> mirrorPayload()
+                "mirrormode" -> mirrorModePayload(args)
+                "mirrorselect" -> mirrorSelectPayload(args)
+                "mirrorfilter" -> mirrorFilterPayload(args)
+                "mirrortoggle" -> mirrorTogglePayload(args)
+                "mirrorfallback" -> mirrorFallbackPayload(args)
                 "denylist" -> denylistPayload(args)
                 else -> return ToolResult.Error("未知 action：$action", code = "BAD_ARGS")
             }
@@ -310,6 +320,67 @@ class DexForgeControlTool @Inject constructor(
                 "output" to JsonPrimitive(output.output.ifBlank { "无输出" })
             )
         )
+    }
+
+    private fun mirrorPayload(config: com.aicode.feature.reverse.ReverseDownloadConfig = downloadSettings.load()): JsonObject = JsonObject(
+        mapOf(
+            "mode" to JsonPrimitive(config.mode.name),
+            "filter" to JsonPrimitive(config.filter.name),
+            "selectedMirrorId" to JsonPrimitive(config.selectedMirrorId.orEmpty()),
+            "fallbackToOfficial" to JsonPrimitive(config.fallbackToOfficial),
+            "mirrors" to JsonPrimitive(
+                config.mirrors.joinToString("\n") { mirror ->
+                    val selected = mirror.id == config.selectedMirrorId
+                    "${mirror.id} | ${mirror.name} | channel=${mirror.channel.name} | enabled=${mirror.enabled} | apiCapable=${mirror.apiCapable} | selected=$selected | speed=${mirror.speedLabel} | error=${mirror.lastTestError.orEmpty()}"
+                }
+            )
+        )
+    )
+
+    private fun mirrorModePayload(args: Map<String, JsonElement>): JsonObject {
+        val raw = args["value"]?.jsonPrimitive?.contentOrNull?.trim()?.uppercase().orEmpty()
+        val mode = runCatching { ReverseDownloadMode.valueOf(raw) }.getOrNull()
+            ?: throw ControlException("mode 必须是 OFFICIAL / MIRROR / AUTO", "BAD_ARGS")
+        return mirrorPayload(downloadSettings.update { it.copy(mode = mode) })
+    }
+
+    private fun mirrorSelectPayload(args: Map<String, JsonElement>): JsonObject {
+        val mirrorId = args["key"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val config = downloadSettings.load()
+        if (config.mirrors.none { it.id == mirrorId }) throw ControlException("镜像不存在：$mirrorId", "BAD_ARGS")
+        return mirrorPayload(
+            downloadSettings.update {
+                it.copy(mode = ReverseDownloadMode.MIRROR, selectedMirrorId = mirrorId)
+            }
+        )
+    }
+
+    private fun mirrorFilterPayload(args: Map<String, JsonElement>): JsonObject {
+        val raw = args["value"]?.jsonPrimitive?.contentOrNull?.trim()?.uppercase().orEmpty()
+        val filter = runCatching { MirrorFilter.valueOf(raw) }.getOrNull()
+            ?: throw ControlException("filter 必须是 ALL / FAST / STABLE", "BAD_ARGS")
+        return mirrorPayload(downloadSettings.update { it.copy(filter = filter) })
+    }
+
+    private fun mirrorTogglePayload(args: Map<String, JsonElement>): JsonObject {
+        val mirrorId = args["key"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val enabled = (args["value"]?.jsonPrimitive?.contentOrNull?.trim() ?: "").toBool()
+        val config = downloadSettings.load()
+        if (config.mirrors.none { it.id == mirrorId }) throw ControlException("镜像不存在：$mirrorId", "BAD_ARGS")
+        return mirrorPayload(
+            downloadSettings.update { current ->
+                current.copy(
+                    mirrors = current.mirrors.map { mirror ->
+                        if (mirror.id == mirrorId) mirror.copy(enabled = enabled) else mirror
+                    }
+                )
+            }
+        )
+    }
+
+    private fun mirrorFallbackPayload(args: Map<String, JsonElement>): JsonObject {
+        val enabled = (args["value"]?.jsonPrimitive?.contentOrNull?.trim() ?: "").toBool()
+        return mirrorPayload(downloadSettings.update { it.copy(fallbackToOfficial = enabled) })
     }
 
     private fun requiredPackage(args: Map<String, JsonElement>): String {
