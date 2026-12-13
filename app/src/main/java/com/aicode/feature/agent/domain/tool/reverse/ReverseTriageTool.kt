@@ -2,6 +2,7 @@ package com.aicode.feature.agent.domain.tool.reverse
 
 import android.content.Context
 import com.aicode.feature.agent.domain.tool.AgentTool
+import com.aicode.feature.agent.domain.tool.ToolCatalogMetadata
 import com.aicode.feature.agent.domain.tool.ParameterType
 import com.aicode.feature.agent.domain.tool.ToolCapability
 import com.aicode.feature.agent.domain.tool.ToolParameter
@@ -56,6 +57,7 @@ class ReverseTriageTool @Inject constructor(
         "分析当前 App 可读的 APK/XAPK/APKS/APKM 样本：识别框架、网络栈、Manifest 组件/权限、端点/密钥线索和可选 DEX 类模型，并输出 Markdown/JSON 预检报告。可读样本由工具暂存到私有工作区；受保护安装包可能需要 Shizuku/Root 或先导出 APK 副本，Root 才可读取进程内存。"
     override val capabilities = setOf(ToolCapability.READ_WORKSPACE)
     override val permissionPolicy = ToolPermissionPolicy.AUTO_APPROVE
+    override val metadata = ToolCatalogMetadata.metadataFor("ReverseTriage")
 
     override val parameters: Map<String, ToolParameter> = mapOf(
         "filePath" to ToolParameter("filePath", ParameterType.STRING, "当前 App 可读的 APK/XAPK/APKS/APKM 宿主绝对路径或已授权工作区路径", required = false),

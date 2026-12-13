@@ -549,7 +549,11 @@ class AgentRunManagerSlashCommandTest {
                 maxRunning.updateAndGet { maxOf(it, now) }
                 try {
                     // 仅第一轮挂住，模拟 sleep 中的长命令；第二轮立即跑完。
-                    if (index == 1) firstGate.await()
+                    // 这里不用可取消的 Deferred.await：停止信号触发后，挂起点会立刻恢复并跑完
+                    // finally，可能在测试线程读取取消标记前把标记清掉，形成全量调度压力下的偶发竞态。
+                    if (index == 1) {
+                        while (!firstGate.isCompleted) Thread.sleep(20)
+                    }
                 } finally {
                     running.decrementAndGet()
                 }
@@ -570,7 +574,7 @@ class AgentRunManagerSlashCommandTest {
 
         // 关键断言：绝不并发第二个 run，消息此刻应躺在队列里并被标记为「正在停止」。
         assertEquals(1, maxRunning.get())
-        assertTrue(manager.cancellingSessions.value.contains(sessionId))
+        waitFor("会话进入取消中") { manager.cancellingSessions.value.contains(sessionId) }
         assertEquals(
             listOf("after-stop"),
             manager.queuedRequests.value[sessionId].orEmpty().map { it.request }

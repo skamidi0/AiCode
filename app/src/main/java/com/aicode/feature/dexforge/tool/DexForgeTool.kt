@@ -5,7 +5,7 @@ import com.aicode.feature.agent.domain.tool.AgentTool
 import com.aicode.feature.agent.domain.tool.ParameterType
 import com.aicode.feature.agent.domain.tool.ToolCapability
 import com.aicode.feature.agent.domain.tool.ToolParameter
-import com.aicode.feature.agent.domain.tool.ToolMetadata
+import com.aicode.feature.agent.domain.tool.ToolCatalogMetadata
 import com.aicode.feature.agent.domain.tool.ToolPagination
 import com.aicode.feature.agent.domain.tool.ToolPermissionPolicy
 import com.aicode.feature.agent.domain.tool.ToolResult
@@ -36,17 +36,7 @@ class DexForgeTool @Inject constructor(
     override val capabilities = setOf(ToolCapability.EXECUTE_COMMANDS)
     override val permissionPolicy = ToolPermissionPolicy.ASK
 
-    override val metadata: ToolMetadata = ToolMetadata(
-        group = "reverse-unpacking",
-        summary = "运行 DEXFORGE 脱壳：按 AUTO 或指定引擎产出 DEX/SO、壳特征、输出目录和日志。",
-        prerequisites = listOf(
-            "内存、eBPF、Frida 通道需要 Root；apk 静态提取免 Root，但加固样本通常只有壳 DEX。",
-            "调用前先用 DexForgeControl 的 status/inspect 确认 Root、eBPF、Frida 和壳特征。"
-        ),
-        exampleInput = mapOf("package" to "com.example.app", "engine" to "auto"),
-        outputFields = listOf("outDir", "exportedDir", "dexFiles", "soFiles", "packers", "detail"),
-        relatedTools = listOf("DexForgeControl", "UnpackDiagnose", "RuntimeTrace", "ReverseTriage")
-    )
+    override val metadata = ToolCatalogMetadata.metadataFor("DexForgeDump")
 
     override val parameters: Map<String, ToolParameter> = mapOf(
         "package" to ToolParameter(

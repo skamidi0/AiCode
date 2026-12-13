@@ -2,6 +2,7 @@ package com.aicode.feature.agent.domain.tool.unpack
 
 import android.content.Context
 import com.aicode.feature.agent.domain.tool.AgentTool
+import com.aicode.feature.agent.domain.tool.ToolCatalogMetadata
 import com.aicode.feature.agent.domain.tool.ParameterType
 import com.aicode.feature.agent.domain.tool.ToolCapability
 import com.aicode.feature.agent.domain.tool.ToolParameter
@@ -41,6 +42,7 @@ class UnpackApkTool @Inject constructor(
 
     override val capabilities = setOf(ToolCapability.EXECUTE_COMMANDS)
     override val permissionPolicy = ToolPermissionPolicy.ASK
+    override val metadata = ToolCatalogMetadata.metadataFor("UnpackApk")
 
     override val parameters: Map<String, ToolParameter> = mapOf(
         "package" to ToolParameter(

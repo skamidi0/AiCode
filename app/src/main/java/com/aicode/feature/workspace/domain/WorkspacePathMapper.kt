@@ -105,8 +105,12 @@ class WorkspacePathMapper @Inject constructor(
 
     init {
         CoroutineScope(Dispatchers.IO).launch {
-            containerSettingsRepository.activeProfileFlow.collect { profile ->
-                currentProfile = profile
+            runCatching {
+                containerSettingsRepository.activeProfileFlow.collect { profile ->
+                    currentProfile = profile
+                }
+            }.onFailure { error ->
+                if (error is kotlinx.coroutines.CancellationException) throw error
             }
         }
     }

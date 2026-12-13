@@ -1,5 +1,6 @@
 package com.aicode.feature.unpack
 
+import com.aicode.feature.agent.domain.tool.PrivilegedCommandGuard
 import java.io.File
 
 data class BinderTraceResult(
@@ -42,7 +43,13 @@ object BinderTraceCollector {
         val traceFile = File(outputDir, "binder-ipc-trace.txt")
         val safeDuration = durationMs.coerceIn(1_000L, 30_000L)
 
-        val start = com.aicode.feature.root.domain.RootShell.run("am trace-ipc start", 5_000L)
+        val start = PrivilegedCommandGuard.runShell(
+            action = "BinderTrace",
+            command = "am trace-ipc start",
+            timeoutMs = 5_000L,
+            pkg = packageName,
+            description = "启动 Binder/IPC trace"
+        )
         if (start.exitCode != 0) {
             return BinderTraceResult(
                 false,
@@ -61,7 +68,13 @@ object BinderTraceCollector {
         }
 
         val dump = traceFile.absolutePath
-        val stop = com.aicode.feature.root.domain.RootShell.run("am trace-ipc stop --dump-file '$dump'", 8_000L)
+        val stop = PrivilegedCommandGuard.runShell(
+            action = "BinderTrace",
+            command = "am trace-ipc stop --dump-file '$dump'",
+            timeoutMs = 8_000L,
+            pkg = packageName,
+            description = "停止 Binder/IPC trace 并落盘"
+        )
         val lines = if (traceFile.isFile) traceFile.readLines().size else 0
         if (stop.exitCode != 0 || !traceFile.isFile) {
             return BinderTraceResult(

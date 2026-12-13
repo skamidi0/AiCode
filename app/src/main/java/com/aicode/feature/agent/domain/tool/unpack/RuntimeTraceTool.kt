@@ -1,6 +1,7 @@
 package com.aicode.feature.agent.domain.tool.unpack
 
 import com.aicode.feature.agent.domain.tool.AgentTool
+import com.aicode.feature.agent.domain.tool.ToolCatalogMetadata
 import com.aicode.feature.agent.domain.tool.ParameterType
 import com.aicode.feature.agent.domain.tool.ToolCapability
 import com.aicode.feature.agent.domain.tool.ToolParameter
@@ -36,6 +37,7 @@ class RuntimeTraceTool @Inject constructor(
             "不解密 HTTPS，也不绕过证书绑定。mode=binder 或 network。"
     override val capabilities = setOf(ToolCapability.EXECUTE_COMMANDS)
     override val permissionPolicy = ToolPermissionPolicy.ASK
+    override val metadata = ToolCatalogMetadata.metadataFor("RuntimeTrace")
 
     override val isAvailable: Boolean
         get() = runtimeSettings.current().binderTraceEnabled || runtimeSettings.current().networkRecorderEnabled

@@ -5,7 +5,9 @@ import com.aicode.feature.agent.domain.container.BoundedOutput
 import com.aicode.feature.root.domain.RootSettingsRepository
 import com.aicode.feature.root.domain.RootShell
 import com.aicode.feature.agent.domain.tool.AgentTool
+import com.aicode.feature.agent.domain.tool.ToolCatalogMetadata
 import com.aicode.feature.agent.domain.tool.ParameterType
+import com.aicode.feature.agent.domain.tool.PrivilegedCommandGuard
 import com.aicode.feature.agent.domain.tool.PendingToolPermission
 import com.aicode.feature.agent.domain.tool.ToolCapability
 import com.aicode.feature.agent.domain.tool.ToolParameter
@@ -43,6 +45,7 @@ class RootTool @Inject constructor(
             "需在「设置 → Root 权限」开启总开关且设备已 root 并授予授权；默认每次调用需用户确认。"
 
     override val capabilities = setOf(ToolCapability.EXECUTE_COMMANDS)
+    override val metadata = ToolCatalogMetadata.metadataFor("Root")
 
     override val permissionPolicy: ToolPermissionPolicy
         get() = if (rootSettingsRepository.current().skipConfirm) {
@@ -112,10 +115,13 @@ class RootTool @Inject constructor(
         }
 
         return try {
-            FileLogger.d(TAG, "root exec: $command")
-            val result = RootShell.run(command, resolveTimeoutMs(args))
+            val result = PrivilegedCommandGuard.runShell(
+                action = "Root",
+                command = command,
+                timeoutMs = resolveTimeoutMs(args),
+                description = "Agent Root shell"
+            )
             val output = BoundedOutput().apply { append(result.output) }.build()
-            FileLogger.v(TAG, "root exec 完成，退出码 ${result.exitCode}")
             ToolResult.Success(JsonPrimitive("(exit ${result.exitCode})\n$output"))
         } catch (e: CancellationException) {
             throw e

@@ -1,7 +1,6 @@
 package com.aicode.feature.agent.domain.tool.file
 
 import android.app.Application
-import android.graphics.Bitmap
 import android.util.Base64
 import com.aicode.feature.agent.domain.model.AgentContext
 import com.aicode.feature.agent.domain.tool.ToolResult
@@ -38,12 +37,15 @@ class ViewImageToolTest {
     @get:Rule
     val temporaryFolder = TemporaryFolder()
 
+    private val onePixelPng = Base64.decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        Base64.DEFAULT
+    )
+
     @Test
     fun viewImage_attachesPngFromRemoteCopy() = runTest {
         val copy = temporaryFolder.newFile("aicode_remote_image.copy")
-        val bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
-        copy.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-        bitmap.recycle()
+        copy.outputStream().use { it.write(onePixelPng) }
 
         val result = viewImage(copy)
         assertTrue(result.toString(), result is ToolResult.Success)

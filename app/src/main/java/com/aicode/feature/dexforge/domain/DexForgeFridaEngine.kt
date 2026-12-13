@@ -2,6 +2,7 @@ package com.aicode.feature.dexforge.domain
 
 import android.content.Context
 import android.os.Build
+import com.aicode.feature.agent.domain.tool.PrivilegedCommandGuard
 import com.aicode.feature.reverse.ReverseDownloadSettingsRepository
 import com.aicode.feature.root.domain.RootShell
 import kotlinx.coroutines.Dispatchers
@@ -80,9 +81,11 @@ object DexForgeFridaEngine {
         val cliPath = firstExisting(CLI_CANDIDATES).ifBlank { discovered["frida"].orEmpty() }
         val injectPath = firstExisting(INJECT_CANDIDATES).ifBlank { discovered["frida-inject"].orEmpty() }
         val hostPythonPath = firstExisting(PYTHON_CANDIDATES).ifBlank { discovered["python3"].orEmpty() }
-        val running = RootShell.run(
-            "ps -A -o NAME 2>/dev/null | grep -i frida | grep -v grep",
-            10_000L
+        val running = PrivilegedCommandGuard.runShell(
+            action = "FridaDetect",
+            command = "ps -A -o NAME 2>/dev/null | grep -i frida | grep -v grep",
+            timeoutMs = 10_000L,
+            description = "检测 frida-server 进程"
         ).output.trim().lowercase().contains("frida")
         val version = when {
             cliPath.isNotBlank() -> versionOf(cliPath)
@@ -124,11 +127,18 @@ object DexForgeFridaEngine {
     suspend fun ensureServer(env: DexForgeFridaEnv): DexForgeFridaEnv {
         if (!env.hasServer || env.running) return env
         chmodBinary(env.serverPath)
-        RootShell.run("nohup ${quote(env.serverPath)} -D >/dev/null 2>&1 &", 10_000L)
+        PrivilegedCommandGuard.runShell(
+            action = "FridaServer",
+            command = "nohup ${quote(env.serverPath)} -D >/dev/null 2>&1 &",
+            timeoutMs = 10_000L,
+            description = "启动 frida-server"
+        )
         repeat(8) {
-            val output = RootShell.run(
-                "ps -A -o NAME 2>/dev/null | grep -i frida | grep -v grep",
-                5_000L
+            val output = PrivilegedCommandGuard.runShell(
+                action = "FridaServer",
+                command = "ps -A -o NAME 2>/dev/null | grep -i frida | grep -v grep",
+                timeoutMs = 5_000L,
+                description = "确认 frida-server 已运行"
             ).output.trim().lowercase()
             if (output.contains("frida")) return env.copy(running = true)
             Thread.sleep(500)
@@ -196,7 +206,12 @@ object DexForgeFridaEngine {
                 log(if (current.hasServer) "frida-server 版本不一致；释放 $selectedVersion Android $arch" else "未找到 frida-server；从官方 Release 获取 $selectedVersion Android $arch")
                 val serverWorkDir = File(context.cacheDir, "frida-setup")
                 if (serverMismatch) {
-                    RootShell.run("pkill -f frida-server", 5_000L)
+                    PrivilegedCommandGuard.runShell(
+                        action = "FridaServer",
+                        command = "pkill -f frida-server",
+                        timeoutMs = 5_000L,
+                        description = "停止旧版本 frida-server"
+                    )
                     log("已停止旧版本 frida-server，准备释放 $selectedVersion")
                 }
                 val bundledServer = releaseBundledBinary(
@@ -342,9 +357,11 @@ object DexForgeFridaEngine {
 
     suspend fun pushScript(local: File, remoteName: String): String = withContext(Dispatchers.IO) {
         val remote = "/data/local/tmp/dexforge-$remoteName"
-        val result = RootShell.run(
-            "cp ${quote(local.absolutePath)} ${quote(remote)} && chmod 644 ${quote(remote)} && echo OK",
-            15_000L
+        val result = PrivilegedCommandGuard.runShell(
+            action = "FridaPush",
+            command = "cp ${quote(local.absolutePath)} ${quote(remote)} && chmod 644 ${quote(remote)} && echo OK",
+            timeoutMs = 15_000L,
+            description = "推送 Frida 脚本到临时目录"
         )
         if (result.output.contains("OK")) remote else ""
     }
@@ -362,12 +379,23 @@ object DexForgeFridaEngine {
             env.hasInject && pid > 0 -> "${quote(env.injectPath)} -p $pid -s ${quote(remoteScript)} 2>&1"
             else -> return@withContext ""
         }
-        RootShell.run(command, timeoutMs).output
+        PrivilegedCommandGuard.runShell(
+            action = "FridaInject",
+            command = command,
+            timeoutMs = timeoutMs,
+            pkg = packageName,
+            description = "向目标进程注入 Frida 脚本"
+        ).output
     }
 
     private suspend fun firstExisting(paths: List<String>): String {
         paths.forEach { path ->
-            val result = RootShell.run("[ -e ${quote(path)} ] && echo YES", 8_000L)
+            val result = PrivilegedCommandGuard.runShell(
+                action = "FridaBinary",
+                command = "[ -e ${quote(path)} ] && echo YES",
+                timeoutMs = 8_000L,
+                description = "检查 Frida 二进制路径是否存在"
+            )
             if (result.output.contains("YES")) return path
         }
         return ""
@@ -381,7 +409,12 @@ object DexForgeFridaEngine {
             append("for f in /data/local/tmp/frida-server* /data/local/tmp/re.frida.server* /data/local/tmp/frida-inject* /data/local/tmp/frida; do ")
             append("[ -e \"\$f\" ] || continue; case \"\$f\" in *frida-server*|*re.frida.server*) echo \"frida-server \$f\";; *frida-inject*) echo \"frida-inject \$f\";; *) echo \"frida \$f\";; esac; done")
         }
-        RootShell.run(command, 10_000L).output.lineSequence()
+        PrivilegedCommandGuard.runShell(
+            action = "FridaDiscover",
+            command = command,
+            timeoutMs = 10_000L,
+            description = "枚举已安装的 Frida 二进制"
+        ).output.lineSequence()
             .mapNotNull { line ->
                 val parts = line.trim().split(Regex("\\s+"), limit = 2)
                 if (parts.size == 2) parts[0] to parts[1] else null
@@ -391,7 +424,12 @@ object DexForgeFridaEngine {
 
     private suspend fun versionOf(path: String): String {
         if (path.isBlank()) return ""
-        val output = RootShell.run("${quote(path)} --version 2>/dev/null", 10_000L).output.trim()
+        val output = PrivilegedCommandGuard.runShell(
+            action = "FridaVersion",
+            command = "${quote(path)} --version 2>/dev/null",
+            timeoutMs = 10_000L,
+            description = "读取 Frida 二进制版本"
+        ).output.trim()
         return output.lineSequence().firstOrNull()
             ?.split(Regex("\\s+"))
             ?.firstOrNull { it.matches(Regex("\\d.*")) }
@@ -402,9 +440,11 @@ object DexForgeFridaEngine {
 
     private suspend fun chmodBinary(path: String) {
         if (path.isBlank()) return
-        RootShell.run(
-            "chmod 755 ${quote(path)} && restorecon ${quote(path)} 2>/dev/null; [ -x ${quote(path)} ] && echo CHMOD_OK",
-            10_000L
+        PrivilegedCommandGuard.runShell(
+            action = "FridaBinary",
+            command = "chmod 755 ${quote(path)} && restorecon ${quote(path)} 2>/dev/null; [ -x ${quote(path)} ] && echo CHMOD_OK",
+            timeoutMs = 10_000L,
+            description = "设置 Frida 二进制执行权限"
         )
     }
 
@@ -416,7 +456,12 @@ object DexForgeFridaEngine {
     private suspend fun fridaPythonVersion(pythonPath: String): String {
         if (pythonPath.isBlank()) return ""
         val code = "import frida; print(getattr(frida, '__version__', ''))"
-        val output = RootShell.run("${quote(pythonPath)} -c ${quote(code)} 2>/dev/null", 10_000L).output.trim()
+        val output = PrivilegedCommandGuard.runShell(
+            action = "FridaPython",
+            command = "${quote(pythonPath)} -c ${quote(code)} 2>/dev/null",
+            timeoutMs = 10_000L,
+            description = "读取 Python Frida 绑定版本"
+        ).output.trim()
         return output.lineSequence().firstOrNull { it.matches(Regex("\\d.*")) }.orEmpty()
     }
 
@@ -479,7 +524,12 @@ object DexForgeFridaEngine {
                 append("restorecon ${quote(remote)} 2>/dev/null; ")
                 append("[ -x ${quote(remote)} ] && echo PUSH_OK")
             }
-            val result = RootShell.run(command, 30_000L)
+            val result = PrivilegedCommandGuard.runShell(
+                action = "FridaPush",
+                command = command,
+                timeoutMs = 30_000L,
+                description = "推送 Frida 二进制到临时目录"
+            )
             logs.add(result.output.takeLast(300))
             result.output.contains("PUSH_OK")
         }

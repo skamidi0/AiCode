@@ -3,6 +3,7 @@ package com.aicode.feature.agent.domain.tool.reverse
 import com.aicode.feature.agent.domain.tool.AgentTool
 import com.aicode.feature.agent.domain.tool.ParameterType
 import com.aicode.feature.agent.domain.tool.ToolCapability
+import com.aicode.feature.agent.domain.tool.ToolCatalogMetadata
 import com.aicode.feature.agent.domain.tool.ToolParameter
 import com.aicode.feature.agent.domain.tool.ToolPermissionPolicy
 import com.aicode.feature.agent.domain.tool.ToolResult
@@ -49,6 +50,7 @@ class R2Tool @Inject constructor(
             "需先在「设置 → 逆向分析」安装 radare2。"
     override val capabilities = setOf(ToolCapability.EXECUTE_COMMANDS)
     override val permissionPolicy = ToolPermissionPolicy.ASK
+    override val metadata = ToolCatalogMetadata.metadataFor("R2")
     override val isAvailable: Boolean
         get() = installer.isContainerReady() && installer.isR2Ready()
     override val parameters: Map<String, ToolParameter> = mapOf(
@@ -99,6 +101,7 @@ class DexSqlTool @Inject constructor(
             "需先在「设置 → 逆向分析」安装 DexSQL，且容器为 Ubuntu/Debian（glibc）。"
     override val capabilities = setOf(ToolCapability.EXECUTE_COMMANDS)
     override val permissionPolicy = ToolPermissionPolicy.ASK
+    override val metadata = ToolCatalogMetadata.metadataFor("DexSql")
     override val isAvailable: Boolean
         get() = installer.isContainerReady() && installer.isDexSqlReady()
     override val parameters: Map<String, ToolParameter> = mapOf(
@@ -147,6 +150,7 @@ class DdcTool @Inject constructor(
             "需先安装 ddc。"
     override val capabilities = setOf(ToolCapability.EXECUTE_COMMANDS)
     override val permissionPolicy = ToolPermissionPolicy.ASK
+    override val metadata = ToolCatalogMetadata.metadataFor("Ddc")
     override val isAvailable: Boolean
         get() = installer.isContainerReady() && installer.isDdcReady()
     override val parameters: Map<String, ToolParameter> = mapOf(
@@ -190,6 +194,7 @@ class DaeTool @Inject constructor(
             "需先安装 dae，且容器为 Ubuntu/Debian（glibc）。"
     override val capabilities = setOf(ToolCapability.EXECUTE_COMMANDS)
     override val permissionPolicy = ToolPermissionPolicy.ASK
+    override val metadata = ToolCatalogMetadata.metadataFor("Dae")
     override val isAvailable: Boolean
         get() = installer.isContainerReady() && installer.isDaeReady()
     override val parameters: Map<String, ToolParameter> = mapOf(
@@ -231,6 +236,7 @@ class DexFinderTool @Inject constructor(
             "常用 extraArgs：'--trace --depth 8 --format json --show-obf'。需先在「设置 → 逆向分析」安装 dexfinder。"
     override val capabilities = setOf(ToolCapability.EXECUTE_COMMANDS)
     override val permissionPolicy = ToolPermissionPolicy.ASK
+    override val metadata = ToolCatalogMetadata.metadataFor("DexFinder")
     override val isAvailable: Boolean
         get() = installer.isContainerReady() && installer.isDexFinderReady()
     override val parameters: Map<String, ToolParameter> = mapOf(

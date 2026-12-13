@@ -2,6 +2,7 @@ package com.aicode.feature.unpack
 
 import android.content.Context
 import android.content.pm.PackageManager
+import com.aicode.feature.agent.domain.tool.PrivilegedCommandGuard
 import com.aicode.feature.root.domain.RootRunResult
 import com.aicode.feature.root.domain.RootShell
 import kotlinx.coroutines.Dispatchers
@@ -188,7 +189,13 @@ object UnpackEngine {
             append("chmod -R 755 '${outDir.absolutePath}' 2>/dev/null; echo ALL_DONE")
         }
 
-        val result = RootShell.run(cmd, timeoutMs)
+        val result = PrivilegedCommandGuard.runShell(
+            action = "RootMemoryDump",
+            command = cmd,
+            timeoutMs = timeoutMs,
+            pkg = packageName,
+            description = "运行时内存扫描脱壳"
+        )
         val dexFiles = outDir.walkTopDown()
             .filter { it.isFile && it.name.endsWith(".dex") }
             .sortedBy { it.path }
@@ -261,7 +268,13 @@ object UnpackEngine {
             }
             append("chmod -R 755 '$out' 2>/dev/null; echo ---LOG---; tail -n 120 '$out/round1/run.log'")
         }
-        val result = RootShell.run(cmd, timeoutMs)
+        val result = PrivilegedCommandGuard.runShell(
+            action = "EBPFDump",
+            command = cmd,
+            timeoutMs = timeoutMs,
+            pkg = packageName,
+            description = "eBPFDexDumper 运行时采样与 DEX/SO 转储"
+        )
         var post = DexPostProcessor.process(outDir)
         var fallbackOutput = ""
         var fallbackAttempted = false
@@ -271,8 +284,9 @@ object UnpackEngine {
         // 至少把已经加载/解密到内存的 DEX 捞出来，避免“root 了但什么都没产出”。
         if (post.uniqueCount == 0 && mapsFallback) {
             fallbackAttempted = true
-            val fallback = RootShell.run(
-                buildString {
+            val fallback = PrivilegedCommandGuard.runShell(
+                action = "EBPFMapsFallback",
+                command = buildString {
                     append("D=/data/local/tmp/aicode_ebpf; mkdir -p \$D; ")
                     append("cp '${bin.absolutePath}' \$D/ebpf; chmod 755 \$D/ebpf; ")
                     if (launchIfNeeded) {
@@ -282,7 +296,9 @@ object UnpackEngine {
                     append("\$D/ebpf dump -n $packageName -o '$out/maps-only' --probe-mode maps-only > run.log 2>&1; ")
                     append("echo MAPS_EXIT=\$?; tail -n 120 run.log")
                 },
-                timeoutMs
+                timeoutMs = timeoutMs,
+                pkg = packageName,
+                description = "eBPF maps-only 兜底扫描"
             )
             fallbackExit = fallback.exitCode
             fallbackOutput = fallback.output
@@ -326,7 +342,12 @@ object UnpackEngine {
             append("cp '${bin.absolutePath}' \$D/ebpf; chmod 755 \$D/ebpf; ")
             append("\$D/ebpf --version 2>&1")
         }
-        return RootShell.run(cmd, timeoutMs)
+        return PrivilegedCommandGuard.runShell(
+            action = "EBPFTest",
+            command = cmd,
+            timeoutMs = timeoutMs,
+            description = "自检 eBPF 二进制能否启动"
+        )
     }
 
     private fun ensureEbpfAsset(context: Context): File? = runCatching {
@@ -370,7 +391,13 @@ object UnpackEngine {
             append("chmod -R 755 '${outDir.absolutePath}' 2>/dev/null; ")
             append("echo ---LIST---; ls -R '${outDir.absolutePath}' | head -n 200")
         }
-        val result = RootShell.run(cmd, timeoutMs)
+        val result = PrivilegedCommandGuard.runShell(
+            action = "CollectLspDumps",
+            command = cmd,
+            timeoutMs = timeoutMs,
+            pkg = packageName,
+            description = "复制 LSPosed 模块产出的 DEX"
+        )
         val dexFiles = outDir.walkTopDown().filter { it.isFile && it.name.endsWith(".dex") }
             .sortedBy { it.path }.toList()
         UnpackOutcome(

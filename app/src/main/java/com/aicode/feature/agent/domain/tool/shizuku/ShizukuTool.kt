@@ -5,6 +5,7 @@ import com.aicode.feature.agent.domain.container.BoundedOutput
 import com.aicode.feature.agent.domain.shizuku.ShizukuManager
 import com.aicode.feature.agent.domain.shizuku.ShizukuState
 import com.aicode.feature.agent.domain.tool.AgentTool
+import com.aicode.feature.agent.domain.tool.ToolCatalogMetadata
 import com.aicode.feature.agent.domain.tool.ParameterType
 import com.aicode.feature.agent.domain.tool.PendingToolPermission
 import com.aicode.feature.agent.domain.tool.ToolCapability
@@ -46,6 +47,7 @@ class ShizukuTool @Inject constructor(
 
     override val permissionPolicy = ToolPermissionPolicy.ASK
     override val capabilities = setOf(ToolCapability.EXECUTE_COMMANDS)
+    override val metadata = ToolCatalogMetadata.metadataFor("Shizuku")
     override val isAvailable: Boolean
         get() = shizukuManager.state.value == ShizukuState.READY
 

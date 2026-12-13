@@ -1,6 +1,7 @@
 package com.aicode.feature.unpack
 
 import android.content.Context
+import com.aicode.feature.agent.domain.tool.PrivilegedCommandGuard
 import com.aicode.feature.root.domain.RootShell
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -68,7 +69,13 @@ object UnpackDiagnostics {
 
         var pid: String? = null
         if (root.ready && installed) {
-            val pidResult = RootShell.run("pidof $packageName", timeoutMs)
+            val pidResult = PrivilegedCommandGuard.runShell(
+                action = "UnpackDiagnostics",
+                command = "pidof $packageName",
+                timeoutMs = timeoutMs,
+                pkg = packageName,
+                description = "查询目标进程 PID"
+            )
             pid = pidResult.output.trim().split(Regex("\\s+")).firstOrNull { it.isNotBlank() }
             checks.add(
                 DiagnosticCheck(
@@ -80,7 +87,13 @@ object UnpackDiagnostics {
             )
 
             if (pid != null) {
-                val memory = RootShell.run("cat /proc/$pid/maps | head -n 20", timeoutMs)
+                val memory = PrivilegedCommandGuard.runShell(
+                    action = "UnpackDiagnostics",
+                    command = "cat /proc/$pid/maps | head -n 20",
+                    timeoutMs = timeoutMs,
+                    pkg = packageName,
+                    description = "检查进程内存 maps 可读性"
+                )
                 val memoryOk = memory.output.contains("---") || memory.output.contains("map")
                 checks.add(
                     DiagnosticCheck(

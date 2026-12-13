@@ -1,6 +1,6 @@
 package com.aicode.feature.dexforge.domain
 
-import com.aicode.feature.root.domain.RootShell
+import com.aicode.feature.agent.domain.tool.PrivilegedCommandGuard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -97,13 +97,25 @@ object DexForgeMemoryScanner {
             regionCount = 0
             totalBytes = 0L
             pids.forEach { pid ->
-                val maps = RootShell.run("cat /proc/$pid/maps 2>/dev/null", 25_000L).output
+                val maps = PrivilegedCommandGuard.runShell(
+                    action = "MemoryMaps",
+                    command = "cat /proc/$pid/maps 2>/dev/null",
+                    timeoutMs = 25_000L,
+                    pkg = packageName,
+                    description = "读取目标进程内存映射"
+                ).output
                 val parsedMaps = parseMaps(maps)
                 val regions = select(parsedMaps, deep, maxBytes)
                 regionCount += regions.size
                 log.info("pid $pid：内存段 ${parsedMaps.size}，候选 ${regions.size}${if (deep) " · DEEP" else ""}")
 
-                if (strongCapture) RootShell.run("kill -STOP $pid", 10_000L)
+                if (strongCapture) PrivilegedCommandGuard.runShell(
+                    action = "MemorySuspend",
+                    command = "kill -STOP $pid",
+                    timeoutMs = 10_000L,
+                    pkg = packageName,
+                    description = "暂停目标进程以便稳定转储内存段"
+                )
                 try {
                     regions.forEachIndexed { index, region ->
                         if (totalBytes > maxBytes) return@forEachIndexed
@@ -115,7 +127,13 @@ object DexForgeMemoryScanner {
                         raw.delete()
                     }
                 } finally {
-                    if (strongCapture) RootShell.run("kill -CONT $pid", 10_000L)
+                    if (strongCapture) PrivilegedCommandGuard.runShell(
+                        action = "MemoryResume",
+                        command = "kill -CONT $pid",
+                        timeoutMs = 10_000L,
+                        pkg = packageName,
+                        description = "恢复目标进程运行"
+                    )
                 }
             }
 
@@ -144,7 +162,13 @@ object DexForgeMemoryScanner {
                 logs = log.snapshot()
             )
             if (dexFiles.isNotEmpty() || round == normalizedRounds) return@repeat
-            RootShell.run("sleep 1", 10_000L)
+            PrivilegedCommandGuard.runShell(
+                action = "MemoryWait",
+                command = "sleep 1",
+                timeoutMs = 10_000L,
+                pkg = packageName,
+                description = "等待下一轮内存扫描"
+            )
         }
         result
     }
@@ -155,16 +179,43 @@ object DexForgeMemoryScanner {
         waitSeconds: Int,
         log: DexForgeRunLog
     ): List<Int> {
-        var output = RootShell.run("pidof $packageName", 10_000L).output.trim()
+        var output = PrivilegedCommandGuard.runShell(
+            action = "MemoryPids",
+            command = "pidof $packageName",
+            timeoutMs = 10_000L,
+            pkg = packageName,
+            description = "查询内存扫描目标进程 PID"
+        ).output.trim()
         if (output.isBlank() && launchIfNeeded) {
             log.info("目标未运行，尝试拉起应用")
-            RootShell.run("am force-stop $packageName", 10_000L)
-            RootShell.run(
-                "monkey -p $packageName -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1",
-                15_000L
+            PrivilegedCommandGuard.runShell(
+                action = "MemoryRelaunch",
+                command = "am force-stop $packageName",
+                timeoutMs = 10_000L,
+                pkg = packageName,
+                description = "重启目标应用以便内存扫描"
             )
-            RootShell.run("sleep ${waitSeconds.coerceIn(1, 60)}", (waitSeconds + 5) * 1000L)
-            output = RootShell.run("pidof $packageName", 10_000L).output.trim()
+            PrivilegedCommandGuard.runShell(
+                action = "MemoryRelaunch",
+                command = "monkey -p $packageName -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1",
+                timeoutMs = 15_000L,
+                pkg = packageName,
+                description = "通过 launcher 拉起目标应用"
+            )
+            PrivilegedCommandGuard.runShell(
+                action = "MemoryWait",
+                command = "sleep ${waitSeconds.coerceIn(1, 60)}",
+                timeoutMs = (waitSeconds + 5) * 1000L,
+                pkg = packageName,
+                description = "等待壳解密完成"
+            )
+            output = PrivilegedCommandGuard.runShell(
+                action = "MemoryPids",
+                command = "pidof $packageName",
+                timeoutMs = 10_000L,
+                pkg = packageName,
+                description = "复核内存扫描目标进程 PID"
+            ).output.trim()
         }
         return output.split(Regex("\\s+"))
             .filter { it.isNotBlank() }
@@ -230,22 +281,26 @@ object DexForgeMemoryScanner {
         var start = region.start and (block - 1).inv()
         var end = (region.end + block - 1) and (block - 1).inv()
         var count = (end - start) / block
-        RootShell.run(
-            "dd if=/proc/$pid/mem of=${quote(raw.absolutePath)} bs=$block skip=${start / block} count=$count 2>/dev/null; " +
+        PrivilegedCommandGuard.runShell(
+            action = "MemoryDumpRegion",
+            command = "dd if=/proc/$pid/mem of=${quote(raw.absolutePath)} bs=$block skip=${start / block} count=$count 2>/dev/null; " +
                 "chmod 644 ${quote(raw.absolutePath)}",
-            180_000L
-        )
+            timeoutMs = 180_000L,
+            description = "转储进程内存段或对应文件段"
+            )
         if (raw.exists() && raw.length() >= MIN_REGION_BYTES) return true
 
         block = 4096L
         start = region.start and (block - 1).inv()
         end = (region.end + block - 1) and (block - 1).inv()
         count = (end - start) / block
-        RootShell.run(
-            "dd if=/proc/$pid/mem of=${quote(raw.absolutePath)} bs=$block skip=${start / block} count=$count 2>/dev/null; " +
+        PrivilegedCommandGuard.runShell(
+            action = "MemoryDumpRegion",
+            command = "dd if=/proc/$pid/mem of=${quote(raw.absolutePath)} bs=$block skip=${start / block} count=$count 2>/dev/null; " +
                 "chmod 644 ${quote(raw.absolutePath)}",
-            180_000L
-        )
+            timeoutMs = 180_000L,
+            description = "转储进程内存段或对应文件段"
+            )
         if (raw.exists() && raw.length() >= MIN_REGION_BYTES) return true
 
         if (region.path.startsWith("/")) {
@@ -253,11 +308,13 @@ object DexForgeMemoryScanner {
             val alignedOffset = region.fileOffset and (fileBlock - 1).inv()
             val delta = region.fileOffset - alignedOffset
             val want = (region.size + delta + fileBlock - 1) / fileBlock
-            RootShell.run(
-                "dd if=${quote(region.path)} of=${quote(raw.absolutePath)} bs=$fileBlock skip=${alignedOffset / fileBlock} count=$want 2>/dev/null; " +
+            PrivilegedCommandGuard.runShell(
+                action = "MemoryDumpRegion",
+                command = "dd if=${quote(region.path)} of=${quote(raw.absolutePath)} bs=$fileBlock skip=${alignedOffset / fileBlock} count=$want 2>/dev/null; " +
                     "chmod 644 ${quote(raw.absolutePath)}",
-                180_000L
-            )
+                timeoutMs = 180_000L,
+                description = "转储进程内存段或对应文件段"
+                )
         }
         return raw.exists() && raw.length() > 0
     }

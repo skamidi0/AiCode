@@ -2,6 +2,7 @@ package com.aicode.feature.agent.domain.tool.unpack
 
 import android.content.Context
 import com.aicode.feature.agent.domain.tool.AgentTool
+import com.aicode.feature.agent.domain.tool.ToolCatalogMetadata
 import com.aicode.feature.agent.domain.tool.ParameterType
 import com.aicode.feature.agent.domain.tool.ToolCapability
 import com.aicode.feature.agent.domain.tool.ToolParameter
@@ -32,6 +33,7 @@ class UnpackDiagnoseTool @Inject constructor(
             "返回状态码和逐项明细，便于区分 ROOT_NOT_READY、PACKAGE_NOT_FOUND、NO_PID、MEMORY_READ_DENIED、NO_DEX_OUTPUT。"
     override val capabilities = setOf(ToolCapability.EXECUTE_COMMANDS)
     override val permissionPolicy = ToolPermissionPolicy.ASK
+    override val metadata = ToolCatalogMetadata.metadataFor("UnpackDiagnose")
 
     override val parameters: Map<String, ToolParameter> = mapOf(
         "package" to ToolParameter("package", ParameterType.STRING, "目标应用包名"),

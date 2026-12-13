@@ -2,7 +2,7 @@ package com.aicode.feature.dexforge.domain
 
 import android.content.Context
 import android.content.Intent
-import com.aicode.feature.root.domain.RootShell
+import com.aicode.feature.agent.domain.tool.PrivilegedCommandGuard
 import com.aicode.feature.unpack.UnpackAppInfo
 import com.aicode.feature.unpack.UnpackEngine
 import kotlinx.coroutines.Dispatchers
@@ -74,7 +74,13 @@ object DexForgeRunner {
 
     suspend fun runningPids(packageName: String): List<Int> = withContext(Dispatchers.IO) {
         if (!UnpackEngine.isRootReady()) return@withContext emptyList()
-        val output = RootShell.run("pidof $packageName", 10_000L).output.trim()
+        val output = PrivilegedCommandGuard.runShell(
+            action = "RootPids",
+            command = "pidof $packageName",
+            timeoutMs = 10_000L,
+            pkg = packageName,
+            description = "查询目标进程 PID"
+        ).output.trim()
         output.split(Regex("\\s+"))
             .filter { it.isNotBlank() }
             .mapNotNull { it.toIntOrNull() }
@@ -300,7 +306,13 @@ object DexForgeRunner {
                 append(request.waitSeconds + 10)
             }
             log.info("启动 Python 宿主接收 Frida send() 产物：${if (pid != null) "PID $pid" else "spawn $pkg"}")
-            RootShell.run(hostCommand, timeoutMs).output
+            PrivilegedCommandGuard.runShell(
+                action = "FridaHost",
+                command = hostCommand,
+                timeoutMs = timeoutMs,
+                pkg = pkg,
+                description = "启动 Python 宿主接收 Frida 产物"
+            ).output
         } else {
             DexForgeFridaEngine.inject(
                 packageName = pkg,
@@ -484,7 +496,13 @@ object DexForgeRunner {
             append("REL=\${F#\$SRC/}; mkdir -p '${target.absolutePath}/\$(dirname \"\$REL\")'; cp -f \"\$F\" '${target.absolutePath}/\$REL' 2>/dev/null; done; done; ")
             append("chmod -R 755 '${target.absolutePath}' 2>/dev/null; echo PRIVATE_FILES_DONE")
         }
-        val result = RootShell.run(cmd, 120_000L)
+        val result = PrivilegedCommandGuard.runShell(
+            action = "UnpackPrivateFiles",
+            command = cmd,
+            timeoutMs = 120_000L,
+            pkg = pkg,
+            description = "扫描并复制私有目录 DEX/VDEX/OAT"
+        )
         log.raw(result.output.takeLast(600))
         return DexForgeResult(
             ok = result.exitCode == 0,
@@ -512,7 +530,13 @@ object DexForgeRunner {
             append("REL=\${F#/data/data/$pkg/}; mkdir -p '${target.absolutePath}/\$(dirname \"\$REL\")'; cp -f \"\$F\" '${target.absolutePath}/\$REL' 2>/dev/null; done; ")
             append("chmod -R 755 '${target.absolutePath}' 2>/dev/null; echo VDEX_DONE")
         }
-        val result = RootShell.run(cmd, 120_000L)
+        val result = PrivilegedCommandGuard.runShell(
+            action = "UnpackVdex",
+            command = cmd,
+            timeoutMs = 120_000L,
+            pkg = pkg,
+            description = "提取 VDEX/OAT 编译产物"
+        )
         log.raw(result.output.takeLast(600))
         return DexForgeResult(
             ok = result.exitCode == 0,
@@ -555,7 +579,13 @@ object DexForgeRunner {
             append("[ -f \"\$S\" ] && cp -f \"\$S\" '${runtimeSo.absolutePath}/\$(basename \"\$S\")' 2>/dev/null; done; ")
             append("chmod -R 755 '${File(outDir, "so").absolutePath}' 2>/dev/null; echo SO_DONE")
         }
-        val shellResult = RootShell.run(cmd, 120_000L)
+        val shellResult = PrivilegedCommandGuard.runShell(
+            action = "UnpackRuntimeSo",
+            command = cmd,
+            timeoutMs = 120_000L,
+            pkg = pkg,
+            description = "复制运行时 maps 中的 native SO"
+        )
         log.raw(shellResult.output.takeLast(600))
         val mapsSo = collectFiles(outDir, listOf("so"))
         if (UnpackEngine.isRootReady() && mapsSo.isEmpty() && (ebpfSoRecommended(packers) || request.dumpSo)) {

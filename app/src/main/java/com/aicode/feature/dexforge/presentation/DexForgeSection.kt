@@ -61,6 +61,7 @@ import com.aicode.feature.dexforge.domain.DexForgeUpstreamResult
 import com.aicode.feature.dexforge.domain.PackerCatalogEntry
 import com.aicode.feature.dexforge.domain.ScriptCatalogEntry
 import com.aicode.feature.dexforge.domain.TerminalRuntime
+import com.aicode.feature.agent.domain.tool.PrivilegedCommandGuard
 import com.aicode.feature.root.domain.RootDeviceStatus
 import com.aicode.feature.root.domain.RootShell
 import com.aicode.feature.unpack.UnpackEngine
@@ -282,7 +283,13 @@ fun DexForgeSection() {
         scope.launch {
             busyLabel = "隐藏检测"
             val verb = if (add) "add" else "rm"
-            val output = RootShell.run("magisk --denylist $verb $pkg", 10_000L)
+            val output = PrivilegedCommandGuard.runShell(
+                action = "DenyList",
+                command = "magisk --denylist $verb $pkg",
+                timeoutMs = 10_000L,
+                pkg = pkg,
+                description = "工作台 Magisk DenyList 更新"
+            )
             antiNote = "命令：magisk --denylist $verb $pkg\n退出码：${output.exitCode}\n${output.output.ifBlank { "无输出" }}"
             busyLabel = ""
         }

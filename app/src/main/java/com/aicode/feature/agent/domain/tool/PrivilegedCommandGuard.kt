@@ -14,7 +14,8 @@ import kotlinx.serialization.json.longOrNull
 object PrivilegedCommandGuard {
     private const val TAG = "PrivilegedCommandGuard"
     private const val DEFAULT_TIMEOUT_MS = 10_000L
-    private const val MAX_TIMEOUT_MS = 30_000L
+    private const val MIN_TIMEOUT_MS = 1_000L
+    private const val MAX_TIMEOUT_MS = 180_000L
     private val PACKAGE_REGEX = Regex("^[A-Za-z0-9_.]+$")
 
     fun requirePackage(raw: String?): String {
@@ -28,7 +29,7 @@ object PrivilegedCommandGuard {
 
     fun resolveTimeoutMs(args: Map<String, JsonElement>): Long {
         val seconds = args["timeout"]?.jsonPrimitive?.longOrNull ?: DEFAULT_TIMEOUT_MS / 1000L
-        return (seconds.coerceIn(1L, MAX_TIMEOUT_MS / 1000L) * 1000L)
+        return (seconds.coerceIn(MIN_TIMEOUT_MS / 1000L, MAX_TIMEOUT_MS / 1000L) * 1000L)
     }
 
     suspend fun runRoot(
@@ -37,12 +38,27 @@ object PrivilegedCommandGuard {
         command: String,
         timeoutMs: Long,
         description: String
+    ): RootRunResult = runShell(action, command, timeoutMs, pkg, description)
+
+    /**
+     * 统一特权 shell 执行入口：记录动作、目标包名、超时、退出码和输出体量。
+     * eBPF、Frida、DenyList、诊断命令等 Root 路径都应经过这里，避免各自重复实现超时/日志/错误分类。
+     */
+    suspend fun runShell(
+        action: String,
+        command: String,
+        timeoutMs: Long,
+        pkg: String? = null,
+        description: String = ""
     ): RootRunResult {
-        FileLogger.d(TAG, "$action | pkg=$pkg | $description | timeout=${timeoutMs}ms")
-        val result = RootShell.run(command, timeoutMs)
+        if (command.isBlank()) throw IllegalArgumentException("特权命令不能为空")
+        val normalizedTimeout = timeoutMs.coerceIn(MIN_TIMEOUT_MS, MAX_TIMEOUT_MS)
+        val target = pkg?.let { " pkg=$it" }.orEmpty()
+        FileLogger.d(TAG, "$action$target | $description | timeout=${normalizedTimeout}ms")
+        val result = RootShell.run(command, normalizedTimeout)
         FileLogger.v(
             TAG,
-            "$action | pkg=$pkg | exit=${result.exitCode} | output=${result.output.length} chars"
+            "$action$target | exit=${result.exitCode} | output=${result.output.length} chars"
         )
         return result
     }

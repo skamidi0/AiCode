@@ -301,6 +301,16 @@ android {
         unitTests.isIncludeAndroidResources = true
     }
 
+    // 单测按类隔离 JVM：避免前序测试遗留的协程线程、MockK 代理或 Robolectric 状态串到后续类，
+    // 降低全量调度压力下的偶发失败；定向测试与 Debug APK 构建不受 R8/release 配置影响。
+    tasks.withType<Test>().configureEach {
+        forkEvery = 1
+        maxHeapSize = "1g"
+        testLogging {
+            events("passed", "skipped", "failed")
+        }
+    }
+
     // 迁移测试（MigrationTestHelper）在 Robolectric 下从合并后的 assets 读 Room 导出的 schema，
     // 路径为 <databaseClass 全限定名>/<version>.json；AGP 不会把 unit test sourceSet 的 assets
     // 合并进 Robolectric 的 assets（test_config.properties 指向 mergeUniversalDebugAssets），
