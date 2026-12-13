@@ -25,7 +25,8 @@ class DexForgeTool @Inject constructor(
     override val name = "DexForgeDump"
 
     override val description =
-        "DEXFORGE Root 内存/目录 DEX 脱壳工具；AUTO 根据壳特征、Root/资产状态和已有产物选择 eBPF uprobe、内存映射或深度扫描，" +
+        "DEXFORGE Root 内存/目录 DEX 脱壳运行入口。调用前先用 DexForgeControl 的 help 查看工具目录，再用 status/inspect 确认 Root、eBPF、Frida 和壳特征。" +
+            "AUTO 根据壳特征、Root/资产状态和已有产物选择 eBPF uprobe、内存映射或深度扫描，" +
             "eBPFDexDumper 仅在指令抽取特征命中时作为首选候选；frida 检测设备上已存在的 frida-server/CLI/inject 并推送内置脚本；eBPF、Frida 无产物时回退 Root 内存雕刻。" +
             "ebpf/mapping/deep/files/vdex/so/frida 需要 Root；apk 仅为免 Root 备用静态提取，加固样本通常只能拿到壳 DEX，" +
             "不适合作为主力脱壳。返回输出目录、DEX/SO 文件清单、SHA-256、壳特征与运行日志。目标应是自己拥有或已授权的样本。"

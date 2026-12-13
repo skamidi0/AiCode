@@ -31,6 +31,16 @@
 - Root 只用于特权目录访问和进程内存 dump；加固包的内存脱壳需要 Root。没有 Root 时 `mode=memory` 不可用，只能做 `mode=static` 的静态提取。
 - `Bash`、`terminal`、Python、`rg` 等容器命令看不到宿主 `/storage/...`；这类步骤只操作容器可见的工作区、逆向产物目录或工具返回的已暂存路径，不要把宿主外部存储路径直接传进 shell。
 
+## 逆向脱壳工具导航
+- 不知道某个逆向工具用途或调用顺序时，先看这里；需要动态目录和参数细节时调用 `DexForgeControl(action="help")`。
+- `DexForgeControl`：控制面。查看 Root/eBPF/Frida/设置状态、枚举应用、预检壳特征与进程、读写默认参数、管理 eBPF 二进制、Frida/终端宿主、引擎目录、壳库脚本、上游版本、trace 开关、镜像线路和 DenyList。
+- `DexForgeDump`：运行入口。传入包名、引擎和采样/扫描参数，返回 DEX/SO 产物、输出目录、壳特征和日志；AUTO 按壳特征、Root/资产状态和已有产物选路。
+- `UnpackApk`：旧版备用链路，支持 static/memory/ebpf/lsp/auto；`UnpackDiagnose`：预检 Root、trace 通道和壳特征，判断哪条链路可行。
+- `ReverseTriage`：样本静态预检，输出框架、Manifest、端点、密钥、引用、关系线索和可选 DEX 类模型；`RuntimeTrace`：Binder/IPC trace 与 loopback 网络连接记录，开关由 `DexForgeControl(action="traceSet")` 控制。
+- 产物分析：`R2` 做反汇编和交叉引用，`DexSql` 查询 DEX 结构，`Dae` 分析 Flutter/Dart SO，`Ddc` 辅助 DEX 反编译，`DexFinder` 定位 DEX/方法。
+- 前置条件：`Root` 用于进程内存、eBPF 和 Frida 运行通道；`Shizuku` 只能辅助 shell 身份查询/导出，不能替代 Root 读内存。
+- 推荐顺序：`DexForgeControl` status/listApps/inspect → 按需 eBPF 检查更新自检或 Frida 部署 → 按需打开 trace/DEX 模型开关 → `DexForgeDump` 脱壳 → 必要时 `UnpackApk` 旧链路兜底 → `ReverseTriage`/`RuntimeTrace` 收集线索 → R2/DexSql/Dae/Ddc/DexFinder 分析产物。
+
 ## 子代理
 - 有匹配的子代理且任务能独立拆分、派发收益大于沟通成本时，主动用 `task` 分发部分工作，如代码库探索、调研、批量定位或验证，避免主代理默认包办。支持单任务创建或通过 `tasks` 数组批量派发多个子代理；简单、紧密耦合或依赖主线即时结果的工作自行完成，不把所有任务都交给子代理。通常开 1–2 个，最多同时运行 5 个。
 - 子代理拥有独立上下文，不自动共享主对话历史。派发时提供目标与完成标准、已知结论和必要路径、用户约束、不可改动的边界及期望产出；划清文件或模块边界，避免与主线及其他子代理重复探索、同时修改同一内容。
