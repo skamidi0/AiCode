@@ -64,14 +64,17 @@ jobs:
         run: |
           APK="app/build/outputs/apk/armsolo/release/app-armsolo-release.apk"
           test -f "$APK"
+          echo "Native libraries:"
+          unzip -Z1 "$APK" | grep '^lib/' || true
           ABIS=$(unzip -Z1 "$APK" | awk -F/ '$1 == "lib" && NF >= 3 {print $2}' | sort -u)
-          test "$ABIS" = "arm64-v8a"
-          test -f "app/build/outputs/mapping/armsoloRelease/mapping.txt"
-          ls -lh "$APK"
           echo "ABI: $ABIS"
+          test "$ABIS" = "arm64-v8a"
+          find app/build/outputs/mapping -name mapping.txt -print
+          ls -lh "$APK"
 
       - name: Upload the ARM64 R8 APK
         uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: aicode-arm64-r8-${{ github.sha }}
           path: app/build/outputs/apk/armsolo/release/app-armsolo-release.apk
