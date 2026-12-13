@@ -58,6 +58,23 @@ class DexForgeSettingsRepository(context: Context) {
         get() = prefs.getString(KEY_FRIDA_DOWNLOAD_SOURCE, DexForgeFridaEngine.DOWNLOAD_OFFICIAL).orEmpty().ifBlank { DexForgeFridaEngine.DOWNLOAD_OFFICIAL }
         set(value) = prefs.edit().putString(KEY_FRIDA_DOWNLOAD_SOURCE, value.ifBlank { DexForgeFridaEngine.DOWNLOAD_OFFICIAL }).apply()
 
+    var soFilter: String
+        get() = prefs.getString(KEY_SO_FILTER, "libapp.so").orEmpty()
+        set(value) = prefs.edit().putString(KEY_SO_FILTER, value.trim()).apply()
+
+    var probeMode: String
+        get() = prefs.getString(KEY_PROBE_MODE, "auto").orEmpty().ifBlank { "auto" }
+        set(value) {
+            val normalized = if (value.trim().lowercase() == "uprobe" || value.trim().lowercase() == "maps-only") {
+                value.trim().lowercase()
+            } else "auto"
+            prefs.edit().putString(KEY_PROBE_MODE, normalized).apply()
+        }
+
+    var ebpfMapsFallback: Boolean
+        get() = prefs.getBoolean(KEY_EBPF_MAPS_FALLBACK, true)
+        set(value) = prefs.edit().putBoolean(KEY_EBPF_MAPS_FALLBACK, value).apply()
+
     fun toRequest(packageName: String): DexForgeRequest = DexForgeRequest(
         packageName = packageName,
         engine = DexForgeEngine.fromId(engine),
@@ -70,7 +87,10 @@ class DexForgeSettingsRepository(context: Context) {
         includeSystemApps = includeSystemApps,
         fridaScript = fridaScript,
         strongCapture = strongCapture,
-        pollIntervalMs = pollIntervalMs
+        pollIntervalMs = pollIntervalMs,
+        soFilter = soFilter,
+        probeMode = probeMode,
+        ebpfMapsFallback = ebpfMapsFallback
     )
 
     private companion object {
@@ -87,5 +107,8 @@ class DexForgeSettingsRepository(context: Context) {
         const val KEY_STRONG_CAPTURE = "dexforge_strong_capture"
         const val KEY_POLL_INTERVAL_MS = "dexforge_poll_interval_ms"
         const val KEY_FRIDA_DOWNLOAD_SOURCE = "dexforge_frida_download_source"
+        const val KEY_SO_FILTER = "dexforge_so_filter"
+        const val KEY_PROBE_MODE = "dexforge_probe_mode"
+        const val KEY_EBPF_MAPS_FALLBACK = "dexforge_ebpf_maps_fallback"
     }
 }

@@ -25,9 +25,10 @@ class DexForgeTool @Inject constructor(
     override val name = "DexForgeDump"
 
     override val description =
-        "DEXFORGE Root 内存/目录 DEX 脱壳工具；frida 检测设备上已存在的 frida-server/CLI/inject 并推送内置脚本，" +
-            "Frida 无产物时回退 Root 内存雕刻。mapping/deep/files/vdex/so/frida 需要 Root；apk 仅为免 Root 备用静态提取，" +
-            "加固样本通常只能拿到壳 DEX，不适合作为主力脱壳。返回输出目录、DEX/SO 文件清单、SHA-256、壳特征与运行日志。目标应是自己拥有或已授权的样本。"
+        "DEXFORGE Root 内存/目录 DEX 脱壳工具；eBPFDexDumper 优先通过 uprobe 回填指令抽取壳的 code_item，" +
+            "frida 检测设备上已存在的 frida-server/CLI/inject 并推送内置脚本；eBPF、Frida 无产物时回退 Root 内存雕刻。" +
+            "ebpf/mapping/deep/files/vdex/so/frida 需要 Root；apk 仅为免 Root 备用静态提取，加固样本通常只能拿到壳 DEX，" +
+            "不适合作为主力脱壳。返回输出目录、DEX/SO 文件清单、SHA-256、壳特征与运行日志。目标应是自己拥有或已授权的样本。"
 
     override val capabilities = setOf(ToolCapability.EXECUTE_COMMANDS)
     override val permissionPolicy = ToolPermissionPolicy.ASK
@@ -42,7 +43,7 @@ class DexForgeTool @Inject constructor(
         "engine" to ToolParameter(
             name = "engine",
             type = ParameterType.STRING,
-            description = "auto | mapping | deep | files | vdex | apk | so | frida；apk 是备用静态提取，frida 需要设备已有客户端，默认 auto",
+            description = "auto | ebpf | mapping | deep | files | vdex | apk | so | frida；auto 优先 ebpf，apk 是备用静态提取，frida 需要设备已有客户端，默认 auto",
             required = false
         ),
         "fridaScript" to ToolParameter(
@@ -86,6 +87,24 @@ class DexForgeTool @Inject constructor(
             type = ParameterType.INTEGER,
             description = "单次内存扫描上限 MB，默认 128，范围 16~1024",
             required = false
+        ),
+        "soFilter" to ToolParameter(
+            name = "soFilter",
+            type = ParameterType.STRING,
+            description = "eBPF dumpso 的 SO 名称过滤，默认 libapp.so；留空表示不过滤",
+            required = false
+        ),
+        "probeMode" to ToolParameter(
+            name = "probeMode",
+            type = ParameterType.STRING,
+            description = "eBPF 探测模式：auto（默认）、uprobe、maps-only；内核不支持 uprobe 时可切 maps-only",
+            required = false
+        ),
+        "ebpfMapsFallback" to ToolParameter(
+            name = "ebpfMapsFallback",
+            type = ParameterType.BOOLEAN,
+            description = "eBPF uprobe 无产物时是否回退 maps-only，默认 true",
+            required = false
         )
     )
 
@@ -103,7 +122,10 @@ class DexForgeTool @Inject constructor(
             export = args.booleanOrNull("export") ?: true,
             dumpSo = args.booleanOrNull("dumpSo") ?: false,
             maxScanMb = (args.intOrNull("maxScanMb") ?: 128).coerceIn(16, 1024),
-            fridaScript = args["fridaScript"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            fridaScript = args["fridaScript"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+            soFilter = args["soFilter"]?.jsonPrimitive?.contentOrNull?.trim() ?: "libapp.so",
+            probeMode = normalizeProbeMode(args["probeMode"]?.jsonPrimitive?.contentOrNull),
+            ebpfMapsFallback = args.booleanOrNull("ebpfMapsFallback") ?: true
         )
 
         val result = DexForgeRunner.run(context, request)
@@ -147,4 +169,9 @@ class DexForgeTool @Inject constructor(
     private fun Map<String, JsonElement>.booleanOrNull(key: String): Boolean? =
         this[key]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase()
             ?.let { it == "true" || it == "1" }
+
+    private fun normalizeProbeMode(value: String?): String {
+        val mode = value?.trim()?.lowercase().orEmpty()
+        return if (mode == "uprobe" || mode == "maps-only") mode else "auto"
+    }
 }

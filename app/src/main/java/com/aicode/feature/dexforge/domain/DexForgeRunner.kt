@@ -119,6 +119,7 @@ object DexForgeRunner {
             DexForgeEngine.VDEX -> runVdex(pkg, outDir, request, log)
             DexForgeEngine.SO -> runSo(context, apks, pkg, outDir, request, log)
             DexForgeEngine.FRIDA -> runFrida(context, pkg, outDir, request, rootReady, log)
+            DexForgeEngine.EBPF -> runEbpf(context, pkg, outDir, request, rootReady, log)
         }
 
         val dexFiles = collectFiles(outDir, listOf("dex", "vdex", "odex"))
@@ -291,6 +292,21 @@ object DexForgeRunner {
         )
     }
 
+    private suspend fun runEbpf(
+        context: Context,
+        pkg: String,
+        outDir: File,
+        request: DexForgeRequest,
+        rootReady: Boolean,
+        log: DexForgeRunLog
+    ): DexForgeResult {
+        val ebpf = DexForgeEbpfEngine.dump(context, pkg, outDir, request, log)
+        if (ebpf.ok) return ebpf
+        log.warn("eBPF 未产出，回退 maps / 深度内存扫描与 Root Dumper")
+        val memory = runMemory(context, pkg, outDir, request, rootReady, log)
+        return memory.copy(title = "eBPF 未产出；${memory.title}")
+    }
+
     private suspend fun runStatic(
         context: Context,
         apks: List<File>,
@@ -332,6 +348,12 @@ object DexForgeRunner {
         if (!rootReady) {
             val static = runStatic(context, UnpackEngine.acquireApks(context, pkg), outDir, request, log)
             return static.copy(title = "未 Root，已退回备用静态提取", rootReady = false)
+        }
+
+        if (request.engine == DexForgeEngine.AUTO) {
+            val ebpf = DexForgeEbpfEngine.dump(context, pkg, outDir, request, log)
+            if (ebpf.ok) return ebpf
+            log.warn("AUTO 优先 eBPF 未产出，继续 maps / 深度内存扫描")
         }
 
         val memoryDir = File(outDir, "memory")
@@ -461,7 +483,11 @@ object DexForgeRunner {
         request: DexForgeRequest,
         log: DexForgeRunLog
     ): DexForgeResult {
-        log.info("转储 APK 内 native 库与运行时映射 SO")
+        log.info("转储 APK 内 native 库、eBPF dumpso 与运行时映射 SO")
+        if (UnpackEngine.isRootReady()) {
+            val ebpfSo = DexForgeEbpfEngine.dump(context, pkg, outDir, request.copy(dumpSo = true), log)
+            if (!ebpfSo.ok) log.warn("eBPF dumpso 未产出，继续 APK 与运行时 maps SO 转储")
+        }
         val apkSo = File(outDir, "so/apk")
         apks.forEach { apk ->
             runCatching {
@@ -504,11 +530,22 @@ object DexForgeRunner {
                     name = file.name,
                     sizeBytes = file.length(),
                     sha256 = sha256File(file),
-                    source = dir.name
+                    source = friendlySource(file.parentFile?.name ?: dir.name)
                 )
             }
             .sortedBy { it.relativePath }
             .toList()
+    }
+
+    private fun friendlySource(name: String): String = when (name) {
+        "ebpf" -> "eBPF uprobe / maps-only"
+        "memory" -> "内存 maps 扫描"
+        "apk-static" -> "APK 静态提取"
+        "private-files" -> "私有目录"
+        "vdex-oat" -> "VDEX / OAT"
+        "apk" -> "APK 内置 SO"
+        "runtime" -> "运行时 maps SO"
+        else -> name
     }
 
     private fun writeReport(

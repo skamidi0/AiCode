@@ -228,12 +228,15 @@ object UnpackEngine {
         rounds: Int = 1,
         dumpSo: Boolean = false,
         soFilter: String = "libapp.so",
+        probeMode: String = "auto",
+        mapsFallback: Boolean = true,
         timeoutMs: Long = (durationSeconds + 90).toLong() * rounds.coerceIn(1, 3)
     ): UnpackOutcome = withContext(Dispatchers.IO) {
         val bin = ensureEbpfAsset(context)
             ?: return@withContext UnpackOutcome(false, "eBPF 引擎缺失", "assets/unpack/eBPFDexDumper 不存在")
         outDir.mkdirs()
         val r = rounds.coerceIn(1, 3)
+        val mapsOnlyMode = probeMode.trim().equals("maps-only", ignoreCase = true)
         val out = outDir.absolutePath
         val cmd = buildString {
             append("D=/data/local/tmp/aicode_ebpf; mkdir -p \$D; ")
@@ -242,7 +245,7 @@ object UnpackEngine {
                 append("if [ -z \"\$(pidof $packageName)\" ]; then monkey -p $packageName -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 4; fi; ")
             }
             append("mkdir -p '$out'; cd '$out'; ")
-            for (i in 1..r) {
+            if (!mapsOnlyMode) for (i in 1..r) {
                 append("mkdir -p round$i; ( cd round$i; ")
                 append("\$D/ebpf dump -n $packageName -o '$out/round$i' > '$out/round$i/run.log' 2>&1 & EP=\$!; ")
                 append("echo EBPF_PID=\$EP; sleep $durationSeconds; ")
@@ -266,7 +269,7 @@ object UnpackEngine {
         // eBPF uprobe 在部分 Android 内核/ROM 上会 attach 失败，或者目标壳根本不给
         // ART 解释器执行机会。此时再用 maps-only：不挂 uprobe，只扫目标进程 maps，
         // 至少把已经加载/解密到内存的 DEX 捞出来，避免“root 了但什么都没产出”。
-        if (post.uniqueCount == 0) {
+        if (post.uniqueCount == 0 && mapsFallback) {
             fallbackAttempted = true
             val fallback = RootShell.run(
                 buildString {

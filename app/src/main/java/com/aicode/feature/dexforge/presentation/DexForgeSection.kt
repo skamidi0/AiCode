@@ -45,6 +45,7 @@ import com.aicode.core.theme.Spacing
 import com.aicode.core.ui.SegmentedTabs
 import com.aicode.feature.dexforge.domain.DexForgeAppInfo
 import com.aicode.feature.dexforge.domain.DexForgeCatalog
+import com.aicode.feature.dexforge.domain.DexForgeEbpfEngine
 import com.aicode.feature.dexforge.domain.DexForgeEngine
 import com.aicode.feature.dexforge.domain.DexForgeFridaEngine
 import com.aicode.feature.dexforge.domain.DexForgeFridaEnv
@@ -100,6 +101,10 @@ fun DexForgeSection() {
     var pollIntervalMs by remember { mutableStateOf(settings.pollIntervalMs) }
     var fridaScript by remember { mutableStateOf(settings.fridaScript.ifBlank { DexForgeFridaEngine.SCRIPT_NAMES.first() }) }
     var fridaDownloadSource by remember { mutableStateOf(settings.fridaDownloadSource) }
+    var soFilter by remember { mutableStateOf(settings.soFilter) }
+    var probeMode by remember { mutableStateOf(settings.probeMode) }
+    var ebpfMapsFallback by remember { mutableStateOf(settings.ebpfMapsFallback) }
+    var ebpfStatus by remember { mutableStateOf<DexForgeEbpfEngine.Status?>(null) }
     var fridaEnv by remember { mutableStateOf<DexForgeFridaEnv?>(null) }
     var terminalRuntimes by remember { mutableStateOf<List<TerminalRuntime>>(emptyList()) }
     var detectingFrida by remember { mutableStateOf(false) }
@@ -135,6 +140,11 @@ fun DexForgeSection() {
         terminalRuntimes = DexForgeRunner.inspectTerminalRuntimes(DexForgeTerminalRuntimes.detect(context))
     }
 
+    LaunchedEffect(rootStatus?.ready, probeMode, selectedEngine) {
+        if (selectedEngine != DexForgeEngine.EBPF) return@LaunchedEffect
+        ebpfStatus = DexForgeEbpfEngine.status(context, rootStatus?.ready == true, probeMode)
+    }
+
     LaunchedEffect(rootStatus?.ready, selectedEngine) {
         if (rootStatus?.ready != true || selectedEngine != DexForgeEngine.FRIDA) return@LaunchedEffect
         if (fridaEnv != null || detectingFrida) return@LaunchedEffect
@@ -158,6 +168,9 @@ fun DexForgeSection() {
         settings.fridaDownloadSource = fridaDownloadSource
         settings.strongCapture = strongCapture
         settings.pollIntervalMs = pollIntervalMs
+        settings.soFilter = soFilter
+        settings.probeMode = probeMode
+        settings.ebpfMapsFallback = ebpfMapsFallback
     }
 
     fun refreshTarget() {
@@ -218,7 +231,10 @@ fun DexForgeSection() {
                 includeSystemApps = includeSystem,
                 fridaScript = fridaScript,
                 strongCapture = strongCapture,
-                pollIntervalMs = pollIntervalMs
+                pollIntervalMs = pollIntervalMs,
+                soFilter = soFilter,
+                probeMode = probeMode,
+                ebpfMapsFallback = ebpfMapsFallback
             )
             result = DexForgeRunner.run(context, request)
             fridaEnv = result?.fridaEnv ?: fridaEnv
@@ -411,7 +427,7 @@ fun DexForgeSection() {
     @Composable
     fun EnginePanel() {
         Text(
-            "8 条内置引擎链路：内存映射、深度匿名内存、私有目录、VDEX/OAT、静态备用、SO 转储与 Frida Hook。",
+            "9 条内置引擎链路：eBPF uprobe、内存映射、深度匿名内存、私有目录、VDEX/OAT、静态备用、SO 转储与 Frida Hook。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -435,6 +451,17 @@ fun DexForgeSection() {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
+        }
+        ebpfStatus?.let { status ->
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs), modifier = Modifier.fillMaxWidth()) {
+                HorizontalDivider()
+                Text(
+                    "eBPFDexDumper：已安装 ${status.installedVersion} · 内置 ${status.bundledVersion} · 资产${if (status.assetPresent) "就绪" else "缺失"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(status.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -617,6 +644,30 @@ fun DexForgeSection() {
         SettingSwitch(title = "导出产物到应用外部私有目录", checked = export, onChange = { export = it })
         SettingSwitch(title = "同时转储 native .so", checked = dumpSo, onChange = { dumpSo = it })
         SettingSwitch(title = "应用列表显示系统应用", checked = includeSystem, onChange = { includeSystem = it })
+
+        HorizontalDivider()
+        Text("eBPFDexDumper", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        OutlinedTextField(
+            value = soFilter,
+            onValueChange = { soFilter = it },
+            label = { Text("SO 名称过滤（dumpso）") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            listOf("auto" to "自动", "uprobe" to "uprobe", "maps-only" to "maps-only").forEach { (mode, label) ->
+                FilterChip(
+                    selected = probeMode == mode,
+                    enabled = busyLabel.isBlank(),
+                    onClick = {
+                        probeMode = mode
+                        saveSettings()
+                    },
+                    label = { Text(label) }
+                )
+            }
+        }
+        SettingSwitch(title = "uprobe 无产物时回退 maps-only", checked = ebpfMapsFallback, onChange = { ebpfMapsFallback = it })
 
         HorizontalDivider()
         Text("对抗检测", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -1318,7 +1369,7 @@ private fun ResultPanel(result: DexForgeResult) {
             Text("DEX 产物", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
             result.dexFiles.take(20).forEach {
                 Text(
-                    "· ${it.relativePath}（${it.sizeBytes / 1024} KB · ${it.sha256.take(12)}…）",
+                    "· ${it.relativePath}（${it.source} · ${it.sizeBytes / 1024} KB · ${it.sha256.take(12)}…）",
                     style = MaterialTheme.typography.bodySmall
                 )
             }
@@ -1327,7 +1378,7 @@ private fun ResultPanel(result: DexForgeResult) {
             Text("SO 产物", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
             result.soFiles.take(20).forEach {
                 Text(
-                    "· ${it.relativePath}（${it.sizeBytes / 1024} KB · ${it.sha256.take(12)}…）",
+                    "· ${it.relativePath}（${it.source} · ${it.sizeBytes / 1024} KB · ${it.sha256.take(12)}…）",
                     style = MaterialTheme.typography.bodySmall
                 )
             }

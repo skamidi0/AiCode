@@ -45,6 +45,10 @@ enum class DexForgeEngine(
     FRIDA(
         "frida", "Frida 脚本", true, true,
         "检测 frida-server / CLI / frida-inject，推送内置脚本并 Hook ClassLoader；Frida 客户端不可用时回退 Root 内存引擎。"
+    ),
+    EBPF(
+        "ebpf", "eBPF uprobe 采样", true, true,
+        "复用 eBPFDexDumper：挂 ART uprobe 记录已执行方法并回填 DEX code_item；attach 失败或无产物时可回退 maps-only 与内存扫描。"
     );
 
     companion object {
@@ -95,7 +99,10 @@ data class DexForgeRequest(
     val includeSystemApps: Boolean = false,
     val fridaScript: String = "01_universal_dexdump.js",
     val strongCapture: Boolean = true,
-    val pollIntervalMs: Int = 800
+    val pollIntervalMs: Int = 800,
+    val soFilter: String = "libapp.so",
+    val probeMode: String = "auto",
+    val ebpfMapsFallback: Boolean = true
 )
 
 data class DexForgeFridaEnv(

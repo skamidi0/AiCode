@@ -36,11 +36,11 @@ object DexForgeCatalog {
             enterprise = true,
             protections = listOf("DEX 加密", "SO 壳", "VMP", "反调试", "签名校验", "完整性校验"),
             dexLocation = "libjiagu 在 native 层解密，把 DEX 放进匿名内存（常见 [anon:dalvik-DEX data]）；部分版本先落盘到私有目录再 mmap。解密延迟触发，启动后需要多等几秒。",
-            chain = listOf("内存映射", "深度扫描", "私有目录", "VDEX"),
+            chain = listOf("eBPF uprobe", "内存映射", "深度扫描", "私有目录", "VDEX"),
             script = "03_packer_360.js",
-            engineId = DexForgeEngine.DEEP.id,
+            engineId = DexForgeEngine.EBPF.id,
             waitBonusSec = 4,
-            note = "多进程与延迟解密很常见；建议智能一键并保留二次扫描，VMP 方法体需要单独逆向。",
+            note = "360 常见 code_item 抽取；优先 eBPF uprobe 回填已执行方法，attach 失败后再走内存映射、深度扫描与私有目录，VMP 方法体需要单独逆向。",
             evidence = listOf("libjiagu", "libjiagu_art", "libjiagu_x86", "libprotectclass")
         ),
         PackerCatalogEntry(
@@ -81,11 +81,11 @@ object DexForgeCatalog {
             enterprise = true,
             protections = listOf("DEX 加密", "SO 壳", "反调试"),
             dexLocation = "libexec / libexecmain 在 native 层还原 DEX，常见匿名 Dalvik 段；部分样本把缓存 DEX 写到私有目录。",
-            chain = listOf("内存映射", "深度扫描", "私有目录"),
+            chain = listOf("eBPF uprobe", "内存映射", "深度扫描", "私有目录"),
             script = "06_vendor_stub.js",
-            engineId = DexForgeEngine.DEEP.id,
+            engineId = DexForgeEngine.EBPF.id,
             waitBonusSec = 3,
-            note = "启动后等待 Stub 完成解密，再做增量扫描；不要只依赖首轮 maps。",
+            note = "启动后等待 Stub 完成解密；指令抽取方法优先由 eBPF uprobe 回填，无产物时再做增量 maps 扫描，不要只依赖首轮 maps。",
             evidence = listOf("libexec.so", "libexecmain", "ijiami.dat", "ijiami")
         ),
         PackerCatalogEntry(
