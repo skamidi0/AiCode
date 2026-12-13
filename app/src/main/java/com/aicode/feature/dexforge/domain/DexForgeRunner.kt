@@ -71,7 +71,8 @@ object DexForgeRunner {
         }
 
     suspend fun setupFrida(context: Context) = withContext(Dispatchers.IO) {
-        DexForgeFridaEngine.setup(context)
+        val source = DexForgeSettingsRepository(context).fridaDownloadSource
+        DexForgeFridaEngine.setup(context, downloadSource = source)
     }
 
     suspend fun run(context: Context, request: DexForgeRequest): DexForgeResult = withContext(Dispatchers.IO) {
@@ -185,6 +186,7 @@ object DexForgeRunner {
         }
 
         val env = DexForgeFridaEngine.ensureServer(detected)
+        DexForgeFridaEngine.prepareBinary(env.injectPath)
         if (!env.running) {
             return DexForgeResult(
                 ok = false,

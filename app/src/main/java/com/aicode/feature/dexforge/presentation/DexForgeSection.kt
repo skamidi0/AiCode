@@ -99,6 +99,7 @@ fun DexForgeSection() {
     var strongCapture by remember { mutableStateOf(settings.strongCapture) }
     var pollIntervalMs by remember { mutableStateOf(settings.pollIntervalMs) }
     var fridaScript by remember { mutableStateOf(settings.fridaScript.ifBlank { DexForgeFridaEngine.SCRIPT_NAMES.first() }) }
+    var fridaDownloadSource by remember { mutableStateOf(settings.fridaDownloadSource) }
     var fridaEnv by remember { mutableStateOf<DexForgeFridaEnv?>(null) }
     var terminalRuntimes by remember { mutableStateOf<List<TerminalRuntime>>(emptyList()) }
     var detectingFrida by remember { mutableStateOf(false) }
@@ -154,6 +155,7 @@ fun DexForgeSection() {
         settings.includeSystemApps = includeSystem
         settings.maxScanMb = maxScanMb
         settings.fridaScript = fridaScript
+        settings.fridaDownloadSource = fridaDownloadSource
         settings.strongCapture = strongCapture
         settings.pollIntervalMs = pollIntervalMs
     }
@@ -487,6 +489,26 @@ fun DexForgeSection() {
                     })
                 }
                 OutlinedButton(onClick = { activeTab = DexForgeTab.SETTINGS }) { Text("部署说明") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                FilterChip(
+                    selected = fridaDownloadSource == DexForgeFridaEngine.DOWNLOAD_OFFICIAL,
+                    enabled = !fridaSetupBusy,
+                    onClick = {
+                        fridaDownloadSource = DexForgeFridaEngine.DOWNLOAD_OFFICIAL
+                        saveSettings()
+                    },
+                    label = { Text("官方 GitHub") }
+                )
+                FilterChip(
+                    selected = fridaDownloadSource == DexForgeFridaEngine.DOWNLOAD_MIRROR,
+                    enabled = !fridaSetupBusy,
+                    onClick = {
+                        fridaDownloadSource = DexForgeFridaEngine.DOWNLOAD_MIRROR
+                        saveSettings()
+                    },
+                    label = { Text("项目镜像") }
+                )
             }
             val installedRuntimes = terminalRuntimes.filter { it.installed }
             val deployedRuntime = installedRuntimes.firstOrNull { it.hasHost || it.hasTerminalClient }

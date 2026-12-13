@@ -2,6 +2,7 @@ package com.aicode.feature.dexforge.domain
 
 import android.content.Context
 import android.os.Build
+import com.aicode.feature.reverse.ReverseDownloadSettingsRepository
 import com.aicode.feature.root.domain.RootShell
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -22,6 +23,8 @@ object DexForgeFridaEngine {
     private const val RELEASE_DOWNLOAD_BASE = "https://github.com/frida/frida/releases/download"
     const val BUNDLED_FRIDA_VERSION = "17.31.1"
     private const val BUNDLED_ARCH = "arm64"
+    const val DOWNLOAD_OFFICIAL = "official"
+    const val DOWNLOAD_MIRROR = "mirror"
 
     /** 按 kind / 版本 / 架构生成官方 Release 资产地址；版本或架构为空时回退到默认 arm64 版本。 */
     fun releaseAssetUrl(kind: String, version: String, arch: String): String {
@@ -72,11 +75,11 @@ object DexForgeFridaEngine {
     fun isValidScript(name: String): Boolean = name.trim() in SCRIPT_NAMES
 
     suspend fun detect(): DexForgeFridaEnv = withContext(Dispatchers.IO) {
-        val discovered = discoverTermuxBinaries()
-        val serverPath = firstExecutable(SERVER_CANDIDATES).ifBlank { discovered["frida-server"].orEmpty() }
-        val cliPath = firstExecutable(CLI_CANDIDATES).ifBlank { discovered["frida"].orEmpty() }
-        val injectPath = firstExecutable(INJECT_CANDIDATES).ifBlank { discovered["frida-inject"].orEmpty() }
-        val hostPythonPath = firstExecutable(PYTHON_CANDIDATES).ifBlank { discovered["python3"].orEmpty() }
+        val discovered = discoverInstalledBinaries()
+        val serverPath = firstExisting(SERVER_CANDIDATES).ifBlank { discovered["frida-server"].orEmpty() }
+        val cliPath = firstExisting(CLI_CANDIDATES).ifBlank { discovered["frida"].orEmpty() }
+        val injectPath = firstExisting(INJECT_CANDIDATES).ifBlank { discovered["frida-inject"].orEmpty() }
+        val hostPythonPath = firstExisting(PYTHON_CANDIDATES).ifBlank { discovered["python3"].orEmpty() }
         val running = RootShell.run(
             "ps -A -o NAME 2>/dev/null | grep -i frida | grep -v grep",
             10_000L
@@ -104,10 +107,10 @@ object DexForgeFridaEngine {
             runtimes.map { runtime ->
                 if (!runtime.installed || runtime.dataDir.isBlank()) return@map runtime
                 val binDir = "${runtime.dataDir}/files/usr/bin"
-                val pythonPath = firstExecutable(listOf("$binDir/python3"))
-                val serverPath = firstExecutable(listOf("$binDir/frida-server"))
-                val cliPath = firstExecutable(listOf("$binDir/frida"))
-                val injectPath = firstExecutable(listOf("$binDir/frida-inject"))
+                val pythonPath = firstExisting(listOf("$binDir/python3"))
+                val serverPath = firstExisting(listOf("$binDir/frida-server"))
+                val cliPath = firstExisting(listOf("$binDir/frida"))
+                val injectPath = firstExisting(listOf("$binDir/frida-inject"))
                 runtime.copy(
                     hostPythonPath = pythonPath,
                     hostVersion = fridaPythonVersion(pythonPath),
@@ -120,6 +123,7 @@ object DexForgeFridaEngine {
 
     suspend fun ensureServer(env: DexForgeFridaEnv): DexForgeFridaEnv {
         if (!env.hasServer || env.running) return env
+        chmodBinary(env.serverPath)
         RootShell.run("nohup ${quote(env.serverPath)} -D >/dev/null 2>&1 &", 10_000L)
         repeat(8) {
             val output = RootShell.run(
@@ -136,7 +140,11 @@ object DexForgeFridaEngine {
      * 小白向导：识别 ABI/架构与 server 版本，从官方 Release 下载匹配的 frida-inject；
      * server 缺失时同时下载 frida-server，放入 /data/local/tmp 后复测环境。
      */
-    suspend fun setup(context: Context, installMissingServer: Boolean = true): DexForgeFridaSetupResult =
+    suspend fun setup(
+        context: Context,
+        installMissingServer: Boolean = true,
+        downloadSource: String = DOWNLOAD_OFFICIAL
+    ): DexForgeFridaSetupResult =
         withContext(Dispatchers.IO) {
             val logs = mutableListOf<String>()
             fun log(line: String) = logs.add(line)
@@ -166,9 +174,22 @@ object DexForgeFridaEngine {
             }
 
             val releaseUrl = "$RELEASE_PAGE_BASE/$selectedVersion"
-            var serverUrl = releaseAssetUrl("frida-server", selectedVersion, arch)
-            var injectUrl = releaseAssetUrl("frida-inject", selectedVersion, arch)
+            val mirrorRepository = ReverseDownloadSettingsRepository(context)
+            fun resolveUrl(originalUrl: String): Pair<String, String> {
+                if (downloadSource != DOWNLOAD_MIRROR) return originalUrl to "官方 GitHub"
+                val mirror = mirrorRepository.load().activeMirror()
+                return if (mirror != null) mirror.buildUrl(originalUrl) to mirror.name else originalUrl to "官方 GitHub"
+            }
+            val officialServerUrl = releaseAssetUrl("frida-server", selectedVersion, arch)
+            val officialInjectUrl = releaseAssetUrl("frida-inject", selectedVersion, arch)
+            val (resolvedServerUrl, serverSourceLabel) = resolveUrl(officialServerUrl)
+            val (resolvedInjectUrl, injectSourceLabel) = resolveUrl(officialInjectUrl)
+            var serverUrl = resolvedServerUrl
+            var injectUrl = resolvedInjectUrl
+            log("下载源：$serverSourceLabel${if (downloadSource == DOWNLOAD_MIRROR) "（项目镜像）" else "（官方 GitHub）"}")
             var current = env
+
+            listOf(current.serverPath, current.injectPath).forEach { chmodBinary(it) }
 
             val serverMismatch = current.hasServer && !versionMatches(current.serverPath, selectedVersion)
             if (installMissingServer && (!current.hasServer || serverMismatch)) {
@@ -187,10 +208,10 @@ object DexForgeFridaEngine {
                 )
                 val serverAsset = bundledServer ?: downloadAsset(
                     kind = "frida-server",
-                    version = selectedVersion,
                     arch = arch,
                     workDir = serverWorkDir,
-                    logs = logs
+                    logs = logs,
+                    url = resolvedServerUrl
                 ) ?: return@withContext failure(
                     title = "frida-server 准备失败",
                     detail = "frida-server 官方下载不可达；请检查网络，或手动从 $releaseUrl 下载 frida-server-$selectedVersion-android-$arch.xz。",
@@ -229,10 +250,10 @@ object DexForgeFridaEngine {
                 val bundledInject = releaseBundledInject(context, arch, selectedVersion, logs)
                 val injectAsset = bundledInject ?: downloadAsset(
                     kind = "frida-inject",
-                    version = selectedVersion,
                     arch = arch,
                     workDir = injectWorkDir,
-                    logs = logs
+                    logs = logs,
+                    url = resolvedInjectUrl
                 ) ?: return@withContext failure(
                     title = "frida-inject 释放失败",
                     detail = "frida-inject 官方下载不可达；可手动从 $releaseUrl 下载 frida-inject-$selectedVersion-android-$arch.xz。",
@@ -344,19 +365,21 @@ object DexForgeFridaEngine {
         RootShell.run(command, timeoutMs).output
     }
 
-    private suspend fun firstExecutable(paths: List<String>): String {
+    private suspend fun firstExisting(paths: List<String>): String {
         paths.forEach { path ->
-            val result = RootShell.run("[ -x ${quote(path)} ] && echo YES", 8_000L)
+            val result = RootShell.run("[ -e ${quote(path)} ] && echo YES", 8_000L)
             if (result.output.contains("YES")) return path
         }
         return ""
     }
 
-    private suspend fun discoverTermuxBinaries(): Map<String, String> = withContext(Dispatchers.IO) {
+    private suspend fun discoverInstalledBinaries(): Map<String, String> = withContext(Dispatchers.IO) {
         val command = buildString {
             append("for d in /data/data/*/files/usr/bin; do ")
             append("[ -d \"\$d\" ] || continue; ")
-            append("for n in frida-server frida frida-inject python3; do p=\"\$d/\$n\"; [ -x \"\$p\" ] && echo \"\$n \$p\"; done; done")
+            append("for n in frida-server frida frida-inject python3; do p=\"\$d/\$n\"; [ -e \"\$p\" ] && echo \"\$n \$p\"; done; done; ")
+            append("for f in /data/local/tmp/frida-server* /data/local/tmp/re.frida.server* /data/local/tmp/frida-inject* /data/local/tmp/frida; do ")
+            append("[ -e \"\$f\" ] || continue; case \"\$f\" in *frida-server*|*re.frida.server*) echo \"frida-server \$f\";; *frida-inject*) echo \"frida-inject \$f\";; *) echo \"frida \$f\";; esac; done")
         }
         RootShell.run(command, 10_000L).output.lineSequence()
             .mapNotNull { line ->
@@ -373,6 +396,16 @@ object DexForgeFridaEngine {
             ?.split(Regex("\\s+"))
             ?.firstOrNull { it.matches(Regex("\\d.*")) }
             .orEmpty()
+    }
+
+    suspend fun prepareBinary(path: String) = chmodBinary(path)
+
+    private suspend fun chmodBinary(path: String) {
+        if (path.isBlank()) return
+        RootShell.run(
+            "chmod 755 ${quote(path)} && restorecon ${quote(path)} 2>/dev/null; [ -x ${quote(path)} ] && echo CHMOD_OK",
+            10_000L
+        )
     }
 
     private suspend fun versionMatches(path: String, expectedVersion: String): Boolean {
@@ -413,15 +446,14 @@ object DexForgeFridaEngine {
 
     private suspend fun downloadAsset(
         kind: String,
-        version: String,
         arch: String,
         workDir: File,
-        logs: MutableList<String>
+        logs: MutableList<String>,
+        url: String
     ): Pair<File, String>? = withContext(Dispatchers.IO) {
         runCatching {
             workDir.mkdirs()
-            val asset = "$kind-$version-android-$arch.xz"
-            val url = "$RELEASE_DOWNLOAD_BASE/$version/$asset"
+            val asset = url.substringAfterLast('/')
             logs.add("下载地址：$url")
             val bytes = httpGet(url)
             val compressed = File(workDir, asset)

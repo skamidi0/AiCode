@@ -54,6 +54,10 @@ class DexForgeSettingsRepository(context: Context) {
         get() = prefs.getInt(KEY_POLL_INTERVAL_MS, 800).coerceIn(0, 10_000)
         set(value) = prefs.edit().putInt(KEY_POLL_INTERVAL_MS, value.coerceIn(0, 10_000)).apply()
 
+    var fridaDownloadSource: String
+        get() = prefs.getString(KEY_FRIDA_DOWNLOAD_SOURCE, DexForgeFridaEngine.DOWNLOAD_OFFICIAL).orEmpty().ifBlank { DexForgeFridaEngine.DOWNLOAD_OFFICIAL }
+        set(value) = prefs.edit().putString(KEY_FRIDA_DOWNLOAD_SOURCE, value.ifBlank { DexForgeFridaEngine.DOWNLOAD_OFFICIAL }).apply()
+
     fun toRequest(packageName: String): DexForgeRequest = DexForgeRequest(
         packageName = packageName,
         engine = DexForgeEngine.fromId(engine),
@@ -82,5 +86,6 @@ class DexForgeSettingsRepository(context: Context) {
         const val KEY_FRIDA_SCRIPT = "dexforge_frida_script"
         const val KEY_STRONG_CAPTURE = "dexforge_strong_capture"
         const val KEY_POLL_INTERVAL_MS = "dexforge_poll_interval_ms"
+        const val KEY_FRIDA_DOWNLOAD_SOURCE = "dexforge_frida_download_source"
     }
 }
