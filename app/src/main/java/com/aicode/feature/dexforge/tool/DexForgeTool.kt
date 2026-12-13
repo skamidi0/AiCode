@@ -25,8 +25,8 @@ class DexForgeTool @Inject constructor(
     override val name = "DexForgeDump"
 
     override val description =
-        "DEXFORGE Root 内存/目录 DEX 脱壳工具；eBPFDexDumper 优先通过 uprobe 回填指令抽取壳的 code_item，" +
-            "frida 检测设备上已存在的 frida-server/CLI/inject 并推送内置脚本；eBPF、Frida 无产物时回退 Root 内存雕刻。" +
+        "DEXFORGE Root 内存/目录 DEX 脱壳工具；AUTO 根据壳特征、Root/资产状态和已有产物选择 eBPF uprobe、内存映射或深度扫描，" +
+            "eBPFDexDumper 仅在指令抽取特征命中时作为首选候选；frida 检测设备上已存在的 frida-server/CLI/inject 并推送内置脚本；eBPF、Frida 无产物时回退 Root 内存雕刻。" +
             "ebpf/mapping/deep/files/vdex/so/frida 需要 Root；apk 仅为免 Root 备用静态提取，加固样本通常只能拿到壳 DEX，" +
             "不适合作为主力脱壳。返回输出目录、DEX/SO 文件清单、SHA-256、壳特征与运行日志。目标应是自己拥有或已授权的样本。"
 
@@ -43,7 +43,7 @@ class DexForgeTool @Inject constructor(
         "engine" to ToolParameter(
             name = "engine",
             type = ParameterType.STRING,
-            description = "auto | ebpf | mapping | deep | files | vdex | apk | so | frida；auto 优先 ebpf，apk 是备用静态提取，frida 需要设备已有客户端，默认 auto",
+            description = "auto | ebpf | mapping | deep | files | vdex | apk | so | frida；auto 按壳特征和运行状态选择 ebpf/mapping/deep，apk 是备用静态提取，frida 需要设备已有客户端，默认 auto",
             required = false
         ),
         "fridaScript" to ToolParameter(
@@ -144,6 +144,9 @@ class DexForgeTool @Inject constructor(
     private fun formatResult(result: com.aicode.feature.dexforge.domain.DexForgeResult): String = buildString {
         appendLine("DEXFORGE 脱壳完成")
         appendLine("引擎：${result.engineLabel}")
+        if (result.selectionReason.isNotBlank()) {
+            appendLine("选路：${result.selectedEngineId.ifBlank { result.engineLabel }} · ${result.selectionReason}")
+        }
         appendLine("Root：${if (result.rootReady) "已就绪" else "未使用/未就绪"}")
         result.outDir?.let { appendLine("输出目录：$it") }
         result.exportedDir?.let { appendLine("外部副本：$it") }

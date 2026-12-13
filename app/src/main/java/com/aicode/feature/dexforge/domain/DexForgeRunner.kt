@@ -25,6 +25,32 @@ object DexForgeRunner {
 
     private const val MAX_REPORT_LINES = 300
 
+    private data class EngineChoice(val engine: DexForgeEngine, val reason: String)
+
+    private fun chooseAutoDexEngine(
+        context: Context,
+        packers: List<com.aicode.feature.unpack.PackerHit>,
+        rootReady: Boolean,
+        request: DexForgeRequest
+    ): EngineChoice {
+        if (!rootReady) {
+            return EngineChoice(DexForgeEngine.DEEP, "Root 未就绪；先进入 maps/深度内存扫描，无产物时回退静态提取")
+        }
+        if (!DexForgeEbpfEngine.assetAvailable(context)) {
+            return EngineChoice(DexForgeEngine.DEEP, "eBPF 资产不可用；使用 maps/深度匿名内存扫描")
+        }
+        val evidence = packers.flatMap { it.evidence }.joinToString(" ").lowercase()
+        val ebpfHints = listOf("libjiagu", "libjiagu_art", "libjiagu_x86", "libprotectclass", "libexec", "libexecmain", "ijiami")
+        if (ebpfHints.any { evidence.contains(it) }) {
+            return EngineChoice(DexForgeEngine.EBPF, "壳特征命中 360 / 爱加密等指令抽取场景；eBPF uprobe 作为首选候选，失败后仍回退内存扫描")
+        }
+        return EngineChoice(DexForgeEngine.DEEP, "未命中 eBPF 指令抽取特征；先做 maps / 深度匿名内存扫描")
+    }
+
+    private fun ebpfSoRecommended(packers: List<com.aicode.feature.unpack.PackerHit>): Boolean {
+        return packers.any { hit -> hit.evidence.any { evidence -> evidence.startsWith("lib") } }
+    }
+
     suspend fun listApps(context: Context, includeSystem: Boolean): List<DexForgeAppInfo> =
         withContext(Dispatchers.IO) {
             UnpackEngine.listApps(context, includeSystem).map { it.toDexForgeApp() }
@@ -114,12 +140,12 @@ object DexForgeRunner {
         val result = when (request.engine) {
             DexForgeEngine.APK -> runStatic(context, apks, outDir, request, log)
             DexForgeEngine.MAPPING, DexForgeEngine.DEEP, DexForgeEngine.AUTO ->
-                runMemory(context, pkg, outDir, request, rootReady, log)
+                runMemory(context, pkg, outDir, request, rootReady, log, packers)
             DexForgeEngine.FILES -> runPrivateFiles(pkg, outDir, request, log)
             DexForgeEngine.VDEX -> runVdex(pkg, outDir, request, log)
-            DexForgeEngine.SO -> runSo(context, apks, pkg, outDir, request, log)
-            DexForgeEngine.FRIDA -> runFrida(context, pkg, outDir, request, rootReady, log)
-            DexForgeEngine.EBPF -> runEbpf(context, pkg, outDir, request, rootReady, log)
+            DexForgeEngine.SO -> runSo(context, apks, pkg, outDir, request, log, packers)
+            DexForgeEngine.FRIDA -> runFrida(context, pkg, outDir, request, rootReady, log, packers)
+            DexForgeEngine.EBPF -> runEbpf(context, pkg, outDir, request, rootReady, log, packers)
         }
 
         val dexFiles = collectFiles(outDir, listOf("dex", "vdex", "odex"))
@@ -139,6 +165,10 @@ object DexForgeRunner {
             packers = packers.map { DexForgePackerHit(it.name, it.evidence) },
             logs = log.snapshot(),
             rootReady = rootReady,
+            selectedEngineId = result.selectedEngineId.ifBlank { request.engine.id },
+            selectionReason = result.selectionReason.ifBlank {
+                if (request.engine == DexForgeEngine.AUTO) "智能编排：按壳特征、Root/资产状态与产物结果选择链路" else "手动指定引擎"
+            },
             exportedDir = exported?.absolutePath,
             fridaEnv = result.fridaEnv,
             detail = buildString {
@@ -157,7 +187,8 @@ object DexForgeRunner {
         outDir: File,
         request: DexForgeRequest,
         rootReady: Boolean,
-        log: DexForgeRunLog
+        log: DexForgeRunLog,
+        packers: List<com.aicode.feature.unpack.PackerHit>
     ): DexForgeResult {
         val scriptName = request.fridaScript.trim().ifBlank { DexForgeFridaEngine.SCRIPT_NAMES.first() }
         val validatedScript = DexForgeFridaEngine.SCRIPT_NAMES.firstOrNull { it == scriptName }
@@ -285,7 +316,7 @@ object DexForgeRunner {
         } else {
             log.warn("Frida 脚本产物依赖宿主消息通道；本端继续执行 Root 内存雕刻兜底")
         }
-        val memory = runMemory(context, pkg, outDir, request, rootReady, log)
+        val memory = runMemory(context, pkg, outDir, request, rootReady, log, packers)
         return memory.copy(
             title = if (memory.title.isBlank()) "Frida 注入完成" else "Frida 注入完成；${memory.title}",
             fridaEnv = env
@@ -298,12 +329,13 @@ object DexForgeRunner {
         outDir: File,
         request: DexForgeRequest,
         rootReady: Boolean,
-        log: DexForgeRunLog
+        log: DexForgeRunLog,
+        packers: List<com.aicode.feature.unpack.PackerHit>
     ): DexForgeResult {
         val ebpf = DexForgeEbpfEngine.dump(context, pkg, outDir, request, log)
         if (ebpf.ok) return ebpf
         log.warn("eBPF 未产出，回退 maps / 深度内存扫描与 Root Dumper")
-        val memory = runMemory(context, pkg, outDir, request, rootReady, log)
+        val memory = runMemory(context, pkg, outDir, request, rootReady, log, packers)
         return memory.copy(title = "eBPF 未产出；${memory.title}")
     }
 
@@ -343,17 +375,30 @@ object DexForgeRunner {
         outDir: File,
         request: DexForgeRequest,
         rootReady: Boolean,
-        log: DexForgeRunLog
+        log: DexForgeRunLog,
+        packers: List<com.aicode.feature.unpack.PackerHit>
     ): DexForgeResult {
         if (!rootReady) {
             val static = runStatic(context, UnpackEngine.acquireApks(context, pkg), outDir, request, log)
             return static.copy(title = "未 Root，已退回备用静态提取", rootReady = false)
         }
 
-        if (request.engine == DexForgeEngine.AUTO) {
+        var selectedEngine = request.engine
+        var selectionReason = if (request.engine == DexForgeEngine.AUTO) {
+            val choice = chooseAutoDexEngine(context, packers, rootReady, request)
+            selectedEngine = choice.engine
+            log.info("AUTO 选路：${choice.engine.label} — ${choice.reason}")
+            choice.reason
+        } else {
+            "手动指定 ${request.engine.label}"
+        }
+
+        if (request.engine == DexForgeEngine.AUTO && selectedEngine == DexForgeEngine.EBPF) {
             val ebpf = DexForgeEbpfEngine.dump(context, pkg, outDir, request, log)
-            if (ebpf.ok) return ebpf
-            log.warn("AUTO 优先 eBPF 未产出，继续 maps / 深度内存扫描")
+            if (ebpf.ok) {
+                return ebpf.copy(selectedEngineId = DexForgeEngine.EBPF.id, selectionReason = selectionReason)
+            }
+            log.warn("eBPF 未产出，继续 maps / 深度内存扫描")
         }
 
         val memoryDir = File(outDir, "memory")
@@ -392,7 +437,9 @@ object DexForgeRunner {
                 detail = scanner.detail,
                 logs = log.snapshot(),
                 rootReady = true,
-                engineLabel = request.engine.label
+                engineLabel = selectedEngine.label,
+                selectedEngineId = selectedEngine.id,
+                selectionReason = selectionReason
             )
         }
 
@@ -415,7 +462,9 @@ object DexForgeRunner {
             detail = outcome.detail,
             logs = log.snapshot(),
             rootReady = true,
-            engineLabel = request.engine.label
+            engineLabel = selectedEngine.label,
+            selectedEngineId = selectedEngine.id,
+            selectionReason = selectionReason
         )
     }
 
@@ -481,13 +530,10 @@ object DexForgeRunner {
         pkg: String,
         outDir: File,
         request: DexForgeRequest,
-        log: DexForgeRunLog
+        log: DexForgeRunLog,
+        packers: List<com.aicode.feature.unpack.PackerHit>
     ): DexForgeResult {
-        log.info("转储 APK 内 native 库、eBPF dumpso 与运行时映射 SO")
-        if (UnpackEngine.isRootReady()) {
-            val ebpfSo = DexForgeEbpfEngine.dump(context, pkg, outDir, request.copy(dumpSo = true), log)
-            if (!ebpfSo.ok) log.warn("eBPF dumpso 未产出，继续 APK 与运行时 maps SO 转储")
-        }
+        log.info("先转储 APK 内置 SO 与运行时 maps SO；eBPF dumpso 仅在 maps 未取到且命中 native 壳特征时补充")
         val apkSo = File(outDir, "so/apk")
         apks.forEach { apk ->
             runCatching {
@@ -511,13 +557,20 @@ object DexForgeRunner {
         }
         val shellResult = RootShell.run(cmd, 120_000L)
         log.raw(shellResult.output.takeLast(600))
+        val mapsSo = collectFiles(outDir, listOf("so"))
+        if (UnpackEngine.isRootReady() && mapsSo.isEmpty() && (ebpfSoRecommended(packers) || request.dumpSo)) {
+            log.info("APK / runtime maps 未取到 SO；按 native 壳特征补充 eBPF dumpso")
+            DexForgeEbpfEngine.dump(context, pkg, outDir, request.copy(dumpSo = true), log)
+        }
         return DexForgeResult(
             ok = collectFiles(outDir, listOf("so")).isNotEmpty(),
             title = "SO 转储完成",
             detail = shellResult.output.takeLast(1_000),
             logs = log.snapshot(),
             rootReady = true,
-            engineLabel = request.engine.label
+            engineLabel = request.engine.label,
+            selectedEngineId = request.engine.id,
+            selectionReason = if (ebpfSoRecommended(packers)) "native 壳特征命中；先 maps SO，无产物再补充 eBPF dumpso" else "按 APK 内置库与运行时 maps 选择 SO 来源"
         )
     }
 

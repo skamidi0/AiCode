@@ -1360,6 +1360,13 @@ private fun ResultPanel(result: DexForgeResult) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        if (result.selectionReason.isNotBlank()) {
+            Text(
+                "选路：${result.selectedEngineId.ifBlank { result.engineLabel }} · ${result.selectionReason}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         result.outDir?.let { Text("输出目录：$it", style = MaterialTheme.typography.bodySmall) }
         result.exportedDir?.let { Text("外部副本：$it", style = MaterialTheme.typography.bodySmall) }
         result.fridaEnv?.let { Text("Frida：${it.summary}", style = MaterialTheme.typography.bodySmall) }

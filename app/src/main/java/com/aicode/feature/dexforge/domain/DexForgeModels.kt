@@ -16,7 +16,7 @@ enum class DexForgeEngine(
 ) {
     AUTO(
         "auto", "智能一键", true, true,
-        "自动编排内存映射、深度匿名内存、私有目录与 VDEX/OAT，直到取得可用 DEX。"
+        "按壳特征、Root/资产状态和产物结果选择 eBPF、内存映射、深度匿名内存、私有目录与 VDEX/OAT，直到取得可用 DEX。"
     ),
     MAPPING(
         "mapping", "内存映射扫描", true, true,
@@ -152,6 +152,8 @@ data class DexForgeResult(
     val logs: List<String> = emptyList(),
     val rootReady: Boolean = false,
     val engineLabel: String = "",
+    val selectedEngineId: String = "",
+    val selectionReason: String = "",
     val exportedDir: String? = null,
     val fridaEnv: DexForgeFridaEnv? = null
 )

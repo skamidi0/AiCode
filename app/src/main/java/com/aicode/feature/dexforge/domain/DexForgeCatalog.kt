@@ -40,7 +40,7 @@ object DexForgeCatalog {
             script = "03_packer_360.js",
             engineId = DexForgeEngine.EBPF.id,
             waitBonusSec = 4,
-            note = "360 常见 code_item 抽取；优先 eBPF uprobe 回填已执行方法，attach 失败后再走内存映射、深度扫描与私有目录，VMP 方法体需要单独逆向。",
+            note = "360 常见 code_item 抽取；eBPF uprobe 是候选首选，AUTO 会结合 Root、资产和壳特征判断，attach 失败后再走内存映射、深度扫描与私有目录，VMP 方法体需要单独逆向。",
             evidence = listOf("libjiagu", "libjiagu_art", "libjiagu_x86", "libprotectclass")
         ),
         PackerCatalogEntry(
@@ -85,7 +85,7 @@ object DexForgeCatalog {
             script = "06_vendor_stub.js",
             engineId = DexForgeEngine.EBPF.id,
             waitBonusSec = 3,
-            note = "启动后等待 Stub 完成解密；指令抽取方法优先由 eBPF uprobe 回填，无产物时再做增量 maps 扫描，不要只依赖首轮 maps。",
+            note = "启动后等待 Stub 完成解密；eBPF uprobe 是指令抽取候选，AUTO 会按壳特征和运行状态判断，无产物时再做增量 maps 扫描，不要只依赖首轮 maps。",
             evidence = listOf("libexec.so", "libexecmain", "ijiami.dat", "ijiami")
         ),
         PackerCatalogEntry(

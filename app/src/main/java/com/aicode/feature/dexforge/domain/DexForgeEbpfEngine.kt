@@ -20,14 +20,18 @@ object DexForgeEbpfEngine {
         val note: String
     )
 
-    suspend fun status(context: Context, rootReady: Boolean, probeMode: String): Status = withContext(Dispatchers.IO) {
-        val prefs = context.getSharedPreferences("unpack_installed_versions", Context.MODE_PRIVATE)
-        val installed = prefs.getString(UnpackToolCatalog.EBPF_ID, null).orEmpty().ifBlank { UnpackToolCatalog.EBPF_VERSION }
+    fun assetAvailable(context: Context): Boolean {
         val staged = File(context.filesDir, "unpack-tools/eBPFDexDumper").exists()
         val bundled = runCatching {
             context.assets.open("unpack/eBPFDexDumper").use { it.available() > 0 }
         }.getOrDefault(false)
-        val assetPresent = staged || bundled
+        return staged || bundled
+    }
+
+    suspend fun status(context: Context, rootReady: Boolean, probeMode: String): Status = withContext(Dispatchers.IO) {
+        val prefs = context.getSharedPreferences("unpack_installed_versions", Context.MODE_PRIVATE)
+        val installed = prefs.getString(UnpackToolCatalog.EBPF_ID, null).orEmpty().ifBlank { UnpackToolCatalog.EBPF_VERSION }
+        val assetPresent = assetAvailable(context)
         val note = when {
             !rootReady -> "eBPF 采样需要 Root；未 Root 时只能使用 APK 静态提取。"
             !assetPresent -> "eBPFDexDumper 资产缺失；请先在脱壳工具页更新或等待内置资产释放。"
