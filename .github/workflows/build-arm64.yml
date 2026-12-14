@@ -1,6 +1,6 @@
 name: build-arm64-skimd
 
-# 推送到 custom 默认出 debug 快包；需要压体积时手动选择 r8。
+# 推送到旧版主线 main 默认出 debug 快包；需要压体积时手动选择 r8。
 on:
   workflow_dispatch:
     inputs:
@@ -14,8 +14,7 @@ on:
           - r8
   push:
     branches:
-      - custom
-      - custom-*
+      - main
 
 jobs:
   build:
