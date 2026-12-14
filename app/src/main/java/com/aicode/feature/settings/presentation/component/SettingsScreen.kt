@@ -1891,7 +1891,10 @@ fun SettingsScreen(
                     onRequestShizukuPermission = viewModel::requestShizukuPermission,
                     onOpenShizuku = viewModel::openShizukuApp,
                     onGrantShizuku = viewModel::grantPhoneControlViaShizuku,
-                    onGrantRoot = viewModel::grantPhoneControlViaRoot
+                    onGrantRoot = viewModel::grantPhoneControlViaRoot,
+                    virtualDisplayState = viewModel.virtualDisplayState.collectAsStateWithLifecycle().value,
+                    onReleaseVirtualDisplay = viewModel::releaseVirtualDisplay,
+                    onSetVirtualDisplayControlling = viewModel::setVirtualDisplayControlling
                 )
                 SettingsSection.TokenStats -> TokenStatsSection(
                     state = tokenStats,

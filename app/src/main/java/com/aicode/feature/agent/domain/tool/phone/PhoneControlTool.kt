@@ -15,6 +15,7 @@ import com.aicode.feature.agent.domain.tool.ToolResult
 import com.aicode.feature.phonecontrol.data.PhoneControlSettingsRepository
 import com.aicode.feature.phonecontrol.domain.PhoneAccessibilityService
 import com.aicode.feature.phonecontrol.domain.PhoneControlStatus
+import com.aicode.feature.virtualdisplay.domain.VirtualDisplayTargetResolver
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -298,14 +299,21 @@ class PhoneControlTool @Inject constructor(
     private fun a11yError(): ToolResult =
         ToolResult.Error("无障碍服务未开启，请先在「手机控制」开启无障碍", code = "A11Y_NOT_READY")
 
+    private fun resolveTargetDisplay(args: Map<String, JsonElement>): Int {
+        val requested = args["display"]?.jsonPrimitive?.contentOrNull
+        val displayId = args["display_id"]?.jsonPrimitive?.intOrNull
+        return VirtualDisplayTargetResolver.resolveDisplayId(requested, displayId)
+    }
+
     private suspend fun openApp(args: Map<String, JsonElement>): ToolResult {
         val pkg = args["package_name"]?.jsonPrimitive?.contentOrNull
             ?: return ToolResult.Error("缺少必需参数：package_name")
         if (!PACKAGE_NAME_REGEX.matches(pkg)) {
             return ToolResult.Error("非法的包名：$pkg")
         }
+        val targetDisplay = resolveTargetDisplay(args)
         val service = PhoneAccessibilityService.current() ?: return a11yError()
-        val ok = service.openApp(pkg)
+        val ok = service.openApp(pkg, targetDisplay)
         if (ok) awaitForeground(service, pkg)
         return if (ok) {
             ToolResult.Success(JsonPrimitive("已打开应用 $pkg"))
@@ -373,8 +381,9 @@ class PhoneControlTool @Inject constructor(
             ?: return ToolResult.Error("缺少必需参数：x")
         val y = args["y"]?.jsonPrimitive?.intOrNull
             ?: return ToolResult.Error("缺少必需参数：y")
+        val targetDisplay = resolveTargetDisplay(args)
         val service = PhoneAccessibilityService.current() ?: return a11yError()
-        val ok = service.tap(x.toFloat(), y.toFloat())
+        val ok = service.tap(x.toFloat(), y.toFloat(), targetDisplay)
         return if (ok) {
             ToolResult.Success(JsonPrimitive("已点击 ($x, $y)"))
         } else {
@@ -392,8 +401,9 @@ class PhoneControlTool @Inject constructor(
         val y2 = args["y2"]?.jsonPrimitive?.intOrNull
             ?: return ToolResult.Error("缺少必需参数：y2（终点 y）")
         val duration = args["duration"]?.jsonPrimitive?.intOrNull ?: 300
+        val targetDisplay = resolveTargetDisplay(args)
         val service = PhoneAccessibilityService.current() ?: return a11yError()
-        val ok = service.swipe(x1.toFloat(), y1.toFloat(), x2.toFloat(), y2.toFloat(), duration.toLong())
+        val ok = service.swipe(x1.toFloat(), y1.toFloat(), x2.toFloat(), y2.toFloat(), duration.toLong(), targetDisplay)
         return if (ok) {
             ToolResult.Success(JsonPrimitive("已滑动 ($x1,$y1) → ($x2,$y2)，时长 ${duration}ms"))
         } else {
@@ -406,8 +416,9 @@ class PhoneControlTool @Inject constructor(
             ?: return ToolResult.Error("缺少必需参数：x")
         val y = args["y"]?.jsonPrimitive?.intOrNull
             ?: return ToolResult.Error("缺少必需参数：y")
+        val targetDisplay = resolveTargetDisplay(args)
         val service = PhoneAccessibilityService.current() ?: return a11yError()
-        val ok = service.longPress(x.toFloat(), y.toFloat())
+        val ok = service.longPress(x.toFloat(), y.toFloat(), targetDisplay)
         return if (ok) {
             ToolResult.Success(JsonPrimitive("已长按 ($x, $y)"))
         } else {
@@ -421,8 +432,9 @@ class PhoneControlTool @Inject constructor(
         if (!SAFE_TEXT_REGEX.matches(text)) {
             return ToolResult.Error("输入文本包含不允许的字符（;&|`$\\\\）")
         }
+        val targetDisplay = resolveTargetDisplay(args)
         val service = PhoneAccessibilityService.current() ?: return a11yError()
-        val ok = service.typeText(text)
+        val ok = service.typeText(text, targetDisplay)
         return if (ok) {
             ToolResult.Success(JsonPrimitive("已输入文字：$text"))
         } else {

@@ -17,6 +17,7 @@ import com.aicode.feature.phonecontrol.domain.A11yKeeper
 import com.aicode.feature.phonecontrol.domain.PermissionGranter
 import com.aicode.feature.phonecontrol.domain.PhoneAccessibilityService
 import com.aicode.feature.phonecontrol.domain.PhoneControlStatus
+import com.aicode.feature.virtualdisplay.domain.VirtualDisplaySessionController
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -36,7 +37,12 @@ data class PhoneControlUiState(
     val notificationsEnabled: Boolean = false,
     val batteryExempt: Boolean = false,
     val readingScreen: Boolean = false,
-    val screenText: String = ""
+    val screenText: String = "",
+    val virtualDisplayActive: Boolean = false,
+    val virtualDisplayPackage: String = "",
+    val virtualDisplayAppName: String = "",
+    val virtualDisplayUserControlling: Boolean = false,
+    val virtualDisplayUnavailableReason: String? = null,
 )
 
 /** 「手机控制」设置页状态与操作。 */
@@ -45,7 +51,8 @@ class PhoneControlViewModel @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val repository: PhoneControlSettingsRepository,
     private val shizukuManager: ShizukuManager,
-    private val status: PhoneControlStatus
+    private val status: PhoneControlStatus,
+    private val virtualDisplay: VirtualDisplaySessionController,
 ) : ViewModel() {
 
     private val permissionFlags = MutableStateFlow(
@@ -58,8 +65,9 @@ class PhoneControlViewModel @Inject constructor(
         repository.settingsFlow,
         repository.recentActionsFlow,
         permissionFlags,
-        reading
-    ) { settings, actions, perms, read ->
+        reading,
+        virtualDisplay.snapshot
+    ) { settings, actions, perms, read, virtual ->
         PhoneControlUiState(
             settings = settings,
             recentActions = actions,
@@ -68,7 +76,12 @@ class PhoneControlViewModel @Inject constructor(
             notificationsEnabled = perms.notificationsEnabled,
             batteryExempt = perms.batteryExempt,
             readingScreen = read.first,
-            screenText = read.second
+            screenText = read.second,
+            virtualDisplayActive = virtual.active,
+            virtualDisplayPackage = virtual.packageName,
+            virtualDisplayAppName = virtual.appName,
+            virtualDisplayUserControlling = virtual.userControlling,
+            virtualDisplayUnavailableReason = virtual.unavailableReason
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PhoneControlUiState())
 
@@ -216,6 +229,12 @@ class PhoneControlViewModel @Inject constructor(
             log(context.getString(R.string.phone_screen_read, text.length))
         }
     }
+
+
+    /** 临时演示：预览骨架先不创建系统 Display；仅暴露会话释放与接管状态操作。 */
+    fun releaseVirtualDisplay() = virtualDisplay.release()
+
+    fun setVirtualDisplayControlling(controlling: Boolean) = virtualDisplay.setUserControlling(controlling)
 
     fun dismissScreenText() {
         reading.value = false to ""

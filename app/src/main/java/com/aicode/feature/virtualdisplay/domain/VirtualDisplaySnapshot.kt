@@ -1,0 +1,40 @@
+package com.aicode.feature.virtualdisplay.domain
+
+import android.view.Display
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.ImageBitmap
+
+/**
+ * 虚拟屏实时快照，供设置页预览卡片、Agent 悬浮窗和后续接管逻辑共享订阅。
+ *
+ * [frame] 是已缩放的预览帧；原始 Bitmap 由控制器单独持有，避免跨快照长期引用 Native 内存。
+ */
+@Immutable
+data class VirtualDisplaySnapshot(
+    val active: Boolean = false,
+    val displayId: Int = Display.DEFAULT_DISPLAY,
+    val width: Int = 1080,
+    val height: Int = 2400,
+    val appName: String = "",
+    val packageName: String = "",
+    /** 用户已在预览画布开启手动触控接管。 */
+    val userControlling: Boolean = false,
+    /** 正在把任务移交回物理主屏。 */
+    val materializingToMain: Boolean = false,
+    val frame: ImageBitmap? = null,
+    val frameSequence: Long = 0L,
+    val touchEffect: VirtualTouchEffect? = null,
+    /** 当前后端不可用或会话失效时的可读原因。 */
+    val unavailableReason: String? = null,
+) {
+    val aspectRatio: Float
+        get() = if (width > 0 && height > 0) {
+            (width.toFloat() / height.toFloat()).coerceIn(0.38f, 0.75f)
+        } else {
+            9f / 19.5f
+        }
+
+    companion object {
+        val Inactive = VirtualDisplaySnapshot()
+    }
+}

@@ -7,9 +7,11 @@ import android.accessibilityservice.GestureDescription
 import android.graphics.Path
 import android.os.Bundle
 import android.text.InputType
+import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.aicode.core.util.FileLogger
+import com.aicode.feature.virtualdisplay.domain.VirtualDisplayTargetResolver
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 
@@ -287,15 +289,24 @@ class PhoneAccessibilityService : AccessibilityService() {
         }
     }
 
-    /** 点击屏幕坐标（无障碍手势）。 */
-    suspend fun tap(x: Float, y: Float): Boolean {
+    /** 点击屏幕坐标（无障碍手势）；不传 displayId 时保持旧主屏行为。 */
+    suspend fun tap(x: Float, y: Float, displayId: Int = Display.DEFAULT_DISPLAY): Boolean {
+        if (!VirtualDisplayTargetResolver.isValidGestureTarget(displayId)) return false
         val path = Path().apply { moveTo(x, y) }
         val stroke = GestureDescription.StrokeDescription(path, 0, 60)
         return dispatch(GestureDescription.Builder().addStroke(stroke).build())
     }
 
     /** 滑动。 */
-    suspend fun swipe(x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long): Boolean {
+    suspend fun swipe(
+        x1: Float,
+        y1: Float,
+        x2: Float,
+        y2: Float,
+        durationMs: Long,
+        displayId: Int = Display.DEFAULT_DISPLAY,
+    ): Boolean {
+        if (!VirtualDisplayTargetResolver.isValidGestureTarget(displayId)) return false
         val path = Path().apply {
             moveTo(x1, y1)
             lineTo(x2, y2)
@@ -305,14 +316,15 @@ class PhoneAccessibilityService : AccessibilityService() {
     }
 
     /** 长按。 */
-    suspend fun longPress(x: Float, y: Float): Boolean {
+    suspend fun longPress(x: Float, y: Float, displayId: Int = Display.DEFAULT_DISPLAY): Boolean {
+        if (!VirtualDisplayTargetResolver.isValidGestureTarget(displayId)) return false
         val path = Path().apply { moveTo(x, y) }
         val stroke = GestureDescription.StrokeDescription(path, 0, 700)
         return dispatch(GestureDescription.Builder().addStroke(stroke).build())
     }
 
     /** 对焦点输入框设置文本。 */
-    suspend fun typeText(text: String): Boolean {
+    suspend fun typeText(text: String, displayId: Int = Display.DEFAULT_DISPLAY): Boolean {
         val focused = findFocusedNode() ?: return false
         val bundle = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
@@ -338,11 +350,15 @@ class PhoneAccessibilityService : AccessibilityService() {
     fun performGlobal(action: Int): Boolean = performGlobalAction(action)
 
     /** 打开应用（在无障碍服务上下文用启动 Intent；服务需开启）。 */
-    fun openApp(packageName: String): Boolean {
+    fun openApp(packageName: String, displayId: Int = Display.DEFAULT_DISPLAY): Boolean {
         val launch = packageManager.getLaunchIntentForPackage(packageName) ?: return false
         launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (!VirtualDisplayTargetResolver.isValidGestureTarget(displayId)) return false
         return try {
-            startActivity(launch)
+            val options = android.app.ActivityOptions.makeBasic().apply {
+                setLaunchDisplayId(displayId)
+            }
+            startActivity(launch, options.toBundle())
             true
         } catch (e: Exception) {
             false
