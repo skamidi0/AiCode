@@ -1,0 +1,190 @@
+package com.aicode.feature.virtualdisplay.presentation
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.aicode.core.theme.Spacing
+import com.aicode.core.theme.semanticColors
+import com.aicode.core.ui.AppSwitch
+import com.aicode.feature.virtualdisplay.domain.VirtualDisplaySnapshot
+
+/**
+ * 独立虚拟屏页面骨架。
+ *
+ * 第一版只订阅会话快照、展示占位预览、接管开关和释放按钮；不创建系统 Display，也不启动应用到目标 Display。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun VirtualDisplayScreen(
+    snapshot: VirtualDisplaySnapshot,
+    onRelease: () -> Unit,
+    onSetControlling: (Boolean) -> Unit,
+    onNavigateBack: () -> Unit,
+) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("虚拟屏") },
+                navigationIcon = {
+                    OutlinedButton(onClick = onNavigateBack) { Text("返回") }
+                }
+            )
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(horizontal = Spacing.lg)
+                .padding(bottom = Spacing.xl),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md)
+        ) {
+            PreviewCanvas(snapshot = snapshot)
+
+            StatusRow(
+                label = "会话",
+                value = if (snapshot.active) "运行中" else "未启动"
+            )
+            StatusRow(
+                label = "Display",
+                value = if (snapshot.active) "displayId=${snapshot.displayId}" else "等待后端接入"
+            )
+            StatusRow(
+                label = "应用",
+                value = snapshot.appName.ifBlank { snapshot.packageName }.ifBlank { "未绑定" }
+            )
+            StatusRow(
+                label = "预览尺寸",
+                value = "${snapshot.width} × ${snapshot.height}"
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "手动接管",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = if (snapshot.userControlling) "AI 手势暂停，等待用户操作" else "关闭接管后恢复 AI 操作",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.semanticColors.subtleText
+                    )
+                }
+                AppSwitch(
+                    checked = snapshot.userControlling,
+                    onCheckedChange = onSetControlling
+                )
+            }
+
+            snapshot.unavailableReason?.takeIf { it.isNotBlank() && !snapshot.active }?.let { reason ->
+                Text(
+                    text = reason,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            if (snapshot.active) {
+                OutlinedButton(
+                    onClick = onRelease,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
+                ) {
+                    Text("释放虚拟屏")
+                }
+            } else {
+                Text(
+                    text = "当前为页面骨架：真实 Display 创建、应用跨屏启动和节点查询按后端能力后续接入。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.semanticColors.subtleText,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviewCanvas(snapshot: VirtualDisplaySnapshot) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(snapshot.aspectRatio)
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+            modifier = Modifier.padding(Spacing.lg)
+        ) {
+            val frame = snapshot.frame
+            if (frame != null) {
+                Text(
+                    text = "预览帧 #${snapshot.frameSequence}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Text(
+                    text = "预览占位",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = if (snapshot.active) "会话已绑定，等待后端帧流接入" else "后台隔离 Display 需 Root 或系统级能力",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.semanticColors.subtleText,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.semanticColors.subtleText
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.widthIn(max = 220.dp)
+        )
+    }
+}

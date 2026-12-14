@@ -132,6 +132,7 @@ import com.aicode.feature.plugin.presentation.PluginWebViewCache
 import com.aicode.feature.plugin.presentation.PluginWebViewFactory
 import com.aicode.feature.plugin.presentation.PluginsSection
 import com.aicode.feature.plugin.presentation.PluginsViewModel
+import com.aicode.feature.virtualdisplay.presentation.VirtualDisplayScreen
 import com.aicode.feature.plugin.presentation.currentLanguageTag
 import com.aicode.feature.plugin.presentation.displayName
 import kotlinx.coroutines.delay
@@ -161,6 +162,7 @@ import compose.icons.feathericons.Info
 import compose.icons.feathericons.Lock
 import compose.icons.feathericons.Moon
 import compose.icons.feathericons.MessageSquare
+import compose.icons.feathericons.Monitor
 import compose.icons.feathericons.MoreVertical
 import compose.icons.feathericons.Package
 import compose.icons.feathericons.Edit2
@@ -236,6 +238,7 @@ internal enum class SettingsSection(@param:StringRes val titleRes: Int) {
     AppPermissions(R.string.settings_app_permissions),
     RootPermission(R.string.settings_root_permission),
     BackgroundRun(R.string.settings_category_background),
+    VirtualDisplay(R.string.settings_virtual_display_title),
     RemoteServers(R.string.settings_remote_servers),
     Unpack(R.string.settings_unpack),
     Reverse(R.string.settings_reverse),
@@ -1864,6 +1867,15 @@ fun SettingsScreen(
                 SettingsSection.Unpack -> UnpackSection()
                 SettingsSection.Reverse -> ReverseToolsSection()
                 SettingsSection.DexForge -> DexForgeSection()
+                SettingsSection.VirtualDisplay -> {
+                    val virtualSnapshot by viewModel.virtualDisplayState.collectAsStateWithLifecycle()
+                    VirtualDisplayScreen(
+                        snapshot = virtualSnapshot,
+                        onRelease = viewModel::releaseVirtualDisplay,
+                        onSetControlling = viewModel::setVirtualDisplayControlling,
+                        onNavigateBack = { section = SettingsSection.BackgroundRun }
+                    )
+                }
                 SettingsSection.BackgroundRun -> BackgroundRunSection(
                     keepaliveEnabled = keepaliveEnabled,
                     onToggleKeepalive = { viewModel.setKeepaliveEnabled(it) },
@@ -2828,6 +2840,13 @@ internal fun SettingsMenu(
                 icon = FeatherIcons.RefreshCw,
                 title = stringResource(SettingsSection.BackgroundRun.titleRes),
                 onClick = { onOpen(SettingsSection.BackgroundRun) }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Monitor,
+                title = stringResource(SettingsSection.VirtualDisplay.titleRes),
+                subtitle = "会话状态、预览占位与接管入口",
+                onClick = { onOpen(SettingsSection.VirtualDisplay) }
             )
             PluginSettingsRows(pluginPages, PluginUiSlots.SETTINGS_PERMISSIONS, pluginLanguageTag, onOpenPluginPage)
         }
