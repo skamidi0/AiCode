@@ -20,6 +20,8 @@ class VirtualDisplayResources(
     val virtualDisplay: VirtualDisplay?,
     val displayListener: DisplayManager.DisplayListener?,
     private val displayManager: DisplayManager?,
+    val trustedFlagsPresent: Boolean = false,
+    val missingFlags: String = "",
 ) {
     @Volatile
     private var closed = false
@@ -32,6 +34,7 @@ class VirtualDisplayResources(
         hasFrameWorker = frameWorker != null,
         hasVirtualDisplay = virtualDisplay != null,
         hasBridge = false,
+        trustedFlagsPresent = trustedFlagsPresent,
         released = closed,
     )
 
@@ -63,6 +66,8 @@ class VirtualDisplayResources(
             virtualDisplay = null,
             displayListener = null,
             displayManager = null,
+            trustedFlagsPresent = false,
+            missingFlags = "",
         )
     }
 }

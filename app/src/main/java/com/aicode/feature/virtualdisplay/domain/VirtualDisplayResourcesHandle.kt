@@ -13,6 +13,7 @@ data class VirtualDisplayResourcesHandle(
     val hasFrameWorker: Boolean = false,
     val hasVirtualDisplay: Boolean = false,
     val hasBridge: Boolean = false,
+    val trustedFlagsPresent: Boolean = false,
     val released: Boolean = false,
 ) {
     val exists: Boolean

@@ -374,8 +374,15 @@ class PhoneControlTool @Inject constructor(
     private suspend fun clickElement(args: Map<String, JsonElement>): ToolResult {
         val id = args["element_id"]?.jsonPrimitive?.intOrNull
             ?: return ToolResult.Error("缺少必需参数：element_id")
+        val targetDisplay = resolveTargetDisplay(args)
+        if (VirtualDisplayRoutingPolicy.isVirtualDisplay(targetDisplay)) {
+            return ToolResult.Error(
+                "当前无障碍 API 不能点击虚拟 Display 的节点；需 Root/系统级 Display 桥接后再接跨屏节点操作",
+                "VIRTUAL_NODE_TREE_UNAVAILABLE"
+            )
+        }
         val service = PhoneAccessibilityService.current() ?: return a11yError()
-        val ok = service.clickElement(id)
+        val ok = service.clickElement(id, targetDisplay)
         return if (ok) {
             ToolResult.Success(JsonPrimitive("已点击元素 [$id]"))
         } else {
@@ -390,9 +397,16 @@ class PhoneControlTool @Inject constructor(
         if (text == null && contentDescription == null) {
             return ToolResult.Error("缺少必需参数：text 或 content_description")
         }
+        val targetDisplay = resolveTargetDisplay(args)
+        if (VirtualDisplayRoutingPolicy.isVirtualDisplay(targetDisplay)) {
+            return ToolResult.Error(
+                "当前无障碍 API 不能点击虚拟 Display 的节点；需 Root/系统级 Display 桥接后再接跨屏节点操作",
+                "VIRTUAL_NODE_TREE_UNAVAILABLE"
+            )
+        }
         val service = PhoneAccessibilityService.current() ?: return a11yError()
         val query = text ?: contentDescription.orEmpty()
-        val ok = service.clickByText(text, contentDescription)
+        val ok = service.clickByText(text, contentDescription, targetDisplay)
         return if (ok) {
             ToolResult.Success(JsonPrimitive("已点击「$query」"))
         } else {

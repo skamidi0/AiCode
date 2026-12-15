@@ -11,6 +11,7 @@ import android.os.HandlerThread
 import android.view.Surface
 import androidx.compose.ui.graphics.asImageBitmap
 import com.aicode.core.util.FileLogger
+import com.aicode.feature.virtualdisplay.domain.VirtualDisplayRoutingPolicy
 import com.aicode.feature.virtualdisplay.domain.VirtualDisplaySessionController
 import com.aicode.feature.virtualdisplay.domain.VirtualFrameThrottlePolicy
 import java.util.concurrent.atomic.AtomicBoolean
@@ -76,13 +77,18 @@ class VirtualDisplayFrameProducer(
                 safeHeight,
                 densityDpi,
                 surface,
-                0,
+                VirtualDisplayRoutingPolicy.TRUSTED_INTERACTIVE_FLAGS,
             )
         }.getOrElse {
             FileLogger.w(TAG, "create VirtualDisplay failed: ${it.javaClass.simpleName}")
             imageReader.close()
             worker.quitSafely()
             return null
+        }
+
+        val missingFlags = VirtualDisplayRoutingPolicy.missingDisplayFlagsDescription(display.display.flags)
+        if (missingFlags.isNotEmpty()) {
+            FileLogger.w(TAG, "virtual display missing trusted flags: $missingFlags")
         }
 
         synchronized(lock) {
@@ -98,6 +104,8 @@ class VirtualDisplayFrameProducer(
             virtualDisplay = display,
             displayListener = displayListener,
             displayManager = manager,
+            trustedFlagsPresent = VirtualDisplayRoutingPolicy.hasRequiredDisplayFlags(display.display.flags),
+            missingFlags = missingFlags,
         )
         return Prepared(resources = resources, width = safeWidth, height = safeHeight)
     }
