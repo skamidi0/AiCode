@@ -91,7 +91,8 @@ internal object VirtualDisplaySystemHooks {
         val method = clazz.declaredMethods.firstOrNull { candidate ->
             candidate.name == methodName && candidate.parameterTypes.contentEquals(parameterTypes)
         } ?: return
-        XposedHelpers.findAndHookMethod(clazz, method.name, *(method.parameterTypes as Array<Class<*>>), hook)
+        val hookArgs = method.parameterTypes.map { it as Class<*> }.toTypedArray() + hook
+        XposedHelpers.findAndHookMethod(clazz, method.name, *hookArgs)
     }
 
     private fun isTracked(displayId: Int): Boolean = synchronized(activeDisplayIds) {

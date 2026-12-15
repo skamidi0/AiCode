@@ -68,14 +68,20 @@ class PhoneControlViewModel @Inject constructor(
 
     private val reading = MutableStateFlow<Pair<Boolean, String>>(false to "")
 
-    val uiState: StateFlow<PhoneControlUiState> = combine(
+    private val permissionSettings = combine(
         repository.settingsFlow,
+        permissionFlags
+    ) { settings, perms -> settings to perms }
+
+    val uiState: StateFlow<PhoneControlUiState> = combine(
         repository.recentActionsFlow,
-        permissionFlags,
         reading,
         virtualDisplay.snapshot,
-        privilegeStatus.summary
-    ) { settings, actions, perms, read, virtual, privilege ->
+        privilegeStatus.summary,
+        permissionSettings
+    ) { actions, read, virtual, privilege, settingsAndPerms ->
+        val settings = settingsAndPerms.first
+        val perms = settingsAndPerms.second
         PhoneControlUiState(
             settings = settings,
             recentActions = actions,
