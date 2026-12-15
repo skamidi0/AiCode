@@ -2842,7 +2842,9 @@ class SettingsViewModel @Inject constructor(
             virtualDisplay.reportUnavailable(null)
             return@launch
         }
-        val outcome = virtualOrchestrator.prepare(decision.channel)
+        val outcome = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            virtualOrchestrator.prepare(decision.channel)
+        }
         if (outcome.ok) {
             virtualDisplay.reportUnavailable(null)
         } else {
