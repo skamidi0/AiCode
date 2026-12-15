@@ -274,6 +274,7 @@ internal object VirtualDisplayBridgeMain {
                     .invoke(activityManager, authority, binderToken, userId)
             }
         }
+        return null
     }
 
     private fun exemptHiddenApis() {
