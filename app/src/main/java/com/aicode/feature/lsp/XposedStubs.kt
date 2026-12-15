@@ -48,3 +48,8 @@ object XposedBridge {
         android.util.Log.i("AiCodeXposed", text)
     }
 }
+
+/** 系统服务反射钩子桩：运行时由 LSPosed 提供真实绑定，编译期只保留方法形状。 */
+interface VirtualDisplaySystemHookContract {
+    fun install(classLoader: ClassLoader?)
+}

@@ -1872,8 +1872,10 @@ fun SettingsScreen(
                 SettingsSection.DexForge -> DexForgeSection()
                 SettingsSection.VirtualDisplay -> {
                     val virtualSnapshot by viewModel.virtualDisplayState.collectAsStateWithLifecycle()
+                    val virtualPrivilege by viewModel.virtualDisplayPrivilegeState.collectAsStateWithLifecycle()
                     VirtualDisplayScreen(
                         snapshot = virtualSnapshot,
+                        privilege = virtualPrivilege,
                         onRelease = viewModel::releaseVirtualDisplay,
                         onSetControlling = viewModel::setVirtualDisplayControlling,
                         onNavigateBack = { section = SettingsSection.BackgroundRun }

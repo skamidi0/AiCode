@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import com.aicode.core.theme.Spacing
 import com.aicode.core.theme.semanticColors
 import com.aicode.core.ui.AppSwitch
+import com.aicode.feature.virtualdisplay.domain.VirtualDisplayPrivilegeStatus
 import com.aicode.feature.virtualdisplay.domain.VirtualDisplaySnapshot
 
 /**
@@ -36,6 +37,7 @@ import com.aicode.feature.virtualdisplay.domain.VirtualDisplaySnapshot
 @Composable
 fun VirtualDisplayScreen(
     snapshot: VirtualDisplaySnapshot,
+    privilege: VirtualDisplayPrivilegeStatus.PrivilegeSummary,
     onRelease: () -> Unit,
     onSetControlling: (Boolean) -> Unit,
     onNavigateBack: () -> Unit,
@@ -75,6 +77,14 @@ fun VirtualDisplayScreen(
                     snapshot.backendBound -> "真实 Display 已绑定（仍需 Root/系统能力才可能受信任）"
                     else -> "仅会话骨架，未绑定系统 Display"
                 }
+            )
+            StatusRow(
+                label = "Root 后端",
+                value = if (privilege.rootReady) "uid 0 可用" else privilege.rootDetail.ifBlank { "未获得 Root" }
+            )
+            StatusRow(
+                label = "LSPosed 模块",
+                value = if (privilege.lsposedModuleLoaded) "已加载" else "未加载或未启用"
             )
             StatusRow(
                 label = "受信任标志",

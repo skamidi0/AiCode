@@ -101,6 +101,7 @@ import com.aicode.feature.phonecontrol.data.PhoneControlSettingsRepository
 import com.aicode.feature.agent.overlay.AgentOverlayService
 import com.aicode.feature.phonecontrol.domain.A11yKeeper
 import com.aicode.feature.phonecontrol.domain.PermissionGranter
+import com.aicode.feature.virtualdisplay.domain.VirtualDisplayPrivilegeStatus
 import com.aicode.feature.virtualdisplay.domain.VirtualDisplaySessionController
 import com.aicode.feature.settings.data.repository.LanguageSettingsRepository
 import com.aicode.feature.settings.data.repository.LogSettingsRepository
@@ -400,6 +401,7 @@ class SettingsViewModel @Inject constructor(
     private val phoneControlSettingsRepository: PhoneControlSettingsRepository,
     private val phoneControlStatus: com.aicode.feature.phonecontrol.domain.PhoneControlStatus,
     private val virtualDisplay: VirtualDisplaySessionController,
+    private val virtualPrivilegeStatus: VirtualDisplayPrivilegeStatus,
     private val shizukuManager: ShizukuManager,
     private val generalSettingsRepository: GeneralSettingsRepository,
     private val languageSettingsRepository: LanguageSettingsRepository,
@@ -622,6 +624,8 @@ class SettingsViewModel @Inject constructor(
     private val _accessibilityEnabled = MutableStateFlow(A11yKeeper.isServiceEnabled(context))
     val accessibilityEnabled: StateFlow<Boolean> = _accessibilityEnabled.asStateFlow()
     val virtualDisplayState: StateFlow<com.aicode.feature.virtualdisplay.domain.VirtualDisplaySnapshot> = virtualDisplay.snapshot
+    val virtualDisplayPrivilegeState: StateFlow<VirtualDisplayPrivilegeStatus.PrivilegeSummary> =
+        virtualPrivilegeStatus.summary
 
     private val _autoRemoveStaleModels = MutableStateFlow(true)
     val autoRemoveStaleModels: StateFlow<Boolean> = _autoRemoveStaleModels.asStateFlow()

@@ -17,6 +17,7 @@ import com.aicode.feature.phonecontrol.domain.A11yKeeper
 import com.aicode.feature.phonecontrol.domain.PermissionGranter
 import com.aicode.feature.phonecontrol.domain.PhoneAccessibilityService
 import com.aicode.feature.phonecontrol.domain.PhoneControlStatus
+import com.aicode.feature.virtualdisplay.domain.VirtualDisplayPrivilegeStatus
 import com.aicode.feature.virtualdisplay.domain.VirtualDisplaySessionController
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -45,6 +46,8 @@ data class PhoneControlUiState(
     val virtualDisplayUnavailableReason: String? = null,
     val virtualDisplayTrustedFlagsPresent: Boolean = false,
     val virtualDisplayMissingFlags: String = "",
+    val virtualDisplayRootReady: Boolean = false,
+    val virtualDisplayLsposedLoaded: Boolean = false,
 )
 
 /** 「手机控制」设置页状态与操作。 */
@@ -55,6 +58,7 @@ class PhoneControlViewModel @Inject constructor(
     private val shizukuManager: ShizukuManager,
     private val status: PhoneControlStatus,
     private val virtualDisplay: VirtualDisplaySessionController,
+    private val privilegeStatus: VirtualDisplayPrivilegeStatus,
 ) : ViewModel() {
 
     private val permissionFlags = MutableStateFlow(
@@ -68,8 +72,9 @@ class PhoneControlViewModel @Inject constructor(
         repository.recentActionsFlow,
         permissionFlags,
         reading,
-        virtualDisplay.snapshot
-    ) { settings, actions, perms, read, virtual ->
+        virtualDisplay.snapshot,
+        privilegeStatus.describeFlow()
+    ) { settings, actions, perms, read, virtual, privilege ->
         PhoneControlUiState(
             settings = settings,
             recentActions = actions,
@@ -86,6 +91,8 @@ class PhoneControlViewModel @Inject constructor(
             virtualDisplayUnavailableReason = virtual.unavailableReason,
             virtualDisplayTrustedFlagsPresent = virtual.trustedFlagsPresent,
             virtualDisplayMissingFlags = virtual.missingDisplayFlags,
+            virtualDisplayRootReady = privilege.rootReady,
+            virtualDisplayLsposedLoaded = privilege.lsposedModuleLoaded,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PhoneControlUiState())
 

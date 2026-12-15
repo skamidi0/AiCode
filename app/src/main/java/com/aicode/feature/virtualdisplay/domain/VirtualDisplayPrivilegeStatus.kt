@@ -1,0 +1,73 @@
+package com.aicode.feature.virtualdisplay.domain
+
+import com.aicode.feature.root.domain.RootShell
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * 虚拟屏特权后端状态：Root（uid 0）与 LSPosed 模块可用性探测。
+ *
+ * 本类只做状态判定和命令桥接前置检查；真正的 system_server Hook、受信任 Display 和
+ * ActivityTaskManager 迁移仍需 Root/LSPosed 在设备上生效。未满足条件时由调用方返回降级错误码。
+ */
+@Singleton
+class VirtualDisplayPrivilegeStatus @Inject constructor() {
+    @Volatile
+    private var lastRootStatus: com.aicode.feature.root.domain.RootDeviceStatus? = null
+    private val _summary = MutableStateFlow(PrivilegeSummary(
+        rootReady = false,
+        rootDetail = "",
+        lsposedModuleLoaded = lsposedModuleLoaded(),
+        backendReady = false,
+    ))
+    val summary: StateFlow<PrivilegeSummary> = _summary.asStateFlow()
+
+    /** 同步读取最近 Root 探测结果；未探测过返回 null。 */
+    fun lastRootStatus(): com.aicode.feature.root.domain.RootDeviceStatus? = lastRootStatus
+
+    /** 刷新 Root 探测；RootShell 内部带缓存，避免每次工具调用都拉起 su。 */
+    suspend fun refreshRoot(): com.aicode.feature.root.domain.RootDeviceStatus {
+        val status = RootShell.detect()
+        lastRootStatus = status
+        return status
+    }
+
+    /** Root 是否真正拿到 uid 0。 */
+    suspend fun rootReady(): Boolean = refreshRoot().ready
+
+    /**
+     * LSPosed 模块是否已在目标进程加载。
+     *
+     * 普通应用进程无法直接枚举 LSPosed 作用域；这里通过 Xposed API 类是否由非桩类加载判断。
+     * 未安装 LSPosed、模块未启用或未勾选 system_server 时返回 false。
+     */
+    fun lsposedModuleLoaded(): Boolean = runCatching {
+        val clazz = Class.forName("de.robv.android.xposed.IXposedHookLoadPackage")
+        clazz.classLoader != null && !clazz.name.startsWith("com.aicode.feature.lsp")
+    }.getOrDefault(false)
+
+    /** 汇总给 Agent/页面展示的后端能力摘要，并刷新本地状态流。 */
+    suspend fun describe(): PrivilegeSummary {
+        val root = refreshRoot()
+        val summary = PrivilegeSummary(
+            rootReady = root.ready,
+            rootDetail = root.detail,
+            lsposedModuleLoaded = lsposedModuleLoaded(),
+            backendReady = root.ready,
+        )
+        _summary.value = summary
+        return summary
+    }
+
+    fun describeFlow(): StateFlow<PrivilegeSummary> = summary
+
+    data class PrivilegeSummary(
+        val rootReady: Boolean,
+        val rootDetail: String,
+        val lsposedModuleLoaded: Boolean,
+        val backendReady: Boolean,
+    )
+}

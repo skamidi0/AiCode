@@ -15,6 +15,7 @@ import com.aicode.feature.agent.domain.tool.ToolResult
 import com.aicode.feature.phonecontrol.data.PhoneControlSettingsRepository
 import com.aicode.feature.phonecontrol.domain.PhoneAccessibilityService
 import com.aicode.feature.phonecontrol.domain.PhoneControlStatus
+import com.aicode.feature.virtualdisplay.domain.VirtualDisplayPrivilegeStatus
 import com.aicode.feature.virtualdisplay.domain.VirtualDisplayRoutingPolicy
 import com.aicode.feature.virtualdisplay.domain.VirtualDisplaySessionController
 import com.aicode.feature.virtualdisplay.domain.VirtualDisplayTargetResolver
@@ -43,6 +44,7 @@ class PhoneControlTool @Inject constructor(
     private val status: PhoneControlStatus,
     private val settings: PhoneControlSettingsRepository,
     private val virtualDisplay: VirtualDisplaySessionController,
+    private val privilegeStatus: VirtualDisplayPrivilegeStatus,
 ) : AgentTool() {
     private companion object {
         const val TAG = "PhoneControlTool"
@@ -528,12 +530,15 @@ class PhoneControlTool @Inject constructor(
             ))
         }
         val backend = if (snapshot.backendBound) "真实 Display 已绑定" else "仅会话骨架，未绑定系统 Display"
+        val privilege = privilegeStatus.describe()
         val text = buildString {
             appendLine("虚拟屏会话运行中")
             appendLine("displayId=${snapshot.displayId}")
             appendLine("尺寸=${snapshot.width} × ${snapshot.height}")
             appendLine("应用=${snapshot.appName.ifBlank { snapshot.packageName }.ifBlank { "未绑定" }}")
             appendLine("后端=$backend")
+            appendLine("Root 后端=${if (privilege.rootReady) "uid 0 可用" else privilege.rootDetail.ifBlank { "未获得 Root" }}")
+            appendLine("LSPosed 模块=${if (privilege.lsposedModuleLoaded) "已加载" else "未加载或未启用"}")
             appendLine(
                 "受信任标志=" + if (snapshot.trustedFlagsPresent) "齐全"
                 else snapshot.missingDisplayFlags.ifBlank { "未检查或缺失" }
@@ -560,6 +565,13 @@ class PhoneControlTool @Inject constructor(
         val snapshot = virtualDisplay.snapshot.value
         if (!snapshot.active) {
             return ToolResult.Error("虚拟屏会话未启动，无法移交主屏", "VIRTUAL_SESSION_INACTIVE")
+        }
+        val privilege = privilegeStatus.describe()
+        if (!privilege.rootReady) {
+            return ToolResult.Error(
+                "Root 后端未就绪：${privilege.rootDetail.ifBlank { "请确认设备已 Root 并授予本应用授权" }}；无法执行受信任 Display 或 RootTask 迁移",
+                "VIRTUAL_ROOT_UNAVAILABLE"
+            )
         }
         if (!snapshot.backendBound) {
             return ToolResult.Error(
