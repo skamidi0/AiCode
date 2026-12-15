@@ -77,6 +77,15 @@ fun VirtualDisplayScreen(
                 }
             )
             StatusRow(
+                label = "受信任标志",
+                value = when {
+                    !snapshot.active -> "未启动"
+                    snapshot.trustedFlagsPresent -> "TRUSTED / OWN_FOCUS / STEAL_TOP_FOCUS_DISABLED 齐全"
+                    snapshot.missingDisplayFlags.isNotBlank() -> "缺失 ${snapshot.missingDisplayFlags}"
+                    else -> "尚未检查运行时标志"
+                }
+            )
+            StatusRow(
                 label = "应用",
                 value = snapshot.appName.ifBlank { snapshot.packageName }.ifBlank { "未绑定" }
             )

@@ -87,9 +87,11 @@ class VirtualDisplayFrameProducer(
         }
 
         val missingFlags = VirtualDisplayRoutingPolicy.missingDisplayFlagsDescription(display.display.flags)
+        val trustedFlagsPresent = VirtualDisplayRoutingPolicy.hasRequiredDisplayFlags(display.display.flags)
         if (missingFlags.isNotEmpty()) {
             FileLogger.w(TAG, "virtual display missing trusted flags: $missingFlags")
         }
+        session.reportDisplayFlags(trustedFlagsPresent, missingFlags)
 
         synchronized(lock) {
             reader = imageReader

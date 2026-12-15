@@ -534,6 +534,10 @@ class PhoneControlTool @Inject constructor(
             appendLine("尺寸=${snapshot.width} × ${snapshot.height}")
             appendLine("应用=${snapshot.appName.ifBlank { snapshot.packageName }.ifBlank { "未绑定" }}")
             appendLine("后端=$backend")
+            appendLine(
+                "受信任标志=" + if (snapshot.trustedFlagsPresent) "齐全"
+                else snapshot.missingDisplayFlags.ifBlank { "未检查或缺失" }
+            )
             appendLine("用户接管=${snapshot.userControlling}")
             appendLine("移交主屏中=${snapshot.materializingToMain}")
             appendLine("帧序号=${snapshot.frameSequence}")

@@ -43,6 +43,8 @@ data class PhoneControlUiState(
     val virtualDisplayAppName: String = "",
     val virtualDisplayUserControlling: Boolean = false,
     val virtualDisplayUnavailableReason: String? = null,
+    val virtualDisplayTrustedFlagsPresent: Boolean = false,
+    val virtualDisplayMissingFlags: String = "",
 )
 
 /** 「手机控制」设置页状态与操作。 */
@@ -81,7 +83,9 @@ class PhoneControlViewModel @Inject constructor(
             virtualDisplayPackage = virtual.packageName,
             virtualDisplayAppName = virtual.appName,
             virtualDisplayUserControlling = virtual.userControlling,
-            virtualDisplayUnavailableReason = virtual.unavailableReason
+            virtualDisplayUnavailableReason = virtual.unavailableReason,
+            virtualDisplayTrustedFlagsPresent = virtual.trustedFlagsPresent,
+            virtualDisplayMissingFlags = virtual.missingDisplayFlags,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PhoneControlUiState())
 

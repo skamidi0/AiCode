@@ -42,6 +42,26 @@ class VirtualDisplaySessionControllerTest {
     }
 
     @Test
+    fun displayFlagsAreReportedAndClearedOnRelease() {
+        val controller = VirtualDisplaySessionController()
+        controller.reportDisplayFlags(trustedFlagsPresent = false, missingFlags = "TRUSTED,OWN_FOCUS")
+        assertFalse(controller.trustedFlagsPresent)
+        assertEquals("TRUSTED,OWN_FOCUS", controller.missingDisplayFlags)
+
+        assertTrue(controller.start(displayId = 15, width = 720, height = 1600, backendBound = true))
+        assertTrue(controller.snapshot.value.trustedFlagsPresent)
+        assertEquals("", controller.snapshot.value.missingDisplayFlags)
+
+        controller.reportDisplayFlags(false, "STEAL_TOP_FOCUS_DISABLED")
+        assertFalse(controller.snapshot.value.trustedFlagsPresent)
+        assertEquals("STEAL_TOP_FOCUS_DISABLED", controller.snapshot.value.missingDisplayFlags)
+
+        controller.release()
+        assertFalse(controller.trustedFlagsPresent)
+        assertEquals("", controller.missingDisplayFlags)
+    }
+
+    @Test
     fun unavailableReasonOnlyAppliesToInactiveSnapshot() {
         val controller = VirtualDisplaySessionController()
         controller.reportUnavailable("ROOT_REQUIRED")

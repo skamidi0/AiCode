@@ -24,4 +24,11 @@ class VirtualDisplayTargetResolverTest {
         assertTrue(VirtualDisplayTargetResolver.isValidGestureTarget(Display.DEFAULT_DISPLAY))
         assertTrue(VirtualDisplayTargetResolver.isValidGestureTarget(12))
     }
+
+    @Test
+    fun nodeTreeIsResolvableOnlyOnMainDisplay() {
+        assertTrue(VirtualDisplayTargetResolver.canResolveNodeTree(Display.DEFAULT_DISPLAY))
+        assertFalse(VirtualDisplayTargetResolver.canResolveNodeTree(12))
+        assertFalse(VirtualDisplayTargetResolver.canResolveNodeTree(Display.INVALID_DISPLAY))
+    }
 }

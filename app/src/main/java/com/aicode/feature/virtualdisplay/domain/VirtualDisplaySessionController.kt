@@ -25,6 +25,12 @@ class VirtualDisplaySessionController @Inject constructor() {
     private val lock = Any()
     private val frameSequence = AtomicLong(0L)
     private val touchSequence = AtomicLong(0L)
+    @Volatile
+    var trustedFlagsPresent: Boolean = false
+        private set
+    @Volatile
+    var missingDisplayFlags: String = ""
+        private set
     private val _snapshot = MutableStateFlow(VirtualDisplaySnapshot.Inactive)
     val snapshot: StateFlow<VirtualDisplaySnapshot> = _snapshot.asStateFlow()
 
@@ -45,6 +51,8 @@ class VirtualDisplaySessionController @Inject constructor() {
         }
         val normalizedPackage = packageName.trim()
         val normalizedApp = appName.trim().ifBlank { normalizedPackage }
+        trustedFlagsPresent = true
+        missingDisplayFlags = ""
         synchronized(lock) {
             _snapshot.value = VirtualDisplaySnapshot(
                 active = true,
@@ -54,6 +62,8 @@ class VirtualDisplaySessionController @Inject constructor() {
                 packageName = normalizedPackage,
                 appName = normalizedApp,
                 backendBound = backendBound,
+                trustedFlagsPresent = true,
+                missingDisplayFlags = "",
             )
         }
         FileLogger.i(TAG, "virtual display session started: displayId=$displayId backendBound=$backendBound")
@@ -120,6 +130,20 @@ class VirtualDisplaySessionController @Inject constructor() {
         applyTouchEffect(effect)
     }
 
+    /** 记录系统 Display 标志缺口；只用于状态展示和降级判断，不改变会话是否激活。 */
+    fun reportDisplayFlags(trustedFlagsPresent: Boolean, missingFlags: String) {
+        trustedFlagsPresent = trustedFlagsPresent
+        missingDisplayFlags = missingFlags.trim()
+        synchronized(lock) {
+            val current = _snapshot.value
+            if (!current.active) return
+            _snapshot.value = current.copy(
+                trustedFlagsPresent = trustedFlagsPresent,
+                missingDisplayFlags = missingDisplayFlags.trim(),
+            )
+        }
+    }
+
     /** 记录不可用原因；会话仍处于未激活状态。 */
     fun reportUnavailable(reason: String?) {
         val normalized = reason?.trim().orEmpty()
@@ -139,6 +163,8 @@ class VirtualDisplaySessionController @Inject constructor() {
         if (detached.active) {
             FileLogger.i(TAG, "virtual display session released: displayId=${detached.displayId}")
         }
+        trustedFlagsPresent = false
+        missingDisplayFlags = ""
         synchronized(lock) { _snapshot.value = VirtualDisplaySnapshot.Inactive }
     }
 
