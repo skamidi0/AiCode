@@ -115,7 +115,8 @@ class PhoneAccessibilityService : AccessibilityService() {
      * 而不是主窗口树。普通主屏操控仍继续使用 [PhoneScreenSnapshot]。
      */
     fun snapshotDisplayNodes(displayId: Int, maxNodes: Int): List<BuiltinVdNode> {
-        val windows = runCatching { windowsOnAllDisplays }.getOrNull() ?: return emptyList()
+        val windowsByDisplay = runCatching { windowsOnAllDisplays }.getOrNull() ?: return emptyList()
+        val windows = windowsByDisplay.get(displayId).orEmpty()
         val result = ArrayList<BuiltinVdNode>(maxNodes.coerceAtMost(128))
         val stack = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
         var visited = 0

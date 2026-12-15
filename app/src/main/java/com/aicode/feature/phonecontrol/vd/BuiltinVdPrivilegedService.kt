@@ -169,7 +169,6 @@ class BuiltinVdPrivilegedService : IBuiltinVdService.Stub() {
         android.view.Display.STATE_ON -> "ON"
         android.view.Display.STATE_OFF -> "OFF"
         android.view.Display.STATE_DOZE -> "DOZE"
-        android.view.Display.STATE_SUSPENDED -> "SUSPENDED"
         else -> "STATE_$state"
     }
 }
