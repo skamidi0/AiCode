@@ -73,7 +73,7 @@ class PhoneControlViewModel @Inject constructor(
         permissionFlags,
         reading,
         virtualDisplay.snapshot,
-        privilegeStatus.describeFlow()
+        privilegeStatus.summary
     ) { settings, actions, perms, read, virtual, privilege ->
         PhoneControlUiState(
             settings = settings,

@@ -39,7 +39,7 @@ internal object VirtualDisplaySystemHooks {
         XposedHelpers.findAndHookMethod(
             binderClass,
             createMethod.name,
-            *createMethod.parameterTypes,
+            *(createMethod.parameterTypes as Array<Class<*>>),
             object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
                     val config = param.args?.getOrNull(0) as? VirtualDisplayConfig ?: return
@@ -88,10 +88,10 @@ internal object VirtualDisplaySystemHooks {
         parameterTypes: Array<Class<*>>,
         hook: XC_MethodHook
     ) {
-        val method = clazz.declaredMethods.firstOrNull { method ->
-            method.name == methodName && method.parameterTypes.contentEquals(parameterTypes)
+        val method = clazz.declaredMethods.firstOrNull { candidate ->
+            candidate.name == methodName && candidate.parameterTypes.contentEquals(parameterTypes)
         } ?: return
-        XposedHelpers.findAndHookMethod(clazz, method.name, *method.parameterTypes, hook)
+        XposedHelpers.findAndHookMethod(clazz, method.name, *(method.parameterTypes as Array<Class<*>>), hook)
     }
 
     private fun isTracked(displayId: Int): Boolean = synchronized(activeDisplayIds) {

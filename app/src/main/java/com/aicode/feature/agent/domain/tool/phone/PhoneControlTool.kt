@@ -522,7 +522,7 @@ class PhoneControlTool @Inject constructor(
         return ToolResult.Success(JsonPrimitive("已安装应用（${apps.size} 个）：\n$text"))
     }
 
-    private fun virtualStatus(): ToolResult {
+    private suspend fun virtualStatus(): ToolResult {
         val snapshot = virtualDisplay.snapshot.value
         if (!snapshot.active) {
             return ToolResult.Success(JsonPrimitive(
@@ -561,7 +561,7 @@ class PhoneControlTool @Inject constructor(
         return ToolResult.Success(JsonPrimitive(if (controlling) "已进入虚拟屏手动接管状态" else "已交还 AI 操作虚拟屏"))
     }
 
-    private fun virtualHandoff(): ToolResult {
+    private suspend fun virtualHandoff(): ToolResult {
         val snapshot = virtualDisplay.snapshot.value
         if (!snapshot.active) {
             return ToolResult.Error("虚拟屏会话未启动，无法移交主屏", "VIRTUAL_SESSION_INACTIVE")

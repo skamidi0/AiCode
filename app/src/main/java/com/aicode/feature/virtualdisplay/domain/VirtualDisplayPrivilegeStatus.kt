@@ -52,17 +52,25 @@ class VirtualDisplayPrivilegeStatus @Inject constructor() {
     /** 汇总给 Agent/页面展示的后端能力摘要，并刷新本地状态流。 */
     suspend fun describe(): PrivilegeSummary {
         val root = refreshRoot()
-        val summary = PrivilegeSummary(
+        return publishSummary(
             rootReady = root.ready,
             rootDetail = root.detail,
+        )
+    }
+
+    /** 不拉起 su 的同步快照；工具在非挂起分支用它读取最近状态。 */
+    fun currentSummary(): PrivilegeSummary = _summary.value
+
+    private fun publishSummary(rootReady: Boolean, rootDetail: String): PrivilegeSummary {
+        val summary = PrivilegeSummary(
+            rootReady = rootReady,
+            rootDetail = rootDetail,
             lsposedModuleLoaded = lsposedModuleLoaded(),
-            backendReady = root.ready,
+            backendReady = rootReady,
         )
         _summary.value = summary
         return summary
     }
-
-    fun describeFlow(): StateFlow<PrivilegeSummary> = summary
 
     data class PrivilegeSummary(
         val rootReady: Boolean,
