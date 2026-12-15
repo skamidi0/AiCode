@@ -2,7 +2,6 @@ package com.aicode.feature.virtualdisplay.bridge
 
 import android.content.Context
 import android.os.ParcelFileDescriptor
-import android.os.Process
 import com.aicode.core.util.FileLogger
 import com.aicode.feature.agent.domain.shizuku.ShizukuManager
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -13,6 +12,7 @@ import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.InputStreamReader
 import java.io.OutputStream
+import java.lang.Process as JvmProcess
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -55,32 +55,32 @@ class PrivilegedDisplayBridge @Inject constructor(
         }
     }
 
-    /** 统一 Root [Process] 与 Shizuku [IRemoteProcess] 的流与生命周期访问。 */
+    /** 统一 Root [JvmProcess] 与 Shizuku [IRemoteProcess] 的流与生命周期访问。 */
     class ProcessHolder(val raw: Any) {
         fun input(): InputStream? = when (raw) {
-            is Process -> raw.inputStream
-            is IRemoteProcess -> runCatching {
+            is JvmProcess -> raw.inputStream
+            is IRemoteProcess -> runCatching<InputStream?> {
                 ParcelFileDescriptor.AutoCloseInputStream(raw.inputStream)
             }.getOrNull()
             else -> null
         }
 
         fun output(): OutputStream? = when (raw) {
-            is Process -> raw.outputStream
-            is IRemoteProcess -> runCatching {
+            is JvmProcess -> raw.outputStream
+            is IRemoteProcess -> runCatching<OutputStream?> {
                 FileOutputStream(raw.outputStream.fileDescriptor)
             }.getOrNull()
             else -> null
         }
 
         fun alive(): Boolean = when (raw) {
-            is Process -> runCatching { raw.isAlive }.getOrDefault(false)
+            is JvmProcess -> runCatching { raw.isAlive }.getOrDefault(false)
             is IRemoteProcess -> runCatching { raw.alive() }.getOrDefault(false)
             else -> false
         }
 
         fun destroy() = when (raw) {
-            is Process -> runCatching { raw.destroyForcibly() }
+            is JvmProcess -> runCatching { raw.destroyForcibly() }
             is IRemoteProcess -> runCatching { raw.destroy() }
             else -> Unit
         }
@@ -114,7 +114,7 @@ class PrivilegedDisplayBridge @Inject constructor(
         }
         val payload = JSONObject()
             .put("action", "hold_display")
-            .put("user_id", Process.myUid() / USER_ID_DIVISOR)
+            .put("user_id", android.os.Process.myUid() / USER_ID_DIVISOR)
             .put("surface_token", surfaceToken)
             .put("authority", authority)
             .put("width", width)
@@ -134,7 +134,7 @@ class PrivilegedDisplayBridge @Inject constructor(
         return startSession(channel, ProcessHolder(raw), payload)
     }
 
-    private fun spawnRoot(apkPath: String): Process? {
+    private fun spawnRoot(apkPath: String): JvmProcess? {
         val command = bridgeCommand(apkPath)
         return runCatching {
             ProcessBuilder("su", "-c", command)
@@ -163,8 +163,8 @@ class PrivilegedDisplayBridge @Inject constructor(
 
     private fun startSession(channel: String, holder: ProcessHolder, payload: String): BridgeSession? {
         val latch = CountDownLatch(1)
-        @Volatile var resolvedDisplayId = INVALID_DISPLAY
-        @Volatile var resultLine: String? = null
+        var resolvedDisplayId = INVALID_DISPLAY
+        var resultLine: String? = null
 
         val input = holder.input()
         val watcher = Thread({

@@ -174,7 +174,7 @@ internal object VirtualDisplayBridgeMain {
         width: Int,
         height: Int,
         densityDpi: Int
-    ): VirtualDisplay? = runCatching {
+    ): VirtualDisplay? = runCatching<VirtualDisplay?> {
         val activityThreadClass = Class.forName("android.app.ActivityThread")
         val thread = activityThreadClass.getMethod("systemMain").invoke(null)
         val systemContext = activityThreadClass.getMethod("getSystemContext").invoke(thread) as Context
@@ -213,7 +213,7 @@ internal object VirtualDisplayBridgeMain {
 
     private fun acquireSurface(userId: Int, token: String, authority: String): Surface? {
         if (token.isBlank() || authority.isBlank()) return null
-        return runCatching {
+        return runCatching<Surface?> {
             val activityManager = Class.forName("android.app.ActivityManager")
                 .getMethod("getService")
                 .invoke(null) ?: return null
@@ -243,7 +243,8 @@ internal object VirtualDisplayBridgeMain {
             }
             val reply = callMethod.invoke(provider, *args) as? android.os.Bundle ?: return null
             reply.classLoader = Surface::class.java.classLoader
-            reply.getParcelable(VirtualDisplaySurfaceProvider.EXTRA_SURFACE)
+            @Suppress("UNCHECKED_CAST")
+            reply.getParcelable(VirtualDisplaySurfaceProvider.EXTRA_SURFACE) as Surface?
         }.getOrNull()
     }
 
@@ -269,10 +270,10 @@ internal object VirtualDisplayBridgeMain {
         val smClass = Class.forName("android.os.ServiceManager")
         val binder = smClass.getMethod("getService", String::class.java)
             .invoke(null, "activity") as? IBinder ?: return null
-        return runCatching {
+        return runCatching<Any?> {
             val stubClass = Class.forName("android.app.IActivityTaskManager\$Stub")
             stubClass.getMethod("asInterface", IBinder::class.java).invoke(null, binder)
-        }.getOrNull() ?: runCatching {
+        }.getOrNull() ?: runCatching<Any?> {
             val legacyStub = Class.forName("android.app.IActivityManager\$Stub")
             legacyStub.getMethod("asInterface", IBinder::class.java).invoke(null, binder)
         }.getOrNull()
