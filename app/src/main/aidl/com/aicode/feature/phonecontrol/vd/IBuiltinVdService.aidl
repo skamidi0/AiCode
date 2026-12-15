@@ -14,7 +14,7 @@ interface IBuiltinVdService {
 
     Bundle ping() = 1;
 
-    Bundle createDisplay(int width, int height, int dpi, Surface surface) = 2;
+    Bundle createDisplay(int width, int height, int dpi, in Surface surface) = 2;
 
     Bundle releaseDisplay() = 3;
 
