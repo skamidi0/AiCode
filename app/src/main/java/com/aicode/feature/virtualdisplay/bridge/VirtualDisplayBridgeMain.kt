@@ -56,10 +56,16 @@ internal object VirtualDisplayBridgeMain {
             }
             exemptHiddenApis()
             if (Looper.getMainLooper() == null) Looper.prepareMainLooper()
+            println("AICODE_VD_STAGE:bridge_ready")
+            System.out.flush()
 
             val reader = BufferedReader(InputStreamReader(System.`in`, Charsets.UTF_8))
             val firstLine = reader.readLine()?.trim().orEmpty()
-            if (firstLine.isEmpty()) exitProcess(1)
+            if (firstLine.isEmpty()) {
+                println(RESULT_PREFIX + JSONObject().put("ok", false).put("code", "STDIN_EOF"))
+                System.out.flush()
+                exitProcess(1)
+            }
             val request = JSONObject(firstLine)
 
             when (request.optString("action")) {
@@ -92,15 +98,22 @@ internal object VirtualDisplayBridgeMain {
         val height = request.optInt("height", 2400).coerceIn(MIN_SIDE, MAX_SIDE)
         val densityDpi = request.optInt("density_dpi", 420).coerceIn(120, 960)
 
+        println("AICODE_VD_STAGE:acquire_surface")
+        System.out.flush()
         val surface = acquireSurface(userId, token, authority)
         if (surface == null || !surface.isValid) {
             println(RESULT_PREFIX + JSONObject().put("ok", false).put("code", "SURFACE_UNAVAILABLE"))
+            System.out.flush()
             exitProcess(1)
         }
+        println("AICODE_VD_STAGE:surface_ready")
+        System.out.flush()
 
         // Root uid 0 先切到 system uid 1000，以通过 DMS 对受信任 Display 的权限校验；失败不回退普通通道。
         switchToSystemUidIfPossible()
 
+        println("AICODE_VD_STAGE:create_display")
+        System.out.flush()
         val display = createTrustedVirtualDisplay(surface, width, height, densityDpi)
         if (display == null) {
             runCatching { surface.release() }

@@ -24,7 +24,9 @@ import com.aicode.feature.virtualdisplay.domain.VirtualDisplayTargetResolver
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -551,7 +553,9 @@ class PhoneControlTool @Inject constructor(
                 "LSPosed Hook 模块已加载；受信任 Display 需 Root 或 Shizuku 特权进程交付，LSPosed 通道不单独创建 Display"
             ))
         }
-        val outcome = virtualOrchestrator.prepare(decision.channel, requestedDisplayId)
+        val outcome = withContext(Dispatchers.IO) {
+            virtualOrchestrator.prepare(decision.channel, requestedDisplayId)
+        }
         return if (outcome.ok) {
             virtualDisplay.reportUnavailable(null)
             ToolResult.Success(JsonPrimitive(outcome.message))

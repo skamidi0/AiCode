@@ -46,11 +46,11 @@ class VirtualDisplayBridgeOrchestrator @Inject constructor(
     private var producer: VirtualDisplayFrameProducer? = null
     @Volatile
     private var surfaceToken: String? = null
+    private val stateLock = Any()
 
     /** 建立特权 Display 会话；失败时回收已分配的帧资源与注册表条目，不回退普通通道。 */
-    @Synchronized
     fun prepare(channel: String, requestedDisplayId: Int = Display.INVALID_DISPLAY): Outcome {
-        releaseInternal()
+        synchronized(stateLock) { releaseInternal() }
 
         val geometry = router.geometry(context)
         val width = geometry.width
@@ -170,10 +170,12 @@ class VirtualDisplayBridgeOrchestrator @Inject constructor(
         session.reportPrivilegeChannel(channel)
         session.reportBackendBound(true)
 
-        reader = imageReader
-        frameWorker = worker
-        bridgedSession = bridgeSession
-        producer = frameProducer
+        synchronized(stateLock) {
+            reader = imageReader
+            frameWorker = worker
+            bridgedSession = bridgeSession
+            producer = frameProducer
+        }
 
         FileLogger.i(TAG, "privileged display bound: channel=$channel displayId=${bridgeSession.displayId}")
         return Outcome(
@@ -185,8 +187,7 @@ class VirtualDisplayBridgeOrchestrator @Inject constructor(
     }
 
     /** 释放桥接会话、帧资源与注册表条目。 */
-    @Synchronized
-    fun release() = releaseInternal()
+    fun release() = synchronized(stateLock) { releaseInternal() }
 
     private fun releaseInternal() {
         bridgedSession?.release()

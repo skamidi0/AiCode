@@ -89,6 +89,8 @@ class PrivilegedDisplayBridge @Inject constructor(
 
     @Volatile
     private var lastFailure: AcquisitionFailure? = null
+    private val stdoutLock = Any()
+    private val stdoutLines = mutableListOf<String>()
 
     fun lastFailure(): AcquisitionFailure? = lastFailure
 
@@ -169,6 +171,10 @@ class PrivilegedDisplayBridge @Inject constructor(
                     BufferedReader(InputStreamReader(input, Charsets.UTF_8)).use { reader ->
                         while (true) {
                             val line = reader.readLine() ?: break
+                            synchronized(stdoutLock) {
+                                stdoutLines.add(line)
+                                while (stdoutLines.size > 20) stdoutLines.removeFirst()
+                            }
                             when {
                                 line.startsWith(VirtualDisplayBridgeMain.READY_PREFIX) -> {
                                     resolvedDisplayId = line.removePrefix(VirtualDisplayBridgeMain.READY_PREFIX)
@@ -212,10 +218,16 @@ class PrivilegedDisplayBridge @Inject constructor(
         val alive = holder.alive()
         if (!awaited || resolvedDisplayId <= 0 || !alive) {
             val parsed = resultLine?.removePrefix(VirtualDisplayBridgeMain.RESULT_PREFIX)
-            lastFailure = AcquisitionFailure(
-                code = "BRIDGE_NOT_READY",
-                detail = parsed ?: "await=$awaited displayId=$resolvedDisplayId alive=$alive"
-            )
+            val recentStdout = synchronized(stdoutLock) {
+                stdoutLines.takeLast(3).joinToString(" | ").take(500)
+            }
+            val detail = parsed ?: buildString {
+                append("await=").append(awaited)
+                append(" displayId=").append(resolvedDisplayId)
+                append(" alive=").append(alive)
+                if (recentStdout.isNotBlank()) append(" stdout=").append(recentStdout)
+            }
+            lastFailure = AcquisitionFailure(code = "BRIDGE_NOT_READY", detail = detail)
             holder.destroy()
             return null
         }
@@ -234,7 +246,7 @@ class PrivilegedDisplayBridge @Inject constructor(
         const val CHANNEL_ROOT = "root"
         const val CHANNEL_SHIZUKU = "shizuku"
 
-        private const val READY_TIMEOUT_MS = 8_000L
+        private const val READY_TIMEOUT_MS = 20_000L
         private const val USER_ID_DIVISOR = 100_000
         private const val INVALID_DISPLAY = -1
     }

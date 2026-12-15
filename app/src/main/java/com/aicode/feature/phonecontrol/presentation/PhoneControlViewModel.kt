@@ -28,7 +28,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** 手机控制页 UI 状态。 */
 data class PhoneControlUiState(
@@ -253,8 +255,11 @@ class PhoneControlViewModel @Inject constructor(
     }
 
 
-    /** 释放会话；真实 Display 资源由后续资源层回收。 */
-    fun releaseVirtualDisplay() = virtualDisplay.release()
+    /** 释放会话；真实 Display 资源由编排器回收。 */
+    fun releaseVirtualDisplay() {
+        virtualOrchestrator.release()
+        virtualDisplay.release()
+    }
 
     fun setVirtualDisplayControlling(controlling: Boolean) = virtualDisplay.setUserControlling(controlling)
 
@@ -274,7 +279,9 @@ class PhoneControlViewModel @Inject constructor(
             virtualDisplay.reportUnavailable(null)
             return@launch
         }
-        val outcome = virtualOrchestrator.prepare(decision.channel)
+        val outcome = withContext(Dispatchers.IO) {
+            virtualOrchestrator.prepare(decision.channel)
+        }
         if (outcome.ok) {
             virtualDisplay.reportUnavailable(null)
         } else {

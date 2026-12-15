@@ -19,7 +19,7 @@ internal object VirtualDisplaySurfaceRegistry {
 
     private val entries = ConcurrentHashMap<String, Entry>()
 
-    private const val TOKEN_TTL_MS = 15_000L
+    private const val TOKEN_TTL_MS = 25_000L
 
     fun register(surface: Surface): String {
         pruneExpired()

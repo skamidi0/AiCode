@@ -113,7 +113,7 @@ class VirtualDisplayLaunchRouter @Inject constructor(
         private const val MIN_SIDE = 320
 
         /** Root/Shizuku 命令超时；受信任 Display 桥接命令不得无限等待。 */
-        const val PRIVILEGE_COMMAND_TIMEOUT_MS = 8_000L
+        const val PRIVILEGE_COMMAND_TIMEOUT_MS = 20_000L
 
         fun createFrameThread(name: String): HandlerThread = HandlerThread(name)
     }

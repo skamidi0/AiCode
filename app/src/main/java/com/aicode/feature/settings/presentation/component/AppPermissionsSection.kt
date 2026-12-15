@@ -273,6 +273,7 @@ internal fun BackgroundRunSection(
     virtualDisplayState: VirtualDisplaySnapshot,
     onReleaseVirtualDisplay: () -> Unit,
     onSetVirtualDisplayControlling: (Boolean) -> Unit,
+    onEnsureVirtualDisplay: () -> Unit,
     onOpenVirtualDisplay: () -> Unit,
     virtualPrivilege: VirtualDisplayPrivilegeStatus.PrivilegeSummary,
 ) {
@@ -391,7 +392,7 @@ internal fun BackgroundRunSection(
             SettingsRow(
                 icon = FeatherIcons.Monitor,
                 title = "后台虚拟屏",
-                onClick = onOpenVirtualDisplay,
+                onClick = onEnsureVirtualDisplay,
                 subtitle = virtualSubtitle,
                 trailing = {
                     Text(

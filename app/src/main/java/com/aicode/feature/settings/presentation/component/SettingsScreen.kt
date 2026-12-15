@@ -1915,6 +1915,7 @@ fun SettingsScreen(
                     virtualDisplayState = viewModel.virtualDisplayState.collectAsStateWithLifecycle().value,
                     onReleaseVirtualDisplay = viewModel::releaseVirtualDisplay,
                     onSetVirtualDisplayControlling = viewModel::setVirtualDisplayControlling,
+                    onEnsureVirtualDisplay = viewModel::ensureVirtualDisplay,
                     onOpenVirtualDisplay = { section = SettingsSection.VirtualDisplay },
                     virtualPrivilege = backgroundVirtualPrivilege
                     )
