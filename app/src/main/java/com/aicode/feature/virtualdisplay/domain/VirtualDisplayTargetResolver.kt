@@ -26,6 +26,9 @@ class VirtualDisplayTargetResolver private constructor() {
         fun isValidGestureTarget(displayId: Int): Boolean =
             displayId == Display.DEFAULT_DISPLAY || VirtualDisplayRoutingPolicy.isVirtualDisplay(displayId)
 
+        /** 普通无障碍服务只能读取当前活动窗口根节点；虚拟 Display 节点树需要受信任 Display 或系统桥接。 */
+        fun canResolveNodeTree(displayId: Int): Boolean = displayId == Display.DEFAULT_DISPLAY
+
         fun fallbackToMain(displayId: Int): Int =
             if (isValidGestureTarget(displayId)) displayId else Display.DEFAULT_DISPLAY
     }

@@ -15,6 +15,7 @@ import com.aicode.feature.agent.domain.tool.ToolResult
 import com.aicode.feature.phonecontrol.data.PhoneControlSettingsRepository
 import com.aicode.feature.phonecontrol.domain.PhoneAccessibilityService
 import com.aicode.feature.phonecontrol.domain.PhoneControlStatus
+import com.aicode.feature.virtualdisplay.domain.VirtualDisplayRoutingPolicy
 import com.aicode.feature.virtualdisplay.domain.VirtualDisplaySessionController
 import com.aicode.feature.virtualdisplay.domain.VirtualDisplayTargetResolver
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -354,6 +355,12 @@ class PhoneControlTool @Inject constructor(
     private suspend fun readScreen(args: Map<String, JsonElement>): ToolResult {
         val targetDisplay = resolveTargetDisplay(args)
         val service = PhoneAccessibilityService.current() ?: return a11yError()
+        if (VirtualDisplayRoutingPolicy.isVirtualDisplay(targetDisplay)) {
+            return ToolResult.Error(
+                "当前无障碍 API 不能读取虚拟 Display 的节点树；需 Root/系统级 Display 桥接后再接跨屏观察",
+                "VIRTUAL_NODE_TREE_UNAVAILABLE"
+            )
+        }
         val elements = service.readScreenElements(targetDisplay)
         if (elements.isEmpty()) {
             return ToolResult.Success(JsonPrimitive("当前屏幕无可交互元素"))

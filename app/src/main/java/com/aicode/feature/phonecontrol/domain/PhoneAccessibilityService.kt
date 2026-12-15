@@ -100,6 +100,7 @@ class PhoneAccessibilityService : AccessibilityService() {
     /** 读取当前屏幕的可交互元素列表（基于常驻快照；id 按快照遍历顺序编号，label 敏感信息已打码）。 */
     fun readScreenElements(displayId: Int = Display.DEFAULT_DISPLAY): List<ScreenElement> {
         if (!VirtualDisplayTargetResolver.isValidGestureTarget(displayId)) return emptyList()
+        if (!VirtualDisplayTargetResolver.canResolveNodeTree(displayId)) return emptyList()
         rebuildSnapshotIfStale()
         return PhoneScreenSnapshot.nodes().mapIndexed { index, node ->
             ScreenElement(
@@ -342,6 +343,7 @@ class PhoneAccessibilityService : AccessibilityService() {
 
     private fun rootForDisplay(displayId: Int): AccessibilityNodeInfo? {
         if (!VirtualDisplayTargetResolver.isValidGestureTarget(displayId)) return null
+        if (!VirtualDisplayTargetResolver.canResolveNodeTree(displayId)) return null
         return rootInActiveWindow
     }
 
