@@ -69,6 +69,14 @@ fun VirtualDisplayScreen(
                 value = if (snapshot.active) "displayId=${snapshot.displayId}" else "等待后端接入"
             )
             StatusRow(
+                label = "后端绑定",
+                value = when {
+                    !snapshot.active -> "未启动"
+                    snapshot.backendBound -> "真实 Display 已绑定（仍需 Root/系统能力才可能受信任）"
+                    else -> "仅会话骨架，未绑定系统 Display"
+                }
+            )
+            StatusRow(
                 label = "应用",
                 value = snapshot.appName.ifBlank { snapshot.packageName }.ifBlank { "未绑定" }
             )
@@ -158,7 +166,11 @@ private fun PreviewCanvas(snapshot: VirtualDisplaySnapshot) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = if (snapshot.active) "会话已绑定，等待后端帧流接入" else "后台隔离 Display 需 Root 或系统级能力",
+                    text = when {
+                        !snapshot.active -> "后台隔离 Display 需 Root 或系统级能力"
+                        snapshot.backendBound -> "会话已绑定真实 Display，等待帧流与跨屏手势接入"
+                        else -> "会话已绑定，等待后端帧流接入"
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.semanticColors.subtleText,
                     textAlign = TextAlign.Center

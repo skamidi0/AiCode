@@ -29,7 +29,14 @@ class VirtualDisplaySessionController @Inject constructor() {
     val snapshot: StateFlow<VirtualDisplaySnapshot> = _snapshot.asStateFlow()
 
     /** 开始会话并绑定 displayId；返回是否成功。旧会话需先释放。 */
-    fun start(displayId: Int, width: Int, height: Int, packageName: String = "", appName: String = ""): Boolean {
+    fun start(
+        displayId: Int,
+        width: Int,
+        height: Int,
+        packageName: String = "",
+        appName: String = "",
+        backendBound: Boolean = false,
+    ): Boolean {
         val token = synchronized(lock) { state.begin() }
         val activated = state.activate(token, displayId)
         if (!activated) {
@@ -46,9 +53,10 @@ class VirtualDisplaySessionController @Inject constructor() {
                 height = height.coerceAtLeast(1),
                 packageName = normalizedPackage,
                 appName = normalizedApp,
+                backendBound = backendBound,
             )
         }
-        FileLogger.i(TAG, "virtual display session started: displayId=$displayId")
+        FileLogger.i(TAG, "virtual display session started: displayId=$displayId backendBound=$backendBound")
         return true
     }
 
@@ -70,6 +78,15 @@ class VirtualDisplaySessionController @Inject constructor() {
             val current = _snapshot.value
             if (!current.active) return
             _snapshot.value = current.copy(userControlling = controlling)
+        }
+    }
+
+    /** 标记任务正在移交或已结束移交；只更新 UI 状态，不执行系统反射。 */
+    fun setMaterializingToMain(materializing: Boolean) {
+        synchronized(lock) {
+            val current = _snapshot.value
+            if (!current.active) return
+            _snapshot.value = current.copy(materializingToMain = materializing)
         }
     }
 

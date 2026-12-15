@@ -21,6 +21,8 @@ data class VirtualDisplaySnapshot(
     val userControlling: Boolean = false,
     /** 正在把任务移交回物理主屏。 */
     val materializingToMain: Boolean = false,
+    /** 当前会话是否已绑定真实系统 Display；普通 API 创建的 Display 不等同受信任后台隔离屏。 */
+    val backendBound: Boolean = false,
     val frame: ImageBitmap? = null,
     val frameSequence: Long = 0L,
     val touchEffect: VirtualTouchEffect? = null,
