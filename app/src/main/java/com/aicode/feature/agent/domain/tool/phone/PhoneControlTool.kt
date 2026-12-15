@@ -45,6 +45,7 @@ class PhoneControlTool @Inject constructor(
     private val settings: PhoneControlSettingsRepository,
     private val virtualDisplay: VirtualDisplaySessionController,
     private val privilegeStatus: VirtualDisplayPrivilegeStatus,
+    private val virtualRouter: com.aicode.feature.virtualdisplay.domain.VirtualDisplayLaunchRouter,
 ) : AgentTool() {
     private companion object {
         const val TAG = "PhoneControlTool"
@@ -59,6 +60,7 @@ class PhoneControlTool @Inject constructor(
         const val ACTION_LONG_PRESS = "long_press"
         const val ACTION_LIST_APPS = "list_apps"
         const val ACTION_VIRTUAL_STATUS = "virtual_status"
+        const val ACTION_VIRTUAL_PREPARE = "virtual_prepare"
         const val ACTION_VIRTUAL_TAKEOVER = "virtual_takeover"
         const val ACTION_VIRTUAL_HANDOFF = "virtual_handoff_to_main"
 
@@ -100,7 +102,7 @@ class PhoneControlTool @Inject constructor(
             type = ParameterType.STRING,
             description = "操作类型：open_app 打开应用（会等前台） / read_screen 读屏（返回可交互元素列表） / click_element 点击元素（按 id） / click_text 按文本或描述点击 / tap 点击坐标 / swipe 滑动 / long_press 长按 / input_text 输入文字 / key_event 按键 / list_apps 列出已安装应用",
             required = true,
-            enum = listOf(ACTION_OPEN_APP, ACTION_READ_SCREEN, ACTION_CLICK_ELEMENT, ACTION_CLICK_TEXT, ACTION_TAP, ACTION_SWIPE, ACTION_LONG_PRESS, ACTION_INPUT_TEXT, ACTION_KEY_EVENT, ACTION_LIST_APPS, ACTION_VIRTUAL_STATUS, ACTION_VIRTUAL_TAKEOVER, ACTION_VIRTUAL_HANDOFF)
+            enum = listOf(ACTION_OPEN_APP, ACTION_READ_SCREEN, ACTION_CLICK_ELEMENT, ACTION_CLICK_TEXT, ACTION_TAP, ACTION_SWIPE, ACTION_LONG_PRESS, ACTION_INPUT_TEXT, ACTION_KEY_EVENT, ACTION_LIST_APPS, ACTION_VIRTUAL_STATUS, ACTION_VIRTUAL_PREPARE, ACTION_VIRTUAL_TAKEOVER, ACTION_VIRTUAL_HANDOFF)
         ),
         "element_id" to ToolParameter(
             name = "element_id",
@@ -228,6 +230,7 @@ class PhoneControlTool @Inject constructor(
                 "按键：${args["keycode"]?.jsonPrimitive?.contentOrNull ?: "（未指定）"}"
             ACTION_LIST_APPS -> "列出已安装应用"
             ACTION_VIRTUAL_STATUS -> "读取虚拟屏会话状态"
+            ACTION_VIRTUAL_PREPARE -> "校验虚拟屏 Root/Shizuku/LSPosed 通道"
             ACTION_VIRTUAL_TAKEOVER -> "切换虚拟屏手动接管"
             ACTION_VIRTUAL_HANDOFF -> "请求把虚拟屏任务移交主屏"
             else -> "未知操作"
@@ -273,6 +276,7 @@ class PhoneControlTool @Inject constructor(
                 ACTION_KEY_EVENT -> keyEvent(args)
                 ACTION_LIST_APPS -> listApps(args)
                 ACTION_VIRTUAL_STATUS -> virtualStatus()
+                ACTION_VIRTUAL_PREPARE -> virtualPrepare()
                 ACTION_VIRTUAL_TAKEOVER -> virtualTakeover(args)
                 ACTION_VIRTUAL_HANDOFF -> virtualHandoff()
                 else -> ToolResult.Error("未知操作：$action")
@@ -522,6 +526,18 @@ class PhoneControlTool @Inject constructor(
         return ToolResult.Success(JsonPrimitive("已安装应用（${apps.size} 个）：\n$text"))
     }
 
+    private suspend fun virtualPrepare(): ToolResult {
+        val decision = virtualRouter.decideChannel()
+        virtualDisplay.reportPrivilegeChannel(decision.channel)
+        return if (decision.ready) {
+            virtualDisplay.reportUnavailable(null)
+            ToolResult.Success(JsonPrimitive("虚拟屏通道就绪：${decision.channel}；受信任 Display 创建等待后端桥接"))
+        } else {
+            virtualDisplay.reportUnavailable(decision.detail)
+            ToolResult.Error(decision.detail, "VIRTUAL_PRIVILEGE_UNAVAILABLE")
+        }
+    }
+
     private suspend fun virtualStatus(): ToolResult {
         val snapshot = virtualDisplay.snapshot.value
         if (!snapshot.active) {
@@ -537,6 +553,7 @@ class PhoneControlTool @Inject constructor(
             appendLine("尺寸=${snapshot.width} × ${snapshot.height}")
             appendLine("应用=${snapshot.appName.ifBlank { snapshot.packageName }.ifBlank { "未绑定" }}")
             appendLine("后端=$backend")
+            appendLine("授权通道=${snapshot.privilegeChannel.ifBlank { "未检测" }}")
             appendLine("Root 后端=${if (privilege.rootReady) "uid 0 可用" else privilege.rootDetail.ifBlank { "未获得 Root" }}")
             appendLine("Shizuku 后端=${if (privilege.shizukuReady) "shell uid 2000 可用" else "未就绪：${privilege.shizukuDetail}"}")
             appendLine("LSPosed 模块=${if (privilege.lsposedModuleLoaded) "已加载" else "未加载或未启用"}")

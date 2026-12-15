@@ -38,6 +38,7 @@ import com.aicode.feature.virtualdisplay.domain.VirtualDisplaySnapshot
 fun VirtualDisplayScreen(
     snapshot: VirtualDisplaySnapshot,
     privilege: VirtualDisplayPrivilegeStatus.PrivilegeSummary,
+    onEnsure: () -> Unit,
     onRelease: () -> Unit,
     onSetControlling: (Boolean) -> Unit,
     onNavigateBack: () -> Unit,
@@ -100,6 +101,10 @@ fun VirtualDisplayScreen(
                 }
             )
             StatusRow(
+                label = "授权通道",
+                value = snapshot.privilegeChannel.ifBlank { "未检测" }
+            )
+            StatusRow(
                 label = "应用",
                 value = snapshot.appName.ifBlank { snapshot.packageName }.ifBlank { "未绑定" }
             )
@@ -138,6 +143,14 @@ fun VirtualDisplayScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.fillMaxWidth()
                 )
+            }
+
+            OutlinedButton(
+                onClick = onEnsure,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
+            ) {
+                Text("检测特权通道并准备虚拟屏")
             }
 
             if (snapshot.active) {
@@ -190,7 +203,8 @@ private fun PreviewCanvas(snapshot: VirtualDisplaySnapshot) {
                 )
                 Text(
                     text = when {
-                        !snapshot.active -> "后台隔离 Display 需 Root 或系统级能力"
+                        !snapshot.active && snapshot.unavailableReason != null -> snapshot.unavailableReason!!
+                        !snapshot.active -> "后台隔离 Display 需 Root、Shizuku 或 LSPosed 能力"
                         snapshot.backendBound -> "会话已绑定真实 Display，等待帧流与跨屏手势接入"
                         else -> "会话已绑定，等待后端帧流接入"
                     },

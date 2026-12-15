@@ -60,6 +60,7 @@ class PhoneControlViewModel @Inject constructor(
     private val status: PhoneControlStatus,
     private val virtualDisplay: VirtualDisplaySessionController,
     private val privilegeStatus: VirtualDisplayPrivilegeStatus,
+    private val virtualRouter: com.aicode.feature.virtualdisplay.domain.VirtualDisplayLaunchRouter,
 ) : ViewModel() {
 
     private val permissionFlags = MutableStateFlow(
@@ -250,10 +251,24 @@ class PhoneControlViewModel @Inject constructor(
     }
 
 
-    /** 临时演示：预览骨架先不创建系统 Display；仅暴露会话释放与接管状态操作。 */
+    /** 释放会话；真实 Display 资源由后续资源层回收。 */
     fun releaseVirtualDisplay() = virtualDisplay.release()
 
     fun setVirtualDisplayControlling(controlling: Boolean) = virtualDisplay.setUserControlling(controlling)
+
+    /**
+     * 进入虚拟屏：先按 Root / Shizuku / LSPosed 判定授权通道，再把通道写入会话快照。
+     * 受信任 Display 创建和应用启动仍需特权后端桥接；这里不把未授权会话标记为 active。
+     */
+    fun ensureVirtualDisplay() = viewModelScope.launch {
+        val decision = virtualRouter.decideChannel()
+        virtualDisplay.reportPrivilegeChannel(decision.channel)
+        if (!decision.ready) {
+            virtualDisplay.reportUnavailable(decision.detail)
+            return@launch
+        }
+        virtualDisplay.reportUnavailable(null)
+    }
 
     fun dismissScreenText() {
         reading.value = false to ""

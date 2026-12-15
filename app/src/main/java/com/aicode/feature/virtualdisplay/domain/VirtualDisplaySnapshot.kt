@@ -23,6 +23,8 @@ data class VirtualDisplaySnapshot(
     val materializingToMain: Boolean = false,
     /** 当前会话是否已绑定真实系统 Display；普通 API 创建的 Display 不等同受信任后台隔离屏。 */
     val backendBound: Boolean = false,
+    /** 当前授权通道：root / shizuku / lsposed / 空；状态展示用，不等同受信任标志已满足。 */
+    val privilegeChannel: String = "",
     /** 运行时是否具备受信任后台 Display 所需标志；普通应用创建的 Display 通常为 false。 */
     val trustedFlagsPresent: Boolean = false,
     /** 缺失的运行时 Display 标志说明；为空表示未检查或无缺口。 */

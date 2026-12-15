@@ -402,6 +402,7 @@ class SettingsViewModel @Inject constructor(
     private val phoneControlStatus: com.aicode.feature.phonecontrol.domain.PhoneControlStatus,
     private val virtualDisplay: VirtualDisplaySessionController,
     private val virtualPrivilegeStatus: VirtualDisplayPrivilegeStatus,
+    private val virtualRouter: com.aicode.feature.virtualdisplay.domain.VirtualDisplayLaunchRouter,
     private val shizukuManager: ShizukuManager,
     private val generalSettingsRepository: GeneralSettingsRepository,
     private val languageSettingsRepository: LanguageSettingsRepository,
@@ -2822,6 +2823,17 @@ class SettingsViewModel @Inject constructor(
 
     /** 释放操作：关闭无障碍、撤销系统写入权限并清除授权方式记忆；同时清空本轮操控状态。 */
     fun releaseVirtualDisplay() = virtualDisplay.release()
+
+    /** 校验 Root / Shizuku / LSPosed 通道并写入会话状态；真实 Display 后端由后续资源桥接接入。 */
+    fun ensureVirtualDisplay() = viewModelScope.launch {
+        val decision = virtualRouter.decideChannel()
+        virtualDisplay.reportPrivilegeChannel(decision.channel)
+        if (!decision.ready) {
+            virtualDisplay.reportUnavailable(decision.detail)
+        } else {
+            virtualDisplay.reportUnavailable(null)
+        }
+    }
 
     fun setVirtualDisplayControlling(controlling: Boolean) = virtualDisplay.setUserControlling(controlling)
 

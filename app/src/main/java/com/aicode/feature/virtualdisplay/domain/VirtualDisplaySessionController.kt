@@ -31,8 +31,12 @@ class VirtualDisplaySessionController @Inject constructor() {
     @Volatile
     var missingDisplayFlags: String = ""
         private set
+    @Volatile
+    var privilegeChannel: String = ""
+        private set
     private var reportedTrustedFlagsPresent: Boolean = false
     private var reportedMissingDisplayFlags: String = ""
+    private var reportedPrivilegeChannel: String = ""
     private val _snapshot = MutableStateFlow(VirtualDisplaySnapshot.Inactive)
     val snapshot: StateFlow<VirtualDisplaySnapshot> = _snapshot.asStateFlow()
 
@@ -150,6 +154,17 @@ class VirtualDisplaySessionController @Inject constructor() {
         }
     }
 
+    /** 记录当前授权通道；仅用于快照展示和工具诊断，不代表 Display 已受信任。 */
+    fun reportPrivilegeChannel(channel: String) {
+        reportedPrivilegeChannel = channel.trim()
+        privilegeChannel = reportedPrivilegeChannel
+        synchronized(lock) {
+            val current = _snapshot.value
+            if (!current.active) return
+            _snapshot.value = current.copy(privilegeChannel = reportedPrivilegeChannel)
+        }
+    }
+
     /** 记录不可用原因；会话仍处于未激活状态。 */
     fun reportUnavailable(reason: String?) {
         val normalized = reason?.trim().orEmpty()
@@ -171,8 +186,10 @@ class VirtualDisplaySessionController @Inject constructor() {
         }
         reportedTrustedFlagsPresent = false
         reportedMissingDisplayFlags = ""
+        reportedPrivilegeChannel = ""
         trustedFlagsPresent = false
         missingDisplayFlags = ""
+        privilegeChannel = ""
         synchronized(lock) { _snapshot.value = VirtualDisplaySnapshot.Inactive }
     }
 

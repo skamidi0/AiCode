@@ -1876,6 +1876,7 @@ fun SettingsScreen(
                     VirtualDisplayScreen(
                         snapshot = virtualSnapshot,
                         privilege = virtualPrivilege,
+                        onEnsure = viewModel::ensureVirtualDisplay,
                         onRelease = viewModel::releaseVirtualDisplay,
                         onSetControlling = viewModel::setVirtualDisplayControlling,
                         onNavigateBack = { section = SettingsSection.BackgroundRun }
