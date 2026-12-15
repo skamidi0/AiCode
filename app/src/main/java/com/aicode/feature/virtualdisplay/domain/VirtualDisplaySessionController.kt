@@ -165,6 +165,15 @@ class VirtualDisplaySessionController @Inject constructor() {
         }
     }
 
+    /** 记录特权后端是否已交付真实系统 Display；只更新快照绑定标志，不改变会话激活状态。 */
+    fun reportBackendBound(bound: Boolean) {
+        synchronized(lock) {
+            val current = _snapshot.value
+            if (!current.active) return
+            _snapshot.value = current.copy(backendBound = bound)
+        }
+    }
+
     /** 记录不可用原因；会话仍处于未激活状态。 */
     fun reportUnavailable(reason: String?) {
         val normalized = reason?.trim().orEmpty()

@@ -87,6 +87,13 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <!-- 虚拟屏特权桥接：Root/Shizuku 子进程经此 Provider 取回 ImageReader Surface；不提供普通应用创建 Display 的能力。 -->
+        <provider
+            android:name=".feature.virtualdisplay.bridge.VirtualDisplaySurfaceProvider"
+            android:authorities="${applicationId}.virtualdisplay"
+            android:exported="false"
+            android:grantUriPermissions="false" />
+
         <service
             android:name=".feature.terminal.domain.TerminalKeepaliveService"
             android:enabled="true"

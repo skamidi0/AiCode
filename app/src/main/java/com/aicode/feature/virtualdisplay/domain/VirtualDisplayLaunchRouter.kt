@@ -10,19 +10,23 @@ import android.view.Display
 import android.view.Surface
 import android.view.WindowManager
 import com.aicode.feature.agent.domain.shizuku.ShizukuManager
+import com.aicode.feature.virtualdisplay.bridge.PrivilegedDisplayBridge
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
  * 后台虚拟屏启动路由：解析物理屏尺寸、准备 ImageReader Surface，并判断特权通道。
  *
- * 本类不直接反射创建受信任 Display；Display 创建仍由资源层/特权后端完成。返回的尺寸、密度和 Surface
- * 交给后续会话控制器，避免 UI 层再重复读取系统服务。
+ * 本类不直接反射创建受信任 Display；Display 创建委托 [PrivilegedDisplayBridge] 在 Root / Shizuku
+ * 特权子进程内完成。返回的尺寸、密度和 Surface 交给后续会话控制器，避免 UI 层再重复读取系统服务。
  */
 @Singleton
 class VirtualDisplayLaunchRouter @Inject constructor(
     private val privilegeStatus: VirtualDisplayPrivilegeStatus,
     private val shizukuManager: ShizukuManager,
+    @param:ApplicationContext private val context: Context,
+    private val bridge: PrivilegedDisplayBridge,
 ) {
     data class DisplayGeometry(
         val width: Int,
@@ -68,6 +72,23 @@ class VirtualDisplayLaunchRouter @Inject constructor(
             )
         }
     }
+
+    /** 特权 Surface Provider 的完整 authority（app 侧拼 applicationId，子进程按此查找）。 */
+    fun bridgeAuthority(): String = "${context.packageName}.virtualdisplay"
+
+    /** 委托特权桥接建立 Display 会话；普通应用通道不在此方法覆盖范围内。 */
+    fun acquireBridge(
+        channel: String,
+        geometry: DisplayGeometry,
+        surfaceToken: String
+    ): PrivilegedDisplayBridge.BridgeSession? = bridge.acquire(
+        channel = channel,
+        width = geometry.width,
+        height = geometry.height,
+        densityDpi = geometry.densityDpi,
+        surfaceToken = surfaceToken,
+        authority = bridgeAuthority()
+    )
 
     fun displayManager(context: Context): DisplayManager? =
         context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
