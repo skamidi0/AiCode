@@ -538,6 +538,7 @@ class PhoneControlTool @Inject constructor(
             appendLine("应用=${snapshot.appName.ifBlank { snapshot.packageName }.ifBlank { "未绑定" }}")
             appendLine("后端=$backend")
             appendLine("Root 后端=${if (privilege.rootReady) "uid 0 可用" else privilege.rootDetail.ifBlank { "未获得 Root" }}")
+            appendLine("Shizuku 后端=${if (privilege.shizukuReady) "shell uid 2000 可用" else "未就绪：${privilege.shizukuDetail}"}")
             appendLine("LSPosed 模块=${if (privilege.lsposedModuleLoaded) "已加载" else "未加载或未启用"}")
             appendLine(
                 "受信任标志=" + if (snapshot.trustedFlagsPresent) "齐全"
@@ -567,10 +568,10 @@ class PhoneControlTool @Inject constructor(
             return ToolResult.Error("虚拟屏会话未启动，无法移交主屏", "VIRTUAL_SESSION_INACTIVE")
         }
         val privilege = privilegeStatus.describe()
-        if (!privilege.rootReady) {
+        if (!privilege.rootReady && !privilege.shizukuReady) {
             return ToolResult.Error(
-                "Root 后端未就绪：${privilege.rootDetail.ifBlank { "请确认设备已 Root 并授予本应用授权" }}；无法执行受信任 Display 或 RootTask 迁移",
-                "VIRTUAL_ROOT_UNAVAILABLE"
+                "特权后端未就绪：Root=${privilege.rootDetail.ifBlank { "未获得 Root" }}；Shizuku=${privilege.shizukuDetail}；无法执行受信任 Display 或 RootTask 迁移",
+                "VIRTUAL_PRIVILEGE_UNAVAILABLE"
             )
         }
         if (!snapshot.backendBound) {

@@ -83,6 +83,10 @@ fun VirtualDisplayScreen(
                 value = if (privilege.rootReady) "uid 0 可用" else privilege.rootDetail.ifBlank { "未获得 Root" }
             )
             StatusRow(
+                label = "Shizuku 后端",
+                value = if (privilege.shizukuReady) "shell uid 2000 可用" else "未就绪：${privilege.shizukuDetail}"
+            )
+            StatusRow(
                 label = "LSPosed 模块",
                 value = if (privilege.lsposedModuleLoaded) "已加载" else "未加载或未启用"
             )

@@ -47,6 +47,7 @@ data class PhoneControlUiState(
     val virtualDisplayTrustedFlagsPresent: Boolean = false,
     val virtualDisplayMissingFlags: String = "",
     val virtualDisplayRootReady: Boolean = false,
+    val virtualDisplayShizukuReady: Boolean = false,
     val virtualDisplayLsposedLoaded: Boolean = false,
 )
 
@@ -92,6 +93,7 @@ class PhoneControlViewModel @Inject constructor(
             virtualDisplayTrustedFlagsPresent = virtual.trustedFlagsPresent,
             virtualDisplayMissingFlags = virtual.missingDisplayFlags,
             virtualDisplayRootReady = privilege.rootReady,
+            virtualDisplayShizukuReady = privilege.shizukuReady,
             virtualDisplayLsposedLoaded = privilege.lsposedModuleLoaded,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PhoneControlUiState())

@@ -1,5 +1,7 @@
 package com.aicode.feature.virtualdisplay.domain
 
+import com.aicode.feature.agent.domain.shizuku.ShizukuManager
+import com.aicode.feature.agent.domain.shizuku.ShizukuState
 import com.aicode.feature.root.domain.RootShell
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -8,18 +10,22 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * 虚拟屏特权后端状态：Root（uid 0）与 LSPosed 模块可用性探测。
+ * 虚拟屏特权后端状态：RootShell（uid 0）、Shizuku（shell uid 2000）与 LSPosed 模块可用性探测。
  *
  * 本类只做状态判定和命令桥接前置检查；真正的 system_server Hook、受信任 Display 和
- * ActivityTaskManager 迁移仍需 Root/LSPosed 在设备上生效。未满足条件时由调用方返回降级错误码。
+ * ActivityTaskManager 迁移仍需 Root/Shizuku/LSPosed 在设备上生效。未满足条件时由调用方返回降级错误码。
  */
 @Singleton
-class VirtualDisplayPrivilegeStatus @Inject constructor() {
+class VirtualDisplayPrivilegeStatus @Inject constructor(
+    private val shizukuManager: ShizukuManager,
+) {
     @Volatile
     private var lastRootStatus: com.aicode.feature.root.domain.RootDeviceStatus? = null
     private val _summary = MutableStateFlow(PrivilegeSummary(
         rootReady = false,
         rootDetail = "",
+        shizukuReady = false,
+        shizukuDetail = ShizukuState.NOT_INSTALLED.name,
         lsposedModuleLoaded = lsposedModuleLoaded(),
         backendReady = false,
     ))
@@ -55,18 +61,26 @@ class VirtualDisplayPrivilegeStatus @Inject constructor() {
         return publishSummary(
             rootReady = root.ready,
             rootDetail = root.detail,
+            shizukuState = shizukuManager.state.value,
         )
     }
 
     /** 不拉起 su 的同步快照；工具在非挂起分支用它读取最近状态。 */
     fun currentSummary(): PrivilegeSummary = _summary.value
 
-    private fun publishSummary(rootReady: Boolean, rootDetail: String): PrivilegeSummary {
+    private fun publishSummary(
+        rootReady: Boolean,
+        rootDetail: String,
+        shizukuState: ShizukuState,
+    ): PrivilegeSummary {
+        val shizukuReady = shizukuState == ShizukuState.READY
         val summary = PrivilegeSummary(
             rootReady = rootReady,
             rootDetail = rootDetail,
+            shizukuReady = shizukuReady,
+            shizukuDetail = shizukuState.name,
             lsposedModuleLoaded = lsposedModuleLoaded(),
-            backendReady = rootReady,
+            backendReady = rootReady || shizukuReady,
         )
         _summary.value = summary
         return summary
@@ -75,6 +89,8 @@ class VirtualDisplayPrivilegeStatus @Inject constructor() {
     data class PrivilegeSummary(
         val rootReady: Boolean,
         val rootDetail: String,
+        val shizukuReady: Boolean,
+        val shizukuDetail: String,
         val lsposedModuleLoaded: Boolean,
         val backendReady: Boolean,
     )
