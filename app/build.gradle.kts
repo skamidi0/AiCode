@@ -439,6 +439,8 @@ dependencies {
     // provider 注册 ShizukuProvider（见 AndroidManifest）以跨进程获取 binder。
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
+    // aidl 提供 moe.shizuku.server 的 IShizukuService / IRemoteProcess（特权子进程桥接用）。
+    implementation("dev.rikka.shizuku:aidl:13.1.5")
 
     // Core Android（1.17.0 起提供 NotificationCompat 的实时通知推广接口 setRequestPromotedOngoing）
     implementation("androidx.core:core:1.17.0")
