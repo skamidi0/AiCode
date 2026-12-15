@@ -17,9 +17,6 @@ import com.aicode.feature.phonecontrol.domain.A11yKeeper
 import com.aicode.feature.phonecontrol.domain.PermissionGranter
 import com.aicode.feature.phonecontrol.domain.PhoneAccessibilityService
 import com.aicode.feature.phonecontrol.domain.PhoneControlStatus
-import com.aicode.feature.virtualdisplay.domain.VirtualDisplayBridgeOrchestrator
-import com.aicode.feature.virtualdisplay.domain.VirtualDisplayPrivilegeStatus
-import com.aicode.feature.virtualdisplay.domain.VirtualDisplaySessionController
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -28,9 +25,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** 手机控制页 UI 状态。 */
 data class PhoneControlUiState(
@@ -41,17 +36,7 @@ data class PhoneControlUiState(
     val notificationsEnabled: Boolean = false,
     val batteryExempt: Boolean = false,
     val readingScreen: Boolean = false,
-    val screenText: String = "",
-    val virtualDisplayActive: Boolean = false,
-    val virtualDisplayPackage: String = "",
-    val virtualDisplayAppName: String = "",
-    val virtualDisplayUserControlling: Boolean = false,
-    val virtualDisplayUnavailableReason: String? = null,
-    val virtualDisplayTrustedFlagsPresent: Boolean = false,
-    val virtualDisplayMissingFlags: String = "",
-    val virtualDisplayRootReady: Boolean = false,
-    val virtualDisplayShizukuReady: Boolean = false,
-    val virtualDisplayLsposedLoaded: Boolean = false,
+    val screenText: String = ""
 )
 
 /** 「手机控制」设置页状态与操作。 */
@@ -60,11 +45,7 @@ class PhoneControlViewModel @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val repository: PhoneControlSettingsRepository,
     private val shizukuManager: ShizukuManager,
-    private val status: PhoneControlStatus,
-    private val virtualDisplay: VirtualDisplaySessionController,
-    private val privilegeStatus: VirtualDisplayPrivilegeStatus,
-    private val virtualRouter: com.aicode.feature.virtualdisplay.domain.VirtualDisplayLaunchRouter,
-    private val virtualOrchestrator: VirtualDisplayBridgeOrchestrator,
+    private val status: PhoneControlStatus
 ) : ViewModel() {
 
     private val permissionFlags = MutableStateFlow(
@@ -73,20 +54,12 @@ class PhoneControlViewModel @Inject constructor(
 
     private val reading = MutableStateFlow<Pair<Boolean, String>>(false to "")
 
-    private val permissionSettings = combine(
-        repository.settingsFlow,
-        permissionFlags
-    ) { settings, perms -> settings to perms }
-
     val uiState: StateFlow<PhoneControlUiState> = combine(
+        repository.settingsFlow,
         repository.recentActionsFlow,
-        reading,
-        virtualDisplay.snapshot,
-        privilegeStatus.summary,
-        permissionSettings
-    ) { actions, read, virtual, privilege, settingsAndPerms ->
-        val settings = settingsAndPerms.first
-        val perms = settingsAndPerms.second
+        permissionFlags,
+        reading
+    ) { settings, actions, perms, read ->
         PhoneControlUiState(
             settings = settings,
             recentActions = actions,
@@ -95,17 +68,7 @@ class PhoneControlViewModel @Inject constructor(
             notificationsEnabled = perms.notificationsEnabled,
             batteryExempt = perms.batteryExempt,
             readingScreen = read.first,
-            screenText = read.second,
-            virtualDisplayActive = virtual.active,
-            virtualDisplayPackage = virtual.packageName,
-            virtualDisplayAppName = virtual.appName,
-            virtualDisplayUserControlling = virtual.userControlling,
-            virtualDisplayUnavailableReason = virtual.unavailableReason,
-            virtualDisplayTrustedFlagsPresent = virtual.trustedFlagsPresent,
-            virtualDisplayMissingFlags = virtual.missingDisplayFlags,
-            virtualDisplayRootReady = privilege.rootReady,
-            virtualDisplayShizukuReady = privilege.shizukuReady,
-            virtualDisplayLsposedLoaded = privilege.lsposedModuleLoaded,
+            screenText = read.second
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PhoneControlUiState())
 
@@ -251,41 +214,6 @@ class PhoneControlViewModel @Inject constructor(
             reading.value = false to text
             status.end()
             log(context.getString(R.string.phone_screen_read, text.length))
-        }
-    }
-
-
-    /** 释放会话；真实 Display 资源由编排器回收。 */
-    fun releaseVirtualDisplay() {
-        virtualOrchestrator.release()
-        virtualDisplay.release()
-    }
-
-    fun setVirtualDisplayControlling(controlling: Boolean) = virtualDisplay.setUserControlling(controlling)
-
-    /**
-     * 进入虚拟屏：先按 Root / Shizuku / LSPosed 判定授权通道，再把通道写入会话快照。
-     * 受信任 Display 创建和应用启动仍需特权后端桥接；这里不把未授权会话标记为 active。
-     */
-    fun ensureVirtualDisplay() = viewModelScope.launch {
-        val decision = virtualRouter.decideChannel()
-        virtualDisplay.reportPrivilegeChannel(decision.channel)
-        if (!decision.ready) {
-            virtualDisplay.reportUnavailable(decision.detail)
-            return@launch
-        }
-        if (decision.channel == "lsposed") {
-            // LSPosed 仅在 system_server Hook 层放行任务查询与迁移；受信任 Display 仍需 Root/Shizuku 进程。
-            virtualDisplay.reportUnavailable(null)
-            return@launch
-        }
-        val outcome = withContext(Dispatchers.IO) {
-            virtualOrchestrator.prepare(decision.channel)
-        }
-        if (outcome.ok) {
-            virtualDisplay.reportUnavailable(null)
-        } else {
-            virtualDisplay.reportUnavailable(outcome.message)
         }
     }
 

@@ -132,7 +132,6 @@ import com.aicode.feature.plugin.presentation.PluginWebViewCache
 import com.aicode.feature.plugin.presentation.PluginWebViewFactory
 import com.aicode.feature.plugin.presentation.PluginsSection
 import com.aicode.feature.plugin.presentation.PluginsViewModel
-import com.aicode.feature.virtualdisplay.presentation.VirtualDisplayScreen
 import com.aicode.feature.plugin.presentation.currentLanguageTag
 import com.aicode.feature.plugin.presentation.displayName
 import kotlinx.coroutines.delay
@@ -162,7 +161,6 @@ import compose.icons.feathericons.Info
 import compose.icons.feathericons.Lock
 import compose.icons.feathericons.Moon
 import compose.icons.feathericons.MessageSquare
-import compose.icons.feathericons.Monitor
 import compose.icons.feathericons.MoreVertical
 import compose.icons.feathericons.Package
 import compose.icons.feathericons.Edit2
@@ -238,7 +236,6 @@ internal enum class SettingsSection(@param:StringRes val titleRes: Int) {
     AppPermissions(R.string.settings_app_permissions),
     RootPermission(R.string.settings_root_permission),
     BackgroundRun(R.string.settings_category_background),
-    VirtualDisplay(R.string.settings_virtual_display_title),
     RemoteServers(R.string.settings_remote_servers),
     Unpack(R.string.settings_unpack),
     Reverse(R.string.settings_reverse),
@@ -301,8 +298,6 @@ fun SettingsScreen(
     openPluginsInitially: Boolean = false,
     /** 进入时直接落在「技能」分区：聊天页菜单跳转用。 */
     openSkillsInitially: Boolean = false,
-    /** 进入时直接落在「虚拟屏」分区：Agent 悬浮窗入口跳转用。 */
-    openVirtualDisplayInitially: Boolean = false,
     /** 从聊天页直达一级分区时，返回直接退出设置页，不先回到设置首页菜单。 */
     directSectionBack: Boolean = false
 ) {
@@ -406,7 +401,6 @@ fun SettingsScreen(
     var section by remember {
         mutableStateOf(
             when {
-                openVirtualDisplayInitially -> SettingsSection.VirtualDisplay
                 openMcpInitially -> SettingsSection.Mcp
                 openPluginsInitially -> SettingsSection.Plugins
                 openSkillsInitially -> SettingsSection.Skills
@@ -660,7 +654,7 @@ fun SettingsScreen(
     val directTopLevelSection = directSectionBack &&
         (section == SettingsSection.Providers || section == SettingsSection.Characters ||
             section == SettingsSection.Mcp || section == SettingsSection.Plugins ||
-            section == SettingsSection.Skills || section == SettingsSection.VirtualDisplay)
+            section == SettingsSection.Skills)
 
     // 返回目标：null 表示没有上一层，返回动作交还上层导航（退出设置页）。
     // 大屏左菜单常驻，一级分区页没有「上一层」——回菜单只会得到一个空占位。
@@ -1870,21 +1864,7 @@ fun SettingsScreen(
                 SettingsSection.Unpack -> UnpackSection()
                 SettingsSection.Reverse -> ReverseToolsSection()
                 SettingsSection.DexForge -> DexForgeSection()
-                SettingsSection.VirtualDisplay -> {
-                    val virtualSnapshot by viewModel.virtualDisplayState.collectAsStateWithLifecycle()
-                    val virtualPrivilege by viewModel.virtualDisplayPrivilegeState.collectAsStateWithLifecycle()
-                    VirtualDisplayScreen(
-                        snapshot = virtualSnapshot,
-                        privilege = virtualPrivilege,
-                        onEnsure = viewModel::ensureVirtualDisplay,
-                        onRelease = viewModel::releaseVirtualDisplay,
-                        onSetControlling = viewModel::setVirtualDisplayControlling,
-                        onNavigateBack = { section = SettingsSection.BackgroundRun }
-                    )
-                }
-                SettingsSection.BackgroundRun -> {
-                    val backgroundVirtualPrivilege by viewModel.virtualDisplayPrivilegeState.collectAsStateWithLifecycle()
-                    BackgroundRunSection(
+                SettingsSection.BackgroundRun -> BackgroundRunSection(
                     keepaliveEnabled = keepaliveEnabled,
                     onToggleKeepalive = { viewModel.setKeepaliveEnabled(it) },
                     screenOnEnabled = screenOnEnabled,
@@ -1911,15 +1891,8 @@ fun SettingsScreen(
                     onRequestShizukuPermission = viewModel::requestShizukuPermission,
                     onOpenShizuku = viewModel::openShizukuApp,
                     onGrantShizuku = viewModel::grantPhoneControlViaShizuku,
-                    onGrantRoot = viewModel::grantPhoneControlViaRoot,
-                    virtualDisplayState = viewModel.virtualDisplayState.collectAsStateWithLifecycle().value,
-                    onReleaseVirtualDisplay = viewModel::releaseVirtualDisplay,
-                    onSetVirtualDisplayControlling = viewModel::setVirtualDisplayControlling,
-                    onEnsureVirtualDisplay = viewModel::ensureVirtualDisplay,
-                    onOpenVirtualDisplay = { section = SettingsSection.VirtualDisplay },
-                    virtualPrivilege = backgroundVirtualPrivilege
-                    )
-                }
+                    onGrantRoot = viewModel::grantPhoneControlViaRoot
+                )
                 SettingsSection.TokenStats -> TokenStatsSection(
                     state = tokenStats,
                     onSelectPeriod = { viewModel.setTokenStatsPeriod(it) },
@@ -2852,13 +2825,6 @@ internal fun SettingsMenu(
                 icon = FeatherIcons.RefreshCw,
                 title = stringResource(SettingsSection.BackgroundRun.titleRes),
                 onClick = { onOpen(SettingsSection.BackgroundRun) }
-            )
-            SettingsDivider()
-            SettingsRow(
-                icon = FeatherIcons.Monitor,
-                title = stringResource(SettingsSection.VirtualDisplay.titleRes),
-                subtitle = "会话状态、预览占位与接管入口",
-                onClick = { onOpen(SettingsSection.VirtualDisplay) }
             )
             PluginSettingsRows(pluginPages, PluginUiSlots.SETTINGS_PERMISSIONS, pluginLanguageTag, onOpenPluginPage)
         }

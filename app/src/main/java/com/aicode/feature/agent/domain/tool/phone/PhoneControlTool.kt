@@ -3,7 +3,6 @@ package com.aicode.feature.agent.domain.tool.phone
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.pm.ApplicationInfo
-import android.view.Display
 import com.aicode.R
 import com.aicode.core.util.FileLogger
 import com.aicode.feature.agent.domain.tool.AgentTool
@@ -16,17 +15,10 @@ import com.aicode.feature.agent.domain.tool.ToolResult
 import com.aicode.feature.phonecontrol.data.PhoneControlSettingsRepository
 import com.aicode.feature.phonecontrol.domain.PhoneAccessibilityService
 import com.aicode.feature.phonecontrol.domain.PhoneControlStatus
-import com.aicode.feature.virtualdisplay.domain.VirtualDisplayBridgeOrchestrator
-import com.aicode.feature.virtualdisplay.domain.VirtualDisplayPrivilegeStatus
-import com.aicode.feature.virtualdisplay.domain.VirtualDisplayRoutingPolicy
-import com.aicode.feature.virtualdisplay.domain.VirtualDisplaySessionController
-import com.aicode.feature.virtualdisplay.domain.VirtualDisplayTargetResolver
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -46,11 +38,7 @@ import kotlinx.serialization.json.jsonPrimitive
 class PhoneControlTool @Inject constructor(
     @ApplicationContext private val context: Context,
     private val status: PhoneControlStatus,
-    private val settings: PhoneControlSettingsRepository,
-    private val virtualDisplay: VirtualDisplaySessionController,
-    private val privilegeStatus: VirtualDisplayPrivilegeStatus,
-    private val virtualRouter: com.aicode.feature.virtualdisplay.domain.VirtualDisplayLaunchRouter,
-    private val virtualOrchestrator: VirtualDisplayBridgeOrchestrator,
+    private val settings: PhoneControlSettingsRepository
 ) : AgentTool() {
     private companion object {
         const val TAG = "PhoneControlTool"
@@ -64,11 +52,6 @@ class PhoneControlTool @Inject constructor(
         const val ACTION_KEY_EVENT = "key_event"
         const val ACTION_LONG_PRESS = "long_press"
         const val ACTION_LIST_APPS = "list_apps"
-        const val ACTION_VIRTUAL_STATUS = "virtual_status"
-        const val ACTION_VIRTUAL_PREPARE = "virtual_prepare"
-        const val ACTION_VIRTUAL_TAKEOVER = "virtual_takeover"
-        const val ACTION_VIRTUAL_HANDOFF = "virtual_handoff_to_main"
-        const val CHANNEL_LSPOSED = "lsposed"
 
         /** 应用包名白名单字符：防注入。 */
         private val PACKAGE_NAME_REGEX = Regex("[a-zA-Z0-9._]+")
@@ -95,9 +78,9 @@ class PhoneControlTool @Inject constructor(
     override val name = "PhoneControl"
 
     override val description =
-        "通过无障碍服务控制宿主手机：读屏（read_screen，返回当前屏幕可交互元素列表，如 `[1] 按钮 点赞`，AI 按文本定位元素 id）、点击元素（click_element，按 id 点击，不靠截图坐标）、按文本点击（click_text，按可见文本或 content_description 模糊定位后点击，图标按钮常只有描述）、打开应用（open_app，会等目标应用真正到前台再返回）、点击坐标（tap）、滑动（swipe）、长按（long_press）、输入文字（input_text）、按键（key_event）、列出已安装应用（list_apps）；虚拟屏状态（virtual_status）、接管切换（virtual_takeover）、移交主屏状态（virtual_handoff_to_main）。" +
+        "通过无障碍服务控制宿主手机：读屏（read_screen，返回当前屏幕可交互元素列表，如 `[1] 按钮 点赞`，AI 按文本定位元素 id）、点击元素（click_element，按 id 点击，不靠截图坐标）、按文本点击（click_text，按可见文本或 content_description 模糊定位后点击，图标按钮常只有描述）、打开应用（open_app，会等目标应用真正到前台再返回）、点击坐标（tap）、滑动（swipe）、长按（long_press）、输入文字（input_text）、按键（key_event）、列出已安装应用（list_apps）。" +
             "操作时优先留在当前应用内完成，不要为找输入框而主动打开浏览器、微信等无关第三方应用；只有任务明确要求切换到某应用时才用 open_app。" +
-            "需先开启手机控制的无障碍服务，无需 Shizuku 授权，手机操作失败也不要转调 Shizuku。写操作（点击/输入/打开应用等）执行前需用户确认。虚拟屏移交在未绑定受信任 Display 时只返回降级错误，不会移动系统任务。"
+            "需先开启手机控制的无障碍服务，无需 Shizuku 授权，手机操作失败也不要转调 Shizuku。写操作（点击/输入/打开应用等）执行前需用户确认。"
 
     override val permissionPolicy = ToolPermissionPolicy.ASK
     override val capabilities = setOf(ToolCapability.EXECUTE_COMMANDS)
@@ -108,7 +91,7 @@ class PhoneControlTool @Inject constructor(
             type = ParameterType.STRING,
             description = "操作类型：open_app 打开应用（会等前台） / read_screen 读屏（返回可交互元素列表） / click_element 点击元素（按 id） / click_text 按文本或描述点击 / tap 点击坐标 / swipe 滑动 / long_press 长按 / input_text 输入文字 / key_event 按键 / list_apps 列出已安装应用",
             required = true,
-            enum = listOf(ACTION_OPEN_APP, ACTION_READ_SCREEN, ACTION_CLICK_ELEMENT, ACTION_CLICK_TEXT, ACTION_TAP, ACTION_SWIPE, ACTION_LONG_PRESS, ACTION_INPUT_TEXT, ACTION_KEY_EVENT, ACTION_LIST_APPS, ACTION_VIRTUAL_STATUS, ACTION_VIRTUAL_PREPARE, ACTION_VIRTUAL_TAKEOVER, ACTION_VIRTUAL_HANDOFF)
+            enum = listOf(ACTION_OPEN_APP, ACTION_READ_SCREEN, ACTION_CLICK_ELEMENT, ACTION_CLICK_TEXT, ACTION_TAP, ACTION_SWIPE, ACTION_LONG_PRESS, ACTION_INPUT_TEXT, ACTION_KEY_EVENT, ACTION_LIST_APPS)
         ),
         "element_id" to ToolParameter(
             name = "element_id",
@@ -176,24 +159,6 @@ class PhoneControlTool @Inject constructor(
             description = "list_apps 时可选：仅列出第三方应用（默认 true）",
             required = false
         ),
-        "enabled" to ToolParameter(
-            name = "enabled",
-            type = ParameterType.BOOLEAN,
-            description = "virtual_takeover 时可选：true=用户手动接管，false=交还 AI（默认 true）",
-            required = false
-        ),
-        "display" to ToolParameter(
-            name = "display",
-            type = ParameterType.STRING,
-            description = "可选：main=物理主屏（默认），virtual=后台虚拟屏；仅 Root、Shizuku、LSPosed 特权通道可进入虚拟屏，普通应用通道已禁用",
-            required = false
-        ),
-        "display_id" to ToolParameter(
-            name = "display_id",
-            type = ParameterType.INTEGER,
-            description = "可选：直接指定目标 Display id；不传时按 display 参数解析",
-            required = false
-        ),
         "timeout" to ToolParameter(
             name = "timeout",
             type = ParameterType.INTEGER,
@@ -235,10 +200,6 @@ class PhoneControlTool @Inject constructor(
             ACTION_KEY_EVENT ->
                 "按键：${args["keycode"]?.jsonPrimitive?.contentOrNull ?: "（未指定）"}"
             ACTION_LIST_APPS -> "列出已安装应用"
-            ACTION_VIRTUAL_STATUS -> "读取虚拟屏会话状态"
-            ACTION_VIRTUAL_PREPARE -> "校验虚拟屏 Root/Shizuku/LSPosed 通道"
-            ACTION_VIRTUAL_TAKEOVER -> "切换虚拟屏手动接管"
-            ACTION_VIRTUAL_HANDOFF -> "请求把虚拟屏任务移交主屏"
             else -> "未知操作"
         }
         return PendingToolPermission(
@@ -272,7 +233,7 @@ class PhoneControlTool @Inject constructor(
         return try {
             when (action) {
                 ACTION_OPEN_APP -> openApp(args)
-                ACTION_READ_SCREEN -> readScreen(args)
+                ACTION_READ_SCREEN -> readScreen()
                 ACTION_CLICK_ELEMENT -> clickElement(args)
                 ACTION_CLICK_TEXT -> clickText(args)
                 ACTION_TAP -> tap(args)
@@ -281,10 +242,6 @@ class PhoneControlTool @Inject constructor(
                 ACTION_INPUT_TEXT -> inputText(args)
                 ACTION_KEY_EVENT -> keyEvent(args)
                 ACTION_LIST_APPS -> listApps(args)
-                ACTION_VIRTUAL_STATUS -> virtualStatus()
-                ACTION_VIRTUAL_PREPARE -> virtualPrepare(args)
-                ACTION_VIRTUAL_TAKEOVER -> virtualTakeover(args)
-                ACTION_VIRTUAL_HANDOFF -> virtualHandoff()
                 else -> ToolResult.Error("未知操作：$action")
             }
         } catch (e: CancellationException) {
@@ -341,28 +298,14 @@ class PhoneControlTool @Inject constructor(
     private fun a11yError(): ToolResult =
         ToolResult.Error("无障碍服务未开启，请先在「手机控制」开启无障碍", code = "A11Y_NOT_READY")
 
-    private fun resolveTargetDisplay(args: Map<String, JsonElement>): Int {
-        val requested = args["display"]?.jsonPrimitive?.contentOrNull
-        val displayId = args["display_id"]?.jsonPrimitive?.intOrNull
-        if (displayId != null && VirtualDisplayRoutingPolicy.isVirtualDisplay(displayId)) return displayId
-        if (requested?.trim()?.lowercase() == VirtualDisplayTargetResolver.DISPLAY_VIRTUAL) {
-            val snapshot = virtualDisplay.snapshot.value
-            if (snapshot.active && VirtualDisplayRoutingPolicy.isVirtualDisplay(snapshot.displayId)) {
-                return snapshot.displayId
-            }
-        }
-        return VirtualDisplayTargetResolver.resolveDisplayId(requested, displayId)
-    }
-
     private suspend fun openApp(args: Map<String, JsonElement>): ToolResult {
         val pkg = args["package_name"]?.jsonPrimitive?.contentOrNull
             ?: return ToolResult.Error("缺少必需参数：package_name")
         if (!PACKAGE_NAME_REGEX.matches(pkg)) {
             return ToolResult.Error("非法的包名：$pkg")
         }
-        val targetDisplay = resolveTargetDisplay(args)
         val service = PhoneAccessibilityService.current() ?: return a11yError()
-        val ok = service.openApp(pkg, targetDisplay)
+        val ok = service.openApp(pkg)
         if (ok) awaitForeground(service, pkg)
         return if (ok) {
             ToolResult.Success(JsonPrimitive("已打开应用 $pkg"))
@@ -371,16 +314,9 @@ class PhoneControlTool @Inject constructor(
         }
     }
 
-    private suspend fun readScreen(args: Map<String, JsonElement>): ToolResult {
-        val targetDisplay = resolveTargetDisplay(args)
+    private suspend fun readScreen(): ToolResult {
         val service = PhoneAccessibilityService.current() ?: return a11yError()
-        if (VirtualDisplayRoutingPolicy.isVirtualDisplay(targetDisplay)) {
-            return ToolResult.Error(
-                "当前无障碍 API 不能读取虚拟 Display 的节点树；需 Root/系统级 Display 桥接后再接跨屏观察",
-                "VIRTUAL_NODE_TREE_UNAVAILABLE"
-            )
-        }
-        val elements = service.readScreenElements(targetDisplay)
+        val elements = service.readScreenElements()
         if (elements.isEmpty()) {
             return ToolResult.Success(JsonPrimitive("当前屏幕无可交互元素"))
         }
@@ -393,15 +329,8 @@ class PhoneControlTool @Inject constructor(
     private suspend fun clickElement(args: Map<String, JsonElement>): ToolResult {
         val id = args["element_id"]?.jsonPrimitive?.intOrNull
             ?: return ToolResult.Error("缺少必需参数：element_id")
-        val targetDisplay = resolveTargetDisplay(args)
-        if (VirtualDisplayRoutingPolicy.isVirtualDisplay(targetDisplay)) {
-            return ToolResult.Error(
-                "当前无障碍 API 不能点击虚拟 Display 的节点；需 Root/系统级 Display 桥接后再接跨屏节点操作",
-                "VIRTUAL_NODE_TREE_UNAVAILABLE"
-            )
-        }
         val service = PhoneAccessibilityService.current() ?: return a11yError()
-        val ok = service.clickElement(id, targetDisplay)
+        val ok = service.clickElement(id)
         return if (ok) {
             ToolResult.Success(JsonPrimitive("已点击元素 [$id]"))
         } else {
@@ -416,16 +345,9 @@ class PhoneControlTool @Inject constructor(
         if (text == null && contentDescription == null) {
             return ToolResult.Error("缺少必需参数：text 或 content_description")
         }
-        val targetDisplay = resolveTargetDisplay(args)
-        if (VirtualDisplayRoutingPolicy.isVirtualDisplay(targetDisplay)) {
-            return ToolResult.Error(
-                "当前无障碍 API 不能点击虚拟 Display 的节点；需 Root/系统级 Display 桥接后再接跨屏节点操作",
-                "VIRTUAL_NODE_TREE_UNAVAILABLE"
-            )
-        }
         val service = PhoneAccessibilityService.current() ?: return a11yError()
         val query = text ?: contentDescription.orEmpty()
-        val ok = service.clickByText(text, contentDescription, targetDisplay)
+        val ok = service.clickByText(text, contentDescription)
         return if (ok) {
             ToolResult.Success(JsonPrimitive("已点击「$query」"))
         } else {
@@ -451,9 +373,8 @@ class PhoneControlTool @Inject constructor(
             ?: return ToolResult.Error("缺少必需参数：x")
         val y = args["y"]?.jsonPrimitive?.intOrNull
             ?: return ToolResult.Error("缺少必需参数：y")
-        val targetDisplay = resolveTargetDisplay(args)
         val service = PhoneAccessibilityService.current() ?: return a11yError()
-        val ok = service.tap(x.toFloat(), y.toFloat(), targetDisplay)
+        val ok = service.tap(x.toFloat(), y.toFloat())
         return if (ok) {
             ToolResult.Success(JsonPrimitive("已点击 ($x, $y)"))
         } else {
@@ -471,9 +392,8 @@ class PhoneControlTool @Inject constructor(
         val y2 = args["y2"]?.jsonPrimitive?.intOrNull
             ?: return ToolResult.Error("缺少必需参数：y2（终点 y）")
         val duration = args["duration"]?.jsonPrimitive?.intOrNull ?: 300
-        val targetDisplay = resolveTargetDisplay(args)
         val service = PhoneAccessibilityService.current() ?: return a11yError()
-        val ok = service.swipe(x1.toFloat(), y1.toFloat(), x2.toFloat(), y2.toFloat(), duration.toLong(), targetDisplay)
+        val ok = service.swipe(x1.toFloat(), y1.toFloat(), x2.toFloat(), y2.toFloat(), duration.toLong())
         return if (ok) {
             ToolResult.Success(JsonPrimitive("已滑动 ($x1,$y1) → ($x2,$y2)，时长 ${duration}ms"))
         } else {
@@ -486,9 +406,8 @@ class PhoneControlTool @Inject constructor(
             ?: return ToolResult.Error("缺少必需参数：x")
         val y = args["y"]?.jsonPrimitive?.intOrNull
             ?: return ToolResult.Error("缺少必需参数：y")
-        val targetDisplay = resolveTargetDisplay(args)
         val service = PhoneAccessibilityService.current() ?: return a11yError()
-        val ok = service.longPress(x.toFloat(), y.toFloat(), targetDisplay)
+        val ok = service.longPress(x.toFloat(), y.toFloat())
         return if (ok) {
             ToolResult.Success(JsonPrimitive("已长按 ($x, $y)"))
         } else {
@@ -502,9 +421,8 @@ class PhoneControlTool @Inject constructor(
         if (!SAFE_TEXT_REGEX.matches(text)) {
             return ToolResult.Error("输入文本包含不允许的字符（;&|`$\\\\）")
         }
-        val targetDisplay = resolveTargetDisplay(args)
         val service = PhoneAccessibilityService.current() ?: return a11yError()
-        val ok = service.typeText(text, targetDisplay)
+        val ok = service.typeText(text)
         return if (ok) {
             ToolResult.Success(JsonPrimitive("已输入文字：$text"))
         } else {
@@ -517,9 +435,8 @@ class PhoneControlTool @Inject constructor(
             ?: return ToolResult.Error("缺少必需参数：keycode")
         val globalAction = GLOBAL_ACTIONS[keycodeName]
             ?: return ToolResult.Error("不支持的按键：$keycodeName（支持：${GLOBAL_ACTIONS.keys.joinToString("/")}）")
-        val targetDisplay = resolveTargetDisplay(args)
         val service = PhoneAccessibilityService.current() ?: return a11yError()
-        val ok = service.performGlobal(globalAction, targetDisplay)
+        val ok = service.performGlobal(globalAction)
         return if (ok) {
             ToolResult.Success(JsonPrimitive("已执行按键：$keycodeName"))
         } else {
@@ -537,97 +454,5 @@ class PhoneControlTool @Inject constructor(
             .sortedBy { it.first.lowercase() }
         val text = apps.joinToString("\n") { "${it.first} (${it.second})" }
         return ToolResult.Success(JsonPrimitive("已安装应用（${apps.size} 个）：\n$text"))
-    }
-
-    private suspend fun virtualPrepare(args: Map<String, JsonElement>): ToolResult {
-        val requestedDisplayId = args["display_id"]?.jsonPrimitive?.intOrNull ?: Display.INVALID_DISPLAY
-        val decision = virtualRouter.decideChannel()
-        virtualDisplay.reportPrivilegeChannel(decision.channel)
-        if (!decision.ready) {
-            virtualDisplay.reportUnavailable(decision.detail)
-            return ToolResult.Error(decision.detail, "VIRTUAL_PRIVILEGE_UNAVAILABLE")
-        }
-        if (decision.channel == CHANNEL_LSPOSED) {
-            virtualDisplay.reportUnavailable(null)
-            return ToolResult.Success(JsonPrimitive(
-                "LSPosed Hook 模块已加载；受信任 Display 需 Root 或 Shizuku 特权进程交付，LSPosed 通道不单独创建 Display"
-            ))
-        }
-        val outcome = withContext(Dispatchers.IO) {
-            virtualOrchestrator.prepare(decision.channel, requestedDisplayId)
-        }
-        return if (outcome.ok) {
-            virtualDisplay.reportUnavailable(null)
-            ToolResult.Success(JsonPrimitive(outcome.message))
-        } else {
-            virtualDisplay.reportUnavailable(outcome.message)
-            ToolResult.Error(outcome.message, outcome.code ?: "VIRTUAL_BACKEND_UNAVAILABLE")
-        }
-    }
-
-    private suspend fun virtualStatus(): ToolResult {
-        val snapshot = virtualDisplay.snapshot.value
-        if (!snapshot.active) {
-            return ToolResult.Success(JsonPrimitive(
-                "虚拟屏未启动：${snapshot.unavailableReason ?: "会话骨架尚未绑定系统 Display"}"
-            ))
-        }
-        val backend = if (snapshot.backendBound) "真实 Display 已绑定" else "仅会话骨架，未绑定系统 Display"
-        val privilege = privilegeStatus.describe()
-        val text = buildString {
-            appendLine("虚拟屏会话运行中")
-            appendLine("displayId=${snapshot.displayId}")
-            appendLine("尺寸=${snapshot.width} × ${snapshot.height}")
-            appendLine("应用=${snapshot.appName.ifBlank { snapshot.packageName }.ifBlank { "未绑定" }}")
-            appendLine("后端=$backend")
-            appendLine("授权通道=${snapshot.privilegeChannel.ifBlank { "未检测" }}")
-            appendLine("Root 后端=${if (privilege.rootReady) "uid 0 可用" else privilege.rootDetail.ifBlank { "未获得 Root" }}")
-            appendLine("Shizuku 后端=${if (privilege.shizukuReady) "shell uid 2000 可用" else "未就绪：${privilege.shizukuDetail}"}")
-            appendLine("LSPosed 模块=${if (privilege.lsposedModuleLoaded) "已加载" else "未加载或未启用"}")
-            appendLine(
-                "受信任标志=" + if (snapshot.trustedFlagsPresent) "齐全"
-                else snapshot.missingDisplayFlags.ifBlank { "未检查或缺失" }
-            )
-            appendLine("用户接管=${snapshot.userControlling}")
-            appendLine("移交主屏中=${snapshot.materializingToMain}")
-            appendLine("帧序号=${snapshot.frameSequence}")
-        }.trimEnd()
-        return ToolResult.Success(JsonPrimitive(text))
-    }
-
-    private fun virtualTakeover(args: Map<String, JsonElement>): ToolResult {
-        val controlling = args["enabled"]?.jsonPrimitive?.contentOrNull?.equals("true", ignoreCase = true)
-            ?: true
-        val snapshot = virtualDisplay.snapshot.value
-        if (!snapshot.active) {
-            return ToolResult.Error("虚拟屏会话未启动，无法切换接管状态", "VIRTUAL_SESSION_INACTIVE")
-        }
-        virtualDisplay.setUserControlling(controlling)
-        return ToolResult.Success(JsonPrimitive(if (controlling) "已进入虚拟屏手动接管状态" else "已交还 AI 操作虚拟屏"))
-    }
-
-    private suspend fun virtualHandoff(): ToolResult {
-        val snapshot = virtualDisplay.snapshot.value
-        if (!snapshot.active) {
-            return ToolResult.Error("虚拟屏会话未启动，无法移交主屏", "VIRTUAL_SESSION_INACTIVE")
-        }
-        val privilege = privilegeStatus.describe()
-        if (!privilege.backendReady) {
-            return ToolResult.Error(
-                "特权后端未就绪：Root=${privilege.rootDetail.ifBlank { "未获得 Root" }}；Shizuku=${privilege.shizukuDetail}；LSPosed=${if (privilege.lsposedModuleLoaded) "已加载" else "未加载"}；无法执行受信任 Display 或 RootTask 迁移",
-                "VIRTUAL_PRIVILEGE_UNAVAILABLE"
-            )
-        }
-        if (!snapshot.backendBound) {
-            return ToolResult.Error(
-                "当前未绑定真实系统 Display；RootTask 迁回主屏反射尚未接线，无法执行真实移交",
-                "VIRTUAL_BACKEND_UNAVAILABLE"
-            )
-        }
-        virtualDisplay.setMaterializingToMain(true)
-        return ToolResult.Error(
-            "真实 RootTask 迁回主屏需要 Root/系统级 ActivityTaskManager 桥接；当前只更新移交中状态，未移动任务",
-            "VIRTUAL_HANDOFF_BACKEND_UNAVAILABLE"
-        )
     }
 }

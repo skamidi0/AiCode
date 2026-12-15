@@ -101,9 +101,6 @@ import com.aicode.feature.phonecontrol.data.PhoneControlSettingsRepository
 import com.aicode.feature.agent.overlay.AgentOverlayService
 import com.aicode.feature.phonecontrol.domain.A11yKeeper
 import com.aicode.feature.phonecontrol.domain.PermissionGranter
-import com.aicode.feature.virtualdisplay.domain.VirtualDisplayBridgeOrchestrator
-import com.aicode.feature.virtualdisplay.domain.VirtualDisplayPrivilegeStatus
-import com.aicode.feature.virtualdisplay.domain.VirtualDisplaySessionController
 import com.aicode.feature.settings.data.repository.LanguageSettingsRepository
 import com.aicode.feature.settings.data.repository.LogSettingsRepository
 import com.aicode.feature.settings.data.repository.ProxyConfig
@@ -401,10 +398,6 @@ class SettingsViewModel @Inject constructor(
     private val approvalNotificationSettingsRepository: ApprovalNotificationSettingsRepository,
     private val phoneControlSettingsRepository: PhoneControlSettingsRepository,
     private val phoneControlStatus: com.aicode.feature.phonecontrol.domain.PhoneControlStatus,
-    private val virtualDisplay: VirtualDisplaySessionController,
-    private val virtualPrivilegeStatus: VirtualDisplayPrivilegeStatus,
-    private val virtualRouter: com.aicode.feature.virtualdisplay.domain.VirtualDisplayLaunchRouter,
-    private val virtualOrchestrator: VirtualDisplayBridgeOrchestrator,
     private val shizukuManager: ShizukuManager,
     private val generalSettingsRepository: GeneralSettingsRepository,
     private val languageSettingsRepository: LanguageSettingsRepository,
@@ -626,9 +619,6 @@ class SettingsViewModel @Inject constructor(
 
     private val _accessibilityEnabled = MutableStateFlow(A11yKeeper.isServiceEnabled(context))
     val accessibilityEnabled: StateFlow<Boolean> = _accessibilityEnabled.asStateFlow()
-    val virtualDisplayState: StateFlow<com.aicode.feature.virtualdisplay.domain.VirtualDisplaySnapshot> = virtualDisplay.snapshot
-    val virtualDisplayPrivilegeState: StateFlow<VirtualDisplayPrivilegeStatus.PrivilegeSummary> =
-        virtualPrivilegeStatus.summary
 
     private val _autoRemoveStaleModels = MutableStateFlow(true)
     val autoRemoveStaleModels: StateFlow<Boolean> = _autoRemoveStaleModels.asStateFlow()
@@ -931,7 +921,6 @@ class SettingsViewModel @Inject constructor(
     init {
         shizukuManager.refreshState()
         _accessibilityEnabled.value = A11yKeeper.isServiceEnabled(context)
-        viewModelScope.launch { virtualPrivilegeStatus.describe() }
         restorePhoneControlAuthorization()
         // 先同步拿本地目录（内存 → 磁盘缓存 → 内置 assets），保证首帧就有列表、断网也不为空
         containerImageCatalog.load()
@@ -2824,37 +2813,7 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    /** 释放特权桥接进程、帧资源并清空本轮虚拟屏会话。 */
-    fun releaseVirtualDisplay() {
-        virtualOrchestrator.release()
-        virtualDisplay.release()
-    }
-
-    /** 校验 Root / Shizuku / LSPosed 通道；Root/Shizuku 就绪后立即交给特权桥接建立真实 Display。 */
-    fun ensureVirtualDisplay() = viewModelScope.launch {
-        val decision = virtualRouter.decideChannel()
-        virtualDisplay.reportPrivilegeChannel(decision.channel)
-        if (!decision.ready) {
-            virtualDisplay.reportUnavailable(decision.detail)
-            return@launch
-        }
-        if (decision.channel == "lsposed") {
-            // LSPosed 仅在 system_server Hook 层放行任务查询与迁移；受信任 Display 仍需 Root/Shizuku 进程。
-            virtualDisplay.reportUnavailable(null)
-            return@launch
-        }
-        val outcome = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            virtualOrchestrator.prepare(decision.channel)
-        }
-        if (outcome.ok) {
-            virtualDisplay.reportUnavailable(null)
-        } else {
-            virtualDisplay.reportUnavailable(outcome.message)
-        }
-    }
-
-    fun setVirtualDisplayControlling(controlling: Boolean) = virtualDisplay.setUserControlling(controlling)
-
+    /** 释放操作：关闭无障碍、撤销系统写入权限并清除授权方式记忆；同时清空本轮操控状态。 */
     fun releasePhoneControl() = viewModelScope.launch {
         phoneControlStatus.clear()
         A11yKeeper.disable(context)

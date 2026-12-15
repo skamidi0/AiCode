@@ -7,11 +7,9 @@ import android.accessibilityservice.GestureDescription
 import android.graphics.Path
 import android.os.Bundle
 import android.text.InputType
-import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.aicode.core.util.FileLogger
-import com.aicode.feature.virtualdisplay.domain.VirtualDisplayTargetResolver
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 
@@ -98,9 +96,7 @@ class PhoneAccessibilityService : AccessibilityService() {
     )
 
     /** 读取当前屏幕的可交互元素列表（基于常驻快照；id 按快照遍历顺序编号，label 敏感信息已打码）。 */
-    fun readScreenElements(displayId: Int = Display.DEFAULT_DISPLAY): List<ScreenElement> {
-        if (!VirtualDisplayTargetResolver.isValidGestureTarget(displayId)) return emptyList()
-        if (!VirtualDisplayTargetResolver.canResolveNodeTree(displayId)) return emptyList()
+    fun readScreenElements(): List<ScreenElement> {
         rebuildSnapshotIfStale()
         return PhoneScreenSnapshot.nodes().mapIndexed { index, node ->
             ScreenElement(
@@ -113,17 +109,16 @@ class PhoneAccessibilityService : AccessibilityService() {
     }
 
     /** 按元素 id 点击：先查快照边界发中心点手势，失败退回实时节点无障碍 ACTION_CLICK。 */
-    suspend fun clickElement(id: Int, displayId: Int = Display.DEFAULT_DISPLAY): Boolean {
-        if (!VirtualDisplayTargetResolver.canResolveNodeTree(displayId)) return false
+    suspend fun clickElement(id: Int): Boolean {
         rebuildSnapshotIfStale()
         val hit = PhoneScreenSnapshot.nodes().getOrNull(id - 1)
         if (hit != null && hit.clickable) {
             val cx = hit.bounds.centerX().toFloat()
             val cy = hit.bounds.centerY().toFloat()
-            if (runCatching { tap(cx, cy, displayId) }.getOrDefault(false)) return true
+            if (runCatching { tap(cx, cy) }.getOrDefault(false)) return true
         }
         // 手势没成（或快照里无该编号、节点不可点）：按遍历顺序实时遍历一次，回溯可点击祖先发 ACTION_CLICK。
-        val root = rootForDisplay(displayId) ?: return false
+        val root = rootInActiveWindow ?: return false
         val nodes = mutableListOf<AccessibilityNodeInfo>()
         collectElements(root, nodes)
         val node = nodes.getOrNull(id - 1) ?: return false
@@ -136,12 +131,7 @@ class PhoneAccessibilityService : AccessibilityService() {
      * ① 查常驻快照，命中且边界未过期则发中心点手势；② 实时遍历找节点，向上回溯可点击祖先发
      * ACTION_CLICK；③ 都不成再对实时节点发中心点手势兜底。三条路都失败返回 false。
      */
-    suspend fun clickByText(
-        text: String?,
-        contentDescription: String?,
-        displayId: Int = Display.DEFAULT_DISPLAY,
-    ): Boolean {
-        if (!VirtualDisplayTargetResolver.canResolveNodeTree(displayId)) return false
+    suspend fun clickByText(text: String?, contentDescription: String?): Boolean {
         if (text.isNullOrBlank() && contentDescription.isNullOrBlank()) return false
         val query = text?.takeIf { it.isNotBlank() } ?: contentDescription.orEmpty()
         rebuildSnapshotIfStale()
@@ -151,18 +141,18 @@ class PhoneAccessibilityService : AccessibilityService() {
         if (snapshotHit != null && snapshotHit.bounds.width() > 0) {
             val cx = snapshotHit.bounds.centerX().toFloat()
             val cy = snapshotHit.bounds.centerY().toFloat()
-            if (tap(cx, cy, displayId)) return true
+            if (tap(cx, cy)) return true
         }
 
         // ② 快照没有或点不动：实时遍历一次（界面刚变化、快照还没跟上时走这里）。
-        val root = rootForDisplay(displayId) ?: return false
+        val root = rootInActiveWindow ?: return false
         val node = findNodeBfs(root, text, contentDescription) ?: return false
         if (clickNodeOrAncestor(node)) return true
 
         // ③ 坐标兜底：祖先不可点时，对实时节点自身发中心点手势。
         val bounds = android.graphics.Rect().also { node.getBoundsInScreen(it) }
         if (bounds.isEmpty) return false
-        return tap(bounds.centerX().toFloat(), bounds.centerY().toFloat(), displayId)
+        return tap(bounds.centerX().toFloat(), bounds.centerY().toFloat())
     }
 
     /** 快照过期（>2s 未更新）或为空时立即重建，避免按过期坐标点到别的控件。 */
@@ -248,18 +238,16 @@ class PhoneAccessibilityService : AccessibilityService() {
     }
 
     /** 读取当前屏幕文本（窗口树递归，密码框跳过，手机号/银行卡打码）。 */
-    fun readScreenText(displayId: Int = Display.DEFAULT_DISPLAY): String {
-        if (!VirtualDisplayTargetResolver.canResolveNodeTree(displayId)) return ""
-        val root = rootForDisplay(displayId) ?: return ""
+    fun readScreenText(): String {
+        val root = rootInActiveWindow ?: return ""
         val builder = StringBuilder()
         collectText(root, builder)
         return maskSensitive(builder.toString().trim())
     }
 
     /** 读取屏幕文本，并返回窗口树节点数（供「试一下」展示）。 */
-    fun readScreenTextWithNodeCount(displayId: Int = Display.DEFAULT_DISPLAY): Pair<String, Int> {
-        if (!VirtualDisplayTargetResolver.canResolveNodeTree(displayId)) return "" to 0
-        val root = rootForDisplay(displayId) ?: return "" to 0
+    fun readScreenTextWithNodeCount(): Pair<String, Int> {
+        val root = rootInActiveWindow ?: return "" to 0
         var count = 0
         val builder = StringBuilder()
         collectText(root, builder, onNode = { count++ })
@@ -299,24 +287,15 @@ class PhoneAccessibilityService : AccessibilityService() {
         }
     }
 
-    /** 点击屏幕坐标（无障碍手势）；不传 displayId 时保持旧主屏行为。 */
-    suspend fun tap(x: Float, y: Float, displayId: Int = Display.DEFAULT_DISPLAY): Boolean {
-        if (!VirtualDisplayTargetResolver.isValidGestureTarget(displayId)) return false
+    /** 点击屏幕坐标（无障碍手势）。 */
+    suspend fun tap(x: Float, y: Float): Boolean {
         val path = Path().apply { moveTo(x, y) }
         val stroke = GestureDescription.StrokeDescription(path, 0, 60)
         return dispatch(GestureDescription.Builder().addStroke(stroke).build())
     }
 
     /** 滑动。 */
-    suspend fun swipe(
-        x1: Float,
-        y1: Float,
-        x2: Float,
-        y2: Float,
-        durationMs: Long,
-        displayId: Int = Display.DEFAULT_DISPLAY,
-    ): Boolean {
-        if (!VirtualDisplayTargetResolver.isValidGestureTarget(displayId)) return false
+    suspend fun swipe(x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long): Boolean {
         val path = Path().apply {
             moveTo(x1, y1)
             lineTo(x2, y2)
@@ -326,33 +305,25 @@ class PhoneAccessibilityService : AccessibilityService() {
     }
 
     /** 长按。 */
-    suspend fun longPress(x: Float, y: Float, displayId: Int = Display.DEFAULT_DISPLAY): Boolean {
-        if (!VirtualDisplayTargetResolver.isValidGestureTarget(displayId)) return false
+    suspend fun longPress(x: Float, y: Float): Boolean {
         val path = Path().apply { moveTo(x, y) }
         val stroke = GestureDescription.StrokeDescription(path, 0, 700)
         return dispatch(GestureDescription.Builder().addStroke(stroke).build())
     }
 
     /** 对焦点输入框设置文本。 */
-    suspend fun typeText(text: String, displayId: Int = Display.DEFAULT_DISPLAY): Boolean {
-        if (!VirtualDisplayTargetResolver.isValidGestureTarget(displayId)) return false
-        val focused = findFocusedNode(displayId) ?: return false
+    suspend fun typeText(text: String): Boolean {
+        val focused = findFocusedNode() ?: return false
         val bundle = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
         return focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, bundle)
     }
 
-    private fun findFocusedNode(displayId: Int): AccessibilityNodeInfo? {
-        val root = rootForDisplay(displayId) ?: return null
+    private fun findFocusedNode(): AccessibilityNodeInfo? {
+        val root = rootInActiveWindow ?: return null
         val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: root.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY)
         return focused ?: findEditable(root)
-    }
-
-    private fun rootForDisplay(displayId: Int): AccessibilityNodeInfo? {
-        if (!VirtualDisplayTargetResolver.isValidGestureTarget(displayId)) return null
-        if (!VirtualDisplayTargetResolver.canResolveNodeTree(displayId)) return null
-        return rootInActiveWindow
     }
 
     private fun findEditable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
@@ -364,21 +335,14 @@ class PhoneAccessibilityService : AccessibilityService() {
     }
 
     /** 全局动作：返回 / 主页 / 最近任务 / 通知栏。 */
-    fun performGlobal(action: Int, displayId: Int = Display.DEFAULT_DISPLAY): Boolean {
-        if (!VirtualDisplayTargetResolver.isValidGestureTarget(displayId)) return false
-        return performGlobalAction(action)
-    }
+    fun performGlobal(action: Int): Boolean = performGlobalAction(action)
 
     /** 打开应用（在无障碍服务上下文用启动 Intent；服务需开启）。 */
-    fun openApp(packageName: String, displayId: Int = Display.DEFAULT_DISPLAY): Boolean {
+    fun openApp(packageName: String): Boolean {
         val launch = packageManager.getLaunchIntentForPackage(packageName) ?: return false
         launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (!VirtualDisplayTargetResolver.isValidGestureTarget(displayId)) return false
         return try {
-            val options = android.app.ActivityOptions.makeBasic().apply {
-                setLaunchDisplayId(displayId)
-            }
-            startActivity(launch, options.toBundle())
+            startActivity(launch)
             true
         } catch (e: Exception) {
             false
@@ -386,8 +350,8 @@ class PhoneAccessibilityService : AccessibilityService() {
     }
 
     /** 点击一个节点（按文本/描述匹配的第一个可见节点）。 */
-    fun findNodeByText(text: String, displayId: Int = Display.DEFAULT_DISPLAY): AccessibilityNodeInfo? {
-        val root = rootForDisplay(displayId) ?: return null
+    fun findNodeByText(text: String): AccessibilityNodeInfo? {
+        val root = rootInActiveWindow ?: return null
         return findNode(root, text)
     }
 

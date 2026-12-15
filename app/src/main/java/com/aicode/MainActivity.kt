@@ -254,9 +254,8 @@ class MainActivity : ComponentActivity() {
         return uris.toList()
     }
 
-    companion object {
-        const val EXTRA_OPEN_VIRTUAL_DISPLAY = "open_virtual_display"
-        private const val KEY_PROCESS_INSTANCE_ID = "process_instance_id"
+    private companion object {
+        const val KEY_PROCESS_INSTANCE_ID = "process_instance_id"
     }
 
     override fun attachBaseContext(newBase: android.content.Context) {
@@ -286,7 +285,6 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         pendingSharedUris = sharedUrisFromIntent(intent)
-        val openVirtualDisplay = intent?.getBooleanExtra(EXTRA_OPEN_VIRTUAL_DISPLAY, false) == true
 
         lifecycleScope.launch {
             // 悬浮球开关开启且已授予悬浮窗权限时，冷启动即恢复审批/进度悬浮窗；灵动岛悬浮条由
@@ -385,7 +383,6 @@ class MainActivity : ComponentActivity() {
                                 browserManager = browserManager,
                                 browserOpenBus = browserOpenBus,
                                 browserFloatingWindowRepository = browserFloatingWindowRepository,
-                                openVirtualDisplay = openVirtualDisplay,
                                 sharedUris = pendingSharedUris
                             )
                             // 全局凭据弹窗：覆盖所有页面，命令行 git 缺凭据在任意页面都能弹。
@@ -503,7 +500,6 @@ fun AppNavigation(
     browserManager: com.aicode.feature.agent.domain.tool.browser.BrowserManager,
     browserOpenBus: com.aicode.feature.browser.domain.BrowserOpenRequestBus,
     browserFloatingWindowRepository: BrowserFloatingWindowRepository,
-    openVirtualDisplay: Boolean = false,
     sharedUris: List<Uri> = emptyList()
 ) {
     val navController = rememberNavController()
@@ -517,12 +513,6 @@ fun AppNavigation(
      */
     var settingsEntryTarget by remember { mutableStateOf<String?>(null) }
     var settingsDirectBack by remember { mutableStateOf(false) }
-    LaunchedEffect(openVirtualDisplay) {
-        if (openVirtualDisplay) {
-            settingsEntryTarget = "virtual_display"
-            settingsDirectBack = true
-        }
-    }
 
     // 用于判断当前路由：仅在聊天页允许 Drawer 手势。
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
@@ -1192,7 +1182,6 @@ fun AppNavigation(
                     openMcpInitially = settingsEntryTarget == "mcp",
                     openPluginsInitially = settingsEntryTarget == "plugins",
                     openSkillsInitially = settingsEntryTarget == "skills",
-                    openVirtualDisplayInitially = settingsEntryTarget == "virtual_display",
                     directSectionBack = settingsDirectBack,
                     onNavigateBack = {
                         settingsEntryTarget = null

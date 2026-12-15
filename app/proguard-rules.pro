@@ -101,10 +101,6 @@
 -keep class rikka.shizuku.** { *; }
 -dontwarn rikka.shizuku.**
 
-# ---- 虚拟屏特权桥接（app_process 按类名反射启动；Provider 跨进程回传 Surface）----
--keep class com.aicode.feature.virtualdisplay.bridge.VirtualDisplayBridgeMain { *; }
--keep class com.aicode.feature.virtualdisplay.bridge.VirtualDisplaySurfaceProvider { *; }
-
 # ---- Termux terminal-emulator/view（native + JNI）----
 -keep class com.termux.terminal.** { *; }
 -keep class com.termux.view.** { *; }

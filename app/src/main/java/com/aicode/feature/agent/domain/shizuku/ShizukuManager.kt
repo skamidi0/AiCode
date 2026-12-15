@@ -23,7 +23,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import moe.shizuku.server.IRemoteProcess
 import moe.shizuku.server.IShizukuService
 import rikka.shizuku.Shizuku
 import javax.inject.Inject
@@ -252,20 +251,6 @@ class ShizukuManager @Inject constructor(
                 exitCode = bundle.getInt(ShizukuShellService.KEY_EXIT_CODE, ShizukuShellService.EXIT_FAILURE)
             )
         }
-    }
-
-    /**
-     * 拉起长生命周期子进程（供虚拟屏特权桥接启动 app_process）。
-     *
-     * 返回 [IRemoteProcess]；调用方自行读取输入流、写 stdin 与销毁进程。命令在 shell uid 2000 身份执行，
-     * 能否创建受信任 Display 由系统 DMS 校验，本方法不做普通应用 Display 降级。
-     */
-    fun spawnProcess(command: String): IRemoteProcess? {
-        val binder = Shizuku.getBinder() ?: return null
-        return runCatching {
-            IShizukuService.Stub.asInterface(binder)
-                .newProcess(arrayOf("sh", "-c", command), null, null)
-        }.getOrNull()
     }
 
     /** 命令输出经 FD 回传，不截断；异常路径只有短字符串。 */
