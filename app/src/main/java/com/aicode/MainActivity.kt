@@ -254,8 +254,8 @@ class MainActivity : ComponentActivity() {
         return uris.toList()
     }
 
-    private companion object {
-        const val KEY_PROCESS_INSTANCE_ID = "process_instance_id"
+    companion object {
+        const val EXTRA_OPEN_VIRTUAL_DISPLAY = "open_virtual_display"
     }
 
     override fun attachBaseContext(newBase: android.content.Context) {
@@ -285,6 +285,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         pendingSharedUris = sharedUrisFromIntent(intent)
+        if (intent?.getBooleanExtra(EXTRA_OPEN_VIRTUAL_DISPLAY, false) == true) {
+            settingsEntryTarget = "virtual_display"
+            settingsDirectBack = true
+        }
 
         lifecycleScope.launch {
             // 悬浮球开关开启且已授予悬浮窗权限时，冷启动即恢复审批/进度悬浮窗；灵动岛悬浮条由
@@ -1182,6 +1186,7 @@ fun AppNavigation(
                     openMcpInitially = settingsEntryTarget == "mcp",
                     openPluginsInitially = settingsEntryTarget == "plugins",
                     openSkillsInitially = settingsEntryTarget == "skills",
+                    openVirtualDisplayInitially = settingsEntryTarget == "virtual_display",
                     directSectionBack = settingsDirectBack,
                     onNavigateBack = {
                         settingsEntryTarget = null

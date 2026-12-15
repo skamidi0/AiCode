@@ -301,6 +301,8 @@ fun SettingsScreen(
     openPluginsInitially: Boolean = false,
     /** 进入时直接落在「技能」分区：聊天页菜单跳转用。 */
     openSkillsInitially: Boolean = false,
+    /** 进入时直接落在「虚拟屏」分区：Agent 悬浮窗入口跳转用。 */
+    openVirtualDisplayInitially: Boolean = false,
     /** 从聊天页直达一级分区时，返回直接退出设置页，不先回到设置首页菜单。 */
     directSectionBack: Boolean = false
 ) {
@@ -404,6 +406,7 @@ fun SettingsScreen(
     var section by remember {
         mutableStateOf(
             when {
+                openVirtualDisplayInitially -> SettingsSection.VirtualDisplay
                 openMcpInitially -> SettingsSection.Mcp
                 openPluginsInitially -> SettingsSection.Plugins
                 openSkillsInitially -> SettingsSection.Skills
@@ -657,7 +660,7 @@ fun SettingsScreen(
     val directTopLevelSection = directSectionBack &&
         (section == SettingsSection.Providers || section == SettingsSection.Characters ||
             section == SettingsSection.Mcp || section == SettingsSection.Plugins ||
-            section == SettingsSection.Skills)
+            section == SettingsSection.Skills || section == SettingsSection.VirtualDisplay)
 
     // 返回目标：null 表示没有上一层，返回动作交还上层导航（退出设置页）。
     // 大屏左菜单常驻，一级分区页没有「上一层」——回菜单只会得到一个空占位。

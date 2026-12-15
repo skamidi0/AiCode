@@ -43,6 +43,7 @@ import com.aicode.feature.phonecontrol.data.OverlayPrefs
 import com.aicode.feature.phonecontrol.data.PhoneControlSettings
 import com.aicode.feature.phonecontrol.data.PhoneControlSettingsRepository
 import com.aicode.feature.phonecontrol.domain.PhoneControlStatus
+import com.aicode.feature.virtualdisplay.domain.VirtualDisplaySessionController
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -68,6 +69,9 @@ class AgentOverlayService : Service() {
 
     @Inject
     lateinit var phoneStatus: PhoneControlStatus
+
+    @Inject
+    lateinit var virtualDisplay: VirtualDisplaySessionController
 
     @Inject
     lateinit var overlayChatBus: OverlayChatBus
@@ -98,6 +102,9 @@ class AgentOverlayService : Service() {
     private var phoneActionsRow: LinearLayout? = null
     private var phoneTakeoverButton: TextView? = null
     private var phoneStopButton: TextView? = null
+    private var virtualCluster: LinearLayout? = null
+    private var virtualLabel: TextView? = null
+    private var virtualDot: TextView? = null
     private var phoneExpanded = false
     private var phoneTouchStartX = 0f
     private var phoneTouchStartY = 0f
@@ -202,6 +209,9 @@ class AgentOverlayService : Service() {
             phoneStatus.state.collectLatest { renderPhone(it) }
         }
         scope.launch {
+            virtualDisplay.snapshot.collectLatest { renderVirtualDisplay(it) }
+        }
+        scope.launch {
             overlayChatBus.state.collectLatest {
                 renderChat()
                 if (activeTab == TAB_APPROVAL) renderAgent(agentStatus.state.value)
@@ -274,6 +284,7 @@ class AgentOverlayService : Service() {
         if (ballView == null && panelView == null) showBall()
         renderAgent(agentStatus.state.value)
         renderPhone(phoneStatus.state.value)
+        renderVirtualDisplay(virtualDisplay.snapshot.value)
     }
 
     private fun showBall() {
@@ -1354,6 +1365,77 @@ class AgentOverlayService : Service() {
         }.distinct().joinToString("\n").ifBlank { "手机控制已结束" }
     }
 
+    private fun renderVirtualDisplay(snapshot: com.aicode.feature.virtualdisplay.domain.VirtualDisplaySnapshot) {
+        val overlayPermitted = Settings.canDrawOverlays(this)
+        val mainOverlayVisible = currentSettings.overlayEnabled && overlayPermitted &&
+            (!currentSettings.backgroundOnly || !foreground)
+        val visible = mainOverlayVisible && snapshot.active
+        if (!visible) {
+            virtualCluster?.let { cluster -> runCatching { windowManager.removeView(cluster) } }
+            virtualCluster = null
+            virtualLabel = null
+            virtualDot = null
+            return
+        }
+
+        val cluster = virtualCluster ?: run {
+            val root = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+            }
+            val dotSize = dp(34)
+            val dot = TextView(this).apply {
+                text = "屏"
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setTextColor(0xFFFFFFFF.toInt())
+                background = GradientDrawable().apply {
+                    cornerRadius = dotSize / 2f
+                    setColor(0xFF7C3AED.toInt())
+                }
+                layoutParams = LinearLayout.LayoutParams(dotSize, dotSize)
+            }
+            val label = TextView(this).apply {
+                text = "虚拟屏"
+                textSize = 10f
+                setTextColor(0xFFE5E7EB.toInt())
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(4) }
+            }
+            root.addView(dot)
+            root.addView(label)
+            root.setOnClickListener { openMainApp() }
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                x = dp(12)
+                y = topInsetPx + dp(96)
+            }
+            runCatching { windowManager.addView(root, params) }
+            root
+        }
+        val appLabel = snapshot.appName.ifBlank { snapshot.packageName }.ifBlank { "虚拟屏" }
+        val label = labelOf(cluster)
+        val dot = dotOf(cluster)
+        label?.text = if (snapshot.userControlling) "接管中 · $appLabel" else "虚拟屏 · $appLabel"
+        (dot?.background as? GradientDrawable)?.setColor(
+            if (snapshot.userControlling) 0xFF16A34A.toInt() else 0xFF7C3AED.toInt()
+        )
+        virtualCluster = cluster
+        virtualLabel = label
+        virtualDot = dot
+    }
+
+    private fun labelOf(root: LinearLayout): TextView? = root.getChildAt(1) as? TextView
+    private fun dotOf(root: LinearLayout): TextView? = root.getChildAt(0) as? TextView
+
     private fun updatePanelFocusable(focusable: Boolean) {
         val panel = panelView ?: return
         val params = panel.layoutParams as? WindowManager.LayoutParams ?: return
@@ -1368,6 +1450,7 @@ class AgentOverlayService : Service() {
     private fun openMainApp() {
         val intent = Intent(this, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            putExtra(MainActivity.EXTRA_OPEN_VIRTUAL_DISPLAY, true)
         }
         runCatching { startActivity(intent) }
     }
@@ -1419,6 +1502,10 @@ class AgentOverlayService : Service() {
         phoneActionsRow = null
         phoneTakeoverButton = null
         phoneStopButton = null
+        virtualCluster?.let { cluster -> runCatching { windowManager.removeView(cluster) } }
+        virtualCluster = null
+        virtualLabel = null
+        virtualDot = null
         phoneExpanded = false
         panelApprovalRow = null
         panelAllowButton = null
