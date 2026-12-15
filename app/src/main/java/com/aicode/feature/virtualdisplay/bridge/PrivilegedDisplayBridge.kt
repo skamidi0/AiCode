@@ -57,32 +57,28 @@ class PrivilegedDisplayBridge @Inject constructor(
 
     /** 统一 Root [JvmProcess] 与 Shizuku [IRemoteProcess] 的流与生命周期访问。 */
     class ProcessHolder(val raw: Any) {
-        fun input(): InputStream? = when (raw) {
-            is JvmProcess -> raw.inputStream
-            is IRemoteProcess -> runCatching<InputStream?> {
-                ParcelFileDescriptor.AutoCloseInputStream(raw.inputStream)
+        private val jvmProcess: JvmProcess? = raw as? JvmProcess
+        private val remoteProcess: IRemoteProcess? = raw as? IRemoteProcess
+
+        fun input(): InputStream? = jvmProcess?.inputStream ?: remoteProcess?.let { remote ->
+            runCatching<InputStream?> {
+                ParcelFileDescriptor.AutoCloseInputStream(remote.inputStream)
             }.getOrNull()
-            else -> null
         }
 
-        fun output(): OutputStream? = when (raw) {
-            is JvmProcess -> raw.outputStream
-            is IRemoteProcess -> runCatching<OutputStream?> {
-                FileOutputStream(raw.outputStream.fileDescriptor)
+        fun output(): OutputStream? = jvmProcess?.outputStream ?: remoteProcess?.let { remote ->
+            runCatching<OutputStream?> {
+                FileOutputStream(remote.outputStream.fileDescriptor)
             }.getOrNull()
-            else -> null
         }
 
-        fun alive(): Boolean = when (raw) {
-            is JvmProcess -> runCatching { raw.isAlive }.getOrDefault(false)
-            is IRemoteProcess -> runCatching { raw.alive() }.getOrDefault(false)
-            else -> false
-        }
+        fun alive(): Boolean = jvmProcess?.let { runCatching { it.isAlive }.getOrDefault(false) }
+            ?: remoteProcess?.let { runCatching { it.alive() }.getOrDefault(false) }
+            ?: false
 
-        fun destroy() = when (raw) {
-            is JvmProcess -> runCatching { raw.destroyForcibly() }
-            is IRemoteProcess -> runCatching { raw.destroy() }
-            else -> Unit
+        fun destroy() {
+            jvmProcess?.let { runCatching { it.destroyForcibly() } }
+            remoteProcess?.let { runCatching { it.destroy() } }
         }
     }
 
