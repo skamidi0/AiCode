@@ -31,6 +31,8 @@ class VirtualDisplaySessionController @Inject constructor() {
     @Volatile
     var missingDisplayFlags: String = ""
         private set
+    private var reportedTrustedFlagsPresent: Boolean = false
+    private var reportedMissingDisplayFlags: String = ""
     private val _snapshot = MutableStateFlow(VirtualDisplaySnapshot.Inactive)
     val snapshot: StateFlow<VirtualDisplaySnapshot> = _snapshot.asStateFlow()
 
@@ -132,8 +134,10 @@ class VirtualDisplaySessionController @Inject constructor() {
 
     /** 记录系统 Display 标志缺口；只用于状态展示和降级判断，不改变会话是否激活。 */
     fun reportDisplayFlags(trustedFlagsPresent: Boolean, missingFlags: String) {
-        trustedFlagsPresent = trustedFlagsPresent
-        missingDisplayFlags = missingFlags.trim()
+        reportedTrustedFlagsPresent = trustedFlagsPresent
+        reportedMissingDisplayFlags = missingFlags.trim()
+        this.trustedFlagsPresent = reportedTrustedFlagsPresent
+        this.missingDisplayFlags = reportedMissingDisplayFlags
         synchronized(lock) {
             val current = _snapshot.value
             if (!current.active) return
