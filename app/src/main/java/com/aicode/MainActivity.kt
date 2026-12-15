@@ -385,6 +385,7 @@ class MainActivity : ComponentActivity() {
                                 browserManager = browserManager,
                                 browserOpenBus = browserOpenBus,
                                 browserFloatingWindowRepository = browserFloatingWindowRepository,
+                                openVirtualDisplay = openVirtualDisplay,
                                 sharedUris = pendingSharedUris
                             )
                             // 全局凭据弹窗：覆盖所有页面，命令行 git 缺凭据在任意页面都能弹。
@@ -502,6 +503,7 @@ fun AppNavigation(
     browserManager: com.aicode.feature.agent.domain.tool.browser.BrowserManager,
     browserOpenBus: com.aicode.feature.browser.domain.BrowserOpenRequestBus,
     browserFloatingWindowRepository: BrowserFloatingWindowRepository,
+    openVirtualDisplay: Boolean = false,
     sharedUris: List<Uri> = emptyList()
 ) {
     val navController = rememberNavController()
