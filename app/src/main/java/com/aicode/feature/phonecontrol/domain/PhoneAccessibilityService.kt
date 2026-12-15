@@ -98,7 +98,8 @@ class PhoneAccessibilityService : AccessibilityService() {
     )
 
     /** 读取当前屏幕的可交互元素列表（基于常驻快照；id 按快照遍历顺序编号，label 敏感信息已打码）。 */
-    fun readScreenElements(): List<ScreenElement> {
+    fun readScreenElements(displayId: Int = Display.DEFAULT_DISPLAY): List<ScreenElement> {
+        if (!VirtualDisplayTargetResolver.isValidGestureTarget(displayId)) return emptyList()
         rebuildSnapshotIfStale()
         return PhoneScreenSnapshot.nodes().mapIndexed { index, node ->
             ScreenElement(
@@ -325,17 +326,23 @@ class PhoneAccessibilityService : AccessibilityService() {
 
     /** 对焦点输入框设置文本。 */
     suspend fun typeText(text: String, displayId: Int = Display.DEFAULT_DISPLAY): Boolean {
-        val focused = findFocusedNode() ?: return false
+        if (!VirtualDisplayTargetResolver.isValidGestureTarget(displayId)) return false
+        val focused = findFocusedNode(displayId) ?: return false
         val bundle = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
         return focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, bundle)
     }
 
-    private fun findFocusedNode(): AccessibilityNodeInfo? {
-        val root = rootInActiveWindow ?: return null
+    private fun findFocusedNode(displayId: Int): AccessibilityNodeInfo? {
+        val root = rootForDisplay(displayId) ?: return null
         val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: root.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY)
         return focused ?: findEditable(root)
+    }
+
+    private fun rootForDisplay(displayId: Int): AccessibilityNodeInfo? {
+        if (!VirtualDisplayTargetResolver.isValidGestureTarget(displayId)) return null
+        return rootInActiveWindow
     }
 
     private fun findEditable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
@@ -347,7 +354,10 @@ class PhoneAccessibilityService : AccessibilityService() {
     }
 
     /** 全局动作：返回 / 主页 / 最近任务 / 通知栏。 */
-    fun performGlobal(action: Int): Boolean = performGlobalAction(action)
+    fun performGlobal(action: Int, displayId: Int = Display.DEFAULT_DISPLAY): Boolean {
+        if (!VirtualDisplayTargetResolver.isValidGestureTarget(displayId)) return false
+        return performGlobalAction(action)
+    }
 
     /** 打开应用（在无障碍服务上下文用启动 Intent；服务需开启）。 */
     fun openApp(packageName: String, displayId: Int = Display.DEFAULT_DISPLAY): Boolean {

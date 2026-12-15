@@ -160,6 +160,18 @@ class PhoneControlTool @Inject constructor(
             description = "list_apps 时可选：仅列出第三方应用（默认 true）",
             required = false
         ),
+        "display" to ToolParameter(
+            name = "display",
+            type = ParameterType.STRING,
+            description = "可选：main=物理主屏（默认），virtual=后台虚拟屏；普通应用未获得受信任 Display 时虚拟屏操作会回退主屏并返回失败原因",
+            required = false
+        ),
+        "display_id" to ToolParameter(
+            name = "display_id",
+            type = ParameterType.INTEGER,
+            description = "可选：直接指定目标 Display id；不传时按 display 参数解析",
+            required = false
+        ),
         "timeout" to ToolParameter(
             name = "timeout",
             type = ParameterType.INTEGER,
@@ -234,7 +246,7 @@ class PhoneControlTool @Inject constructor(
         return try {
             when (action) {
                 ACTION_OPEN_APP -> openApp(args)
-                ACTION_READ_SCREEN -> readScreen()
+                ACTION_READ_SCREEN -> readScreen(args)
                 ACTION_CLICK_ELEMENT -> clickElement(args)
                 ACTION_CLICK_TEXT -> clickText(args)
                 ACTION_TAP -> tap(args)
@@ -322,9 +334,10 @@ class PhoneControlTool @Inject constructor(
         }
     }
 
-    private suspend fun readScreen(): ToolResult {
+    private suspend fun readScreen(args: Map<String, JsonElement>): ToolResult {
+        val targetDisplay = resolveTargetDisplay(args)
         val service = PhoneAccessibilityService.current() ?: return a11yError()
-        val elements = service.readScreenElements()
+        val elements = service.readScreenElements(targetDisplay)
         if (elements.isEmpty()) {
             return ToolResult.Success(JsonPrimitive("当前屏幕无可交互元素"))
         }
@@ -447,8 +460,9 @@ class PhoneControlTool @Inject constructor(
             ?: return ToolResult.Error("缺少必需参数：keycode")
         val globalAction = GLOBAL_ACTIONS[keycodeName]
             ?: return ToolResult.Error("不支持的按键：$keycodeName（支持：${GLOBAL_ACTIONS.keys.joinToString("/")}）")
+        val targetDisplay = resolveTargetDisplay(args)
         val service = PhoneAccessibilityService.current() ?: return a11yError()
-        val ok = service.performGlobal(globalAction)
+        val ok = service.performGlobal(globalAction, targetDisplay)
         return if (ok) {
             ToolResult.Success(JsonPrimitive("已执行按键：$keycodeName"))
         } else {
