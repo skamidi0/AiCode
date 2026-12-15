@@ -53,6 +53,8 @@ class VirtualDisplaySessionController @Inject constructor() {
         }
         val normalizedPackage = packageName.trim()
         val normalizedApp = appName.trim().ifBlank { normalizedPackage }
+        reportedTrustedFlagsPresent = true
+        reportedMissingDisplayFlags = ""
         trustedFlagsPresent = true
         missingDisplayFlags = ""
         synchronized(lock) {
@@ -64,8 +66,8 @@ class VirtualDisplaySessionController @Inject constructor() {
                 packageName = normalizedPackage,
                 appName = normalizedApp,
                 backendBound = backendBound,
-                trustedFlagsPresent = true,
-                missingDisplayFlags = "",
+                trustedFlagsPresent = reportedTrustedFlagsPresent,
+                missingDisplayFlags = reportedMissingDisplayFlags,
             )
         }
         FileLogger.i(TAG, "virtual display session started: displayId=$displayId backendBound=$backendBound")
@@ -167,6 +169,8 @@ class VirtualDisplaySessionController @Inject constructor() {
         if (detached.active) {
             FileLogger.i(TAG, "virtual display session released: displayId=${detached.displayId}")
         }
+        reportedTrustedFlagsPresent = false
+        reportedMissingDisplayFlags = ""
         trustedFlagsPresent = false
         missingDisplayFlags = ""
         synchronized(lock) { _snapshot.value = VirtualDisplaySnapshot.Inactive }
