@@ -3,6 +3,7 @@ package com.aicode.feature.agent.domain.tool.phone
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.view.Display
 import com.aicode.R
 import com.aicode.core.util.FileLogger
 import com.aicode.feature.agent.domain.tool.AgentTool
@@ -279,7 +280,7 @@ class PhoneControlTool @Inject constructor(
                 ACTION_KEY_EVENT -> keyEvent(args)
                 ACTION_LIST_APPS -> listApps(args)
                 ACTION_VIRTUAL_STATUS -> virtualStatus()
-                ACTION_VIRTUAL_PREPARE -> virtualPrepare()
+                ACTION_VIRTUAL_PREPARE -> virtualPrepare(args)
                 ACTION_VIRTUAL_TAKEOVER -> virtualTakeover(args)
                 ACTION_VIRTUAL_HANDOFF -> virtualHandoff()
                 else -> ToolResult.Error("未知操作：$action")
@@ -341,6 +342,13 @@ class PhoneControlTool @Inject constructor(
     private fun resolveTargetDisplay(args: Map<String, JsonElement>): Int {
         val requested = args["display"]?.jsonPrimitive?.contentOrNull
         val displayId = args["display_id"]?.jsonPrimitive?.intOrNull
+        if (displayId != null && VirtualDisplayRoutingPolicy.isVirtualDisplay(displayId)) return displayId
+        if (requested?.trim()?.lowercase() == VirtualDisplayTargetResolver.DISPLAY_VIRTUAL) {
+            val snapshot = virtualDisplay.snapshot.value
+            if (snapshot.active && VirtualDisplayRoutingPolicy.isVirtualDisplay(snapshot.displayId)) {
+                return snapshot.displayId
+            }
+        }
         return VirtualDisplayTargetResolver.resolveDisplayId(requested, displayId)
     }
 
@@ -529,7 +537,8 @@ class PhoneControlTool @Inject constructor(
         return ToolResult.Success(JsonPrimitive("已安装应用（${apps.size} 个）：\n$text"))
     }
 
-    private suspend fun virtualPrepare(): ToolResult {
+    private suspend fun virtualPrepare(args: Map<String, JsonElement>): ToolResult {
+        val requestedDisplayId = args["display_id"]?.jsonPrimitive?.intOrNull ?: Display.INVALID_DISPLAY
         val decision = virtualRouter.decideChannel()
         virtualDisplay.reportPrivilegeChannel(decision.channel)
         if (!decision.ready) {
@@ -542,7 +551,7 @@ class PhoneControlTool @Inject constructor(
                 "LSPosed Hook 模块已加载；受信任 Display 需 Root 或 Shizuku 特权进程交付，LSPosed 通道不单独创建 Display"
             ))
         }
-        val outcome = virtualOrchestrator.prepare(decision.channel)
+        val outcome = virtualOrchestrator.prepare(decision.channel, requestedDisplayId)
         return if (outcome.ok) {
             virtualDisplay.reportUnavailable(null)
             ToolResult.Success(JsonPrimitive(outcome.message))

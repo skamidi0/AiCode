@@ -261,7 +261,8 @@ internal object VirtualDisplayBridgeMain {
             val reply = callMethod.invoke(provider, *args) as? android.os.Bundle ?: return null
             reply.classLoader = Surface::class.java.classLoader
             @Suppress("UNCHECKED_CAST")
-            reply.getParcelable(VirtualDisplaySurfaceProvider.EXTRA_SURFACE) as Surface?
+            val replySurface = reply.getParcelable(VirtualDisplaySurfaceProvider.EXTRA_SURFACE) as Surface?
+            return replySurface
         } finally {
             runCatching {
                 Class.forName("android.app.IActivityManager")

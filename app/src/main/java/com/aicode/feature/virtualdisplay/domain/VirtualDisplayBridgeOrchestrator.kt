@@ -4,11 +4,13 @@ import android.content.Context
 import android.graphics.PixelFormat
 import android.media.ImageReader
 import android.os.HandlerThread
+import android.view.Display
 import android.view.Surface
 import com.aicode.core.util.FileLogger
 import com.aicode.feature.virtualdisplay.bridge.PrivilegedDisplayBridge
 import com.aicode.feature.virtualdisplay.bridge.VirtualDisplaySurfaceRegistry
 import com.aicode.feature.virtualdisplay.display.VirtualDisplayFrameProducer
+import com.aicode.feature.virtualdisplay.domain.VirtualDisplayRoutingPolicy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -47,13 +49,53 @@ class VirtualDisplayBridgeOrchestrator @Inject constructor(
 
     /** 建立特权 Display 会话；失败时回收已分配的帧资源与注册表条目，不回退普通通道。 */
     @Synchronized
-    fun prepare(channel: String): Outcome {
+    fun prepare(channel: String, requestedDisplayId: Int = Display.INVALID_DISPLAY): Outcome {
         releaseInternal()
 
         val geometry = router.geometry(context)
         val width = geometry.width
         val height = geometry.height
         val densityDpi = geometry.densityDpi
+
+        val manager = router.displayManager(context)
+        if (manager == null) {
+            return Outcome(false, INVALID_DISPLAY, "DisplayManager 不可用", "NO_DISPLAY_MANAGER")
+        }
+
+        if (requestedDisplayId > Display.DEFAULT_DISPLAY) {
+            val existing = router.validDisplay(manager, requestedDisplayId)
+            if (existing == null || !VirtualDisplayRoutingPolicy.hasRequiredDisplayFlags(existing.flags)) {
+                return Outcome(
+                    ok = false,
+                    displayId = requestedDisplayId,
+                    message = "指定 Display $requestedDisplayId 不存在或缺少受信任标志",
+                    code = "DISPLAY_NOT_TRUSTED",
+                )
+            }
+            val existingWidth = existing.mode?.physicalWidth ?: width
+            val existingHeight = existing.mode?.physicalHeight ?: height
+            val missingFlags = VirtualDisplayRoutingPolicy.missingDisplayFlagsDescription(existing.flags)
+            val trustedFlagsPresent = VirtualDisplayRoutingPolicy.hasRequiredDisplayFlags(existing.flags)
+            val started = session.start(
+                displayId = existing.displayId,
+                width = existingWidth,
+                height = existingHeight,
+                backendBound = true,
+            )
+            if (!started) {
+                return Outcome(false, existing.displayId, "复用现存 Display 的会话启动失败", "SESSION_START_FAILED")
+            }
+            session.reportDisplayFlags(trustedFlagsPresent, missingFlags)
+            session.reportPrivilegeChannel(channel)
+            session.reportBackendBound(true)
+            FileLogger.i(TAG, "existing privileged display reused: displayId=${existing.displayId}")
+            return Outcome(
+                ok = true,
+                displayId = existing.displayId,
+                message = "已绑定现存特权 Display：displayId=${existing.displayId}",
+                code = null,
+            )
+        }
 
         val worker = HandlerThread(FRAME_WORKER_THREAD)
         val imageReader = runCatching {
@@ -88,16 +130,6 @@ class VirtualDisplayBridgeOrchestrator @Inject constructor(
                 message = failure?.detail ?: "特权 Display 桥接未就绪",
                 code = failure?.code ?: "BRIDGE_NOT_READY",
             )
-        }
-
-        val manager = router.displayManager(context)
-        if (manager == null) {
-            bridgeSession.release()
-            VirtualDisplaySurfaceRegistry.unregister(token)
-            imageReader.close()
-            worker.quitSafely()
-            surfaceToken = null
-            return Outcome(false, INVALID_DISPLAY, "DisplayManager 不可用", "NO_DISPLAY_MANAGER")
         }
 
         val frameProducer = VirtualDisplayFrameProducer(session)
