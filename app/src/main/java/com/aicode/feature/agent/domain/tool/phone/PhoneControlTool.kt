@@ -15,6 +15,7 @@ import com.aicode.feature.agent.domain.tool.ToolResult
 import com.aicode.feature.phonecontrol.data.PhoneControlSettingsRepository
 import com.aicode.feature.phonecontrol.domain.PhoneAccessibilityService
 import com.aicode.feature.phonecontrol.domain.PhoneControlStatus
+import com.aicode.feature.virtualdisplay.domain.VirtualDisplayBridgeOrchestrator
 import com.aicode.feature.virtualdisplay.domain.VirtualDisplayPrivilegeStatus
 import com.aicode.feature.virtualdisplay.domain.VirtualDisplayRoutingPolicy
 import com.aicode.feature.virtualdisplay.domain.VirtualDisplaySessionController
@@ -46,6 +47,7 @@ class PhoneControlTool @Inject constructor(
     private val virtualDisplay: VirtualDisplaySessionController,
     private val privilegeStatus: VirtualDisplayPrivilegeStatus,
     private val virtualRouter: com.aicode.feature.virtualdisplay.domain.VirtualDisplayLaunchRouter,
+    private val virtualOrchestrator: VirtualDisplayBridgeOrchestrator,
 ) : AgentTool() {
     private companion object {
         const val TAG = "PhoneControlTool"
@@ -63,6 +65,7 @@ class PhoneControlTool @Inject constructor(
         const val ACTION_VIRTUAL_PREPARE = "virtual_prepare"
         const val ACTION_VIRTUAL_TAKEOVER = "virtual_takeover"
         const val ACTION_VIRTUAL_HANDOFF = "virtual_handoff_to_main"
+        const val CHANNEL_LSPOSED = "lsposed"
 
         /** 应用包名白名单字符：防注入。 */
         private val PACKAGE_NAME_REGEX = Regex("[a-zA-Z0-9._]+")
@@ -529,12 +532,23 @@ class PhoneControlTool @Inject constructor(
     private suspend fun virtualPrepare(): ToolResult {
         val decision = virtualRouter.decideChannel()
         virtualDisplay.reportPrivilegeChannel(decision.channel)
-        return if (decision.ready) {
-            virtualDisplay.reportUnavailable(null)
-            ToolResult.Success(JsonPrimitive("虚拟屏通道就绪：${decision.channel}；受信任 Display 创建等待后端桥接"))
-        } else {
+        if (!decision.ready) {
             virtualDisplay.reportUnavailable(decision.detail)
-            ToolResult.Error(decision.detail, "VIRTUAL_PRIVILEGE_UNAVAILABLE")
+            return ToolResult.Error(decision.detail, "VIRTUAL_PRIVILEGE_UNAVAILABLE")
+        }
+        if (decision.channel == CHANNEL_LSPOSED) {
+            virtualDisplay.reportUnavailable(null)
+            return ToolResult.Success(JsonPrimitive(
+                "LSPosed Hook 模块已加载；受信任 Display 需 Root 或 Shizuku 特权进程交付，LSPosed 通道不单独创建 Display"
+            ))
+        }
+        val outcome = virtualOrchestrator.prepare(decision.channel)
+        return if (outcome.ok) {
+            virtualDisplay.reportUnavailable(null)
+            ToolResult.Success(JsonPrimitive(outcome.message))
+        } else {
+            virtualDisplay.reportUnavailable(outcome.message)
+            ToolResult.Error(outcome.message, outcome.code ?: "VIRTUAL_BACKEND_UNAVAILABLE")
         }
     }
 

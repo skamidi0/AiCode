@@ -64,14 +64,16 @@ class VirtualDisplayFrameProducer(
     }
 
     /**
-     * 绑定特权桥接会话交付的 Display。ImageReader 消费桥接 Surface 上的帧；Display 实例由特权子进程
-     * 持有，本进程只记录 displayId 与运行时标志。返回 null 表示特权会话未交付 Display，调用方不得
-     * 回退普通 Display 冒充虚拟屏。
+     * 绑定特权桥接会话交付的 Display。[externalReader] 由调用方创建，其 Surface 已寄存到注册表并交给
+     * 特权子进程创建受信任 VirtualDisplay；本方法只挂接帧监听与 Display 标志校验。Display 实例由特权
+     * 子进程持有，本进程只记录 displayId 与运行时标志。返回 null 表示特权会话未交付 Display，调用方
+     * 不得回退普通 Display 冒充虚拟屏。
      */
     fun prepareBridged(
         session: PrivilegedDisplayBridge.BridgeSession,
         manager: DisplayManager,
-        surface: Surface,
+        externalReader: ImageReader,
+        externalWorker: HandlerThread,
         width: Int,
         height: Int,
         densityDpi: Int,
@@ -80,23 +82,12 @@ class VirtualDisplayFrameProducer(
         if (closed.get()) return null
         val safeWidth = width.coerceAtLeast(1)
         val safeHeight = height.coerceAtLeast(1)
-        val worker = HandlerThread(FRAME_WORKER_THREAD)
-        val imageReader = runCatching {
-            ImageReader.newInstance(safeWidth, safeHeight, PixelFormat.RGBA_8888, MAX_PENDING_IMAGES)
-        }.getOrElse {
-            FileLogger.w(TAG, "create ImageReader failed: ${it.javaClass.simpleName}")
-            worker.quitSafely()
-            return null
-        }
-        worker.start()
-        val handler = Handler(worker.looper)
-        imageReader.setOnImageAvailableListener(::onImageAvailable, handler)
+        val handler = Handler(externalWorker.looper)
+        externalReader.setOnImageAvailableListener(::onImageAvailable, handler)
 
         val display = runCatching { manager.getDisplay(session.displayId) }.getOrNull()
         if (display == null || !display.isValid) {
             FileLogger.w(TAG, "bridged display unavailable: displayId=${session.displayId}")
-            imageReader.close()
-            worker.quitSafely()
             return null
         }
 
@@ -108,15 +99,15 @@ class VirtualDisplayFrameProducer(
         this.session.reportDisplayFlags(trustedFlagsPresent, missingFlags)
 
         synchronized(lock) {
-            reader = imageReader
-            frameWorker = worker
+            reader = externalReader
+            frameWorker = externalWorker
             virtualDisplay = null
         }
 
         val resources = VirtualDisplayResources(
             displayId = display.displayId,
-            reader = imageReader,
-            frameWorker = worker,
+            reader = externalReader,
+            frameWorker = externalWorker,
             virtualDisplay = null,
             displayListener = displayListener,
             displayManager = manager,
