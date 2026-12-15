@@ -13,7 +13,7 @@ import javax.inject.Singleton
  * 虚拟屏特权后端状态：RootShell（uid 0）、Shizuku（shell uid 2000）与 LSPosed 模块可用性探测。
  *
  * 本类只做状态判定和命令桥接前置检查；真正的 system_server Hook、受信任 Display 和
- * ActivityTaskManager 迁移仍需 Root/Shizuku/LSPosed 在设备上生效。未满足条件时由调用方返回降级错误码。
+ * ActivityTaskManager 迁移仍需 Root/Shizuku/LSPosed 在设备上生效。普通应用通道不在本类判定范围内。
  */
 @Singleton
 class VirtualDisplayPrivilegeStatus @Inject constructor(
@@ -80,7 +80,7 @@ class VirtualDisplayPrivilegeStatus @Inject constructor(
             shizukuReady = shizukuReady,
             shizukuDetail = shizukuState.name,
             lsposedModuleLoaded = lsposedModuleLoaded(),
-            backendReady = rootReady || shizukuReady,
+            backendReady = rootReady || shizukuReady || lsposedModuleLoaded,
         )
         _summary.value = summary
         return summary

@@ -204,9 +204,9 @@ private fun PreviewCanvas(snapshot: VirtualDisplaySnapshot) {
                 Text(
                     text = when {
                         !snapshot.active && snapshot.unavailableReason != null -> snapshot.unavailableReason!!
-                        !snapshot.active -> "后台隔离 Display 需 Root、Shizuku 或 LSPosed 能力"
-                        snapshot.backendBound -> "会话已绑定真实 Display，等待帧流与跨屏手势接入"
-                        else -> "会话已绑定，等待后端帧流接入"
+                        !snapshot.active -> "仅接受 Root、Shizuku、LSPosed 特权通道；普通应用通道已禁用"
+                        snapshot.backendBound -> "会话已绑定特权 Display，等待帧流与跨屏手势接入"
+                        else -> "会话已绑定，等待特权后端帧流接入"
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.semanticColors.subtleText,

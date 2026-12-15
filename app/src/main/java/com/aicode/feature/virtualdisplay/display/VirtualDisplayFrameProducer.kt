@@ -17,9 +17,9 @@ import com.aicode.feature.virtualdisplay.domain.VirtualFrameThrottlePolicy
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * 帧生产层：创建 HandlerThread 与 ImageReader，把系统帧转成会话快照；节流仍交给 [VirtualFrameThrottlePolicy]。
+ * 帧生产层：创建 HandlerThread 与 ImageReader，把特权后端返回的系统帧转成会话快照；节流仍交给 [VirtualFrameThrottlePolicy]。
  *
- * 当前版本只封装进程内 VirtualDisplay 资源与帧回调；受信任 Root/LSPosed Display 桥接保持后续接入。
+ * 本类不再提供普通应用进程内 VirtualDisplay 创建；Display 必须来自 RootShell、Shizuku 或 LSPosed 特权桥接。
  */
 class VirtualDisplayFrameProducer(
     private val session: VirtualDisplaySessionController,
@@ -45,7 +45,8 @@ class VirtualDisplayFrameProducer(
     )
 
     /**
-     * 创建进程内 VirtualDisplay。返回 null 时调用方回退主屏，不向上层虚报后台虚拟屏已就绪。
+     * 绑定特权后端提供的 Surface 与 Display。普通应用创建 VirtualDisplay 的路径已移除；
+     * 返回 null 表示特权后端未交付 Display，调用方不得回退普通 Display 冒充虚拟屏。
      */
     fun prepare(
         manager: DisplayManager,

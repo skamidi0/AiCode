@@ -179,7 +179,7 @@ class PhoneControlTool @Inject constructor(
         "display" to ToolParameter(
             name = "display",
             type = ParameterType.STRING,
-            description = "可选：main=物理主屏（默认），virtual=后台虚拟屏；普通应用未获得受信任 Display 时虚拟屏操作会回退主屏并返回失败原因",
+            description = "可选：main=物理主屏（默认），virtual=后台虚拟屏；仅 Root、Shizuku、LSPosed 特权通道可进入虚拟屏，普通应用通道已禁用",
             required = false
         ),
         "display_id" to ToolParameter(
@@ -585,9 +585,9 @@ class PhoneControlTool @Inject constructor(
             return ToolResult.Error("虚拟屏会话未启动，无法移交主屏", "VIRTUAL_SESSION_INACTIVE")
         }
         val privilege = privilegeStatus.describe()
-        if (!privilege.rootReady && !privilege.shizukuReady) {
+        if (!privilege.backendReady) {
             return ToolResult.Error(
-                "特权后端未就绪：Root=${privilege.rootDetail.ifBlank { "未获得 Root" }}；Shizuku=${privilege.shizukuDetail}；无法执行受信任 Display 或 RootTask 迁移",
+                "特权后端未就绪：Root=${privilege.rootDetail.ifBlank { "未获得 Root" }}；Shizuku=${privilege.shizukuDetail}；LSPosed=${if (privilege.lsposedModuleLoaded) "已加载" else "未加载"}；无法执行受信任 Display 或 RootTask 迁移",
                 "VIRTUAL_PRIVILEGE_UNAVAILABLE"
             )
         }
