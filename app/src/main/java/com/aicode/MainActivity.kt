@@ -286,6 +286,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         pendingSharedUris = sharedUrisFromIntent(intent)
+        val openVirtualDisplay = intent?.getBooleanExtra(EXTRA_OPEN_VIRTUAL_DISPLAY, false) == true
 
         lifecycleScope.launch {
             // 悬浮球开关开启且已授予悬浮窗权限时，冷启动即恢复审批/进度悬浮窗；灵动岛悬浮条由
@@ -514,8 +515,8 @@ fun AppNavigation(
      */
     var settingsEntryTarget by remember { mutableStateOf<String?>(null) }
     var settingsDirectBack by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        if (intent?.getBooleanExtra(EXTRA_OPEN_VIRTUAL_DISPLAY, false) == true) {
+    LaunchedEffect(openVirtualDisplay) {
+        if (openVirtualDisplay) {
             settingsEntryTarget = "virtual_display"
             settingsDirectBack = true
         }
