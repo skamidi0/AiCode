@@ -515,7 +515,7 @@ fun AppNavigation(
      */
     var settingsEntryTarget by remember { mutableStateOf<String?>(null) }
     var settingsDirectBack by remember { mutableStateOf(false) }
-    LaunchedEffect(openVirtualDisplay) {
+    LaunchedEffect(Unit) {
         if (openVirtualDisplay) {
             settingsEntryTarget = "virtual_display"
             settingsDirectBack = true
