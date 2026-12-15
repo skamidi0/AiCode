@@ -80,7 +80,7 @@ class VirtualDisplayPrivilegeStatus @Inject constructor(
             shizukuReady = shizukuReady,
             shizukuDetail = shizukuState.name,
             lsposedModuleLoaded = lsposedModuleLoaded(),
-            backendReady = rootReady || shizukuReady || lsposedModuleLoaded,
+            backendReady = rootReady || shizukuReady || lsposedModuleLoaded(),
         )
         _summary.value = summary
         return summary
