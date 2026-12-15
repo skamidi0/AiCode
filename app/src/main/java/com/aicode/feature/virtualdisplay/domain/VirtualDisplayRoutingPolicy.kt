@@ -115,6 +115,19 @@ object VirtualDisplayRoutingPolicy {
         return flags and required == required
     }
 
+    /** 复用外部已存在的特权 Display 时，只校验会话路由必需的信任与焦点标志。 */
+    fun hasExternalPrivilegeFlags(flags: Int): Boolean {
+        val required = DISPLAY_FLAG_TRUSTED or DISPLAY_FLAG_OWN_FOCUS
+        return flags and required == required
+    }
+
+    fun missingExternalPrivilegeFlagsDescription(flags: Int): String {
+        return buildList {
+            if ((flags and DISPLAY_FLAG_TRUSTED) == 0) add("TRUSTED")
+            if ((flags and DISPLAY_FLAG_OWN_FOCUS) == 0) add("OWN_FOCUS")
+        }.joinToString(",")
+    }
+
     fun missingDisplayFlagsDescription(flags: Int): String {
         return buildList {
             if ((flags and DISPLAY_FLAG_TRUSTED) == 0) add("TRUSTED")

@@ -64,7 +64,7 @@ class VirtualDisplayBridgeOrchestrator @Inject constructor(
 
         if (requestedDisplayId > Display.DEFAULT_DISPLAY) {
             val existing = router.validDisplay(manager, requestedDisplayId)
-            if (existing == null || !VirtualDisplayRoutingPolicy.hasRequiredDisplayFlags(existing.flags)) {
+            if (existing == null || !VirtualDisplayRoutingPolicy.hasExternalPrivilegeFlags(existing.flags)) {
                 return Outcome(
                     ok = false,
                     displayId = requestedDisplayId,
@@ -74,8 +74,8 @@ class VirtualDisplayBridgeOrchestrator @Inject constructor(
             }
             val existingWidth = existing.mode?.physicalWidth ?: width
             val existingHeight = existing.mode?.physicalHeight ?: height
-            val missingFlags = VirtualDisplayRoutingPolicy.missingDisplayFlagsDescription(existing.flags)
-            val trustedFlagsPresent = VirtualDisplayRoutingPolicy.hasRequiredDisplayFlags(existing.flags)
+            val missingFlags = VirtualDisplayRoutingPolicy.missingExternalPrivilegeFlagsDescription(existing.flags)
+            val trustedFlagsPresent = VirtualDisplayRoutingPolicy.hasExternalPrivilegeFlags(existing.flags)
             val started = session.start(
                 displayId = existing.displayId,
                 width = existingWidth,
