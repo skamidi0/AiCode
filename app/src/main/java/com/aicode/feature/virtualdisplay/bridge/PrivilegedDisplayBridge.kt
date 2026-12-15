@@ -5,6 +5,7 @@ import android.os.ParcelFileDescriptor
 import android.os.Process
 import com.aicode.core.util.FileLogger
 import com.aicode.feature.agent.domain.shizuku.ShizukuManager
+import dagger.hilt.android.qualifiers.ApplicationContext
 import moe.shizuku.server.IRemoteProcess
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -30,7 +31,7 @@ import javax.inject.Singleton
  */
 @Singleton
 class PrivilegedDisplayBridge @Inject constructor(
-    @param:androidx.annotation.ApplicationContext private val context: Context,
+    @param:ApplicationContext private val context: Context,
     private val shizukuManager: ShizukuManager,
 ) {
     /** 一次已建立的特权桥接会话；[displayId] 来自子进程 READY 回执。 */
