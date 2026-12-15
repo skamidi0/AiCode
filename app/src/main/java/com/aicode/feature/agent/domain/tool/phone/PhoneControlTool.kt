@@ -15,6 +15,7 @@ import com.aicode.feature.agent.domain.tool.ToolResult
 import com.aicode.feature.phonecontrol.data.PhoneControlSettingsRepository
 import com.aicode.feature.phonecontrol.domain.PhoneAccessibilityService
 import com.aicode.feature.phonecontrol.domain.PhoneControlStatus
+import com.aicode.feature.virtualdisplay.domain.VirtualDisplaySessionController
 import com.aicode.feature.virtualdisplay.domain.VirtualDisplayTargetResolver
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -39,7 +40,8 @@ import kotlinx.serialization.json.jsonPrimitive
 class PhoneControlTool @Inject constructor(
     @ApplicationContext private val context: Context,
     private val status: PhoneControlStatus,
-    private val settings: PhoneControlSettingsRepository
+    private val settings: PhoneControlSettingsRepository,
+    private val virtualDisplay: VirtualDisplaySessionController,
 ) : AgentTool() {
     private companion object {
         const val TAG = "PhoneControlTool"
@@ -53,6 +55,9 @@ class PhoneControlTool @Inject constructor(
         const val ACTION_KEY_EVENT = "key_event"
         const val ACTION_LONG_PRESS = "long_press"
         const val ACTION_LIST_APPS = "list_apps"
+        const val ACTION_VIRTUAL_STATUS = "virtual_status"
+        const val ACTION_VIRTUAL_TAKEOVER = "virtual_takeover"
+        const val ACTION_VIRTUAL_HANDOFF = "virtual_handoff_to_main"
 
         /** 应用包名白名单字符：防注入。 */
         private val PACKAGE_NAME_REGEX = Regex("[a-zA-Z0-9._]+")
@@ -79,9 +84,9 @@ class PhoneControlTool @Inject constructor(
     override val name = "PhoneControl"
 
     override val description =
-        "通过无障碍服务控制宿主手机：读屏（read_screen，返回当前屏幕可交互元素列表，如 `[1] 按钮 点赞`，AI 按文本定位元素 id）、点击元素（click_element，按 id 点击，不靠截图坐标）、按文本点击（click_text，按可见文本或 content_description 模糊定位后点击，图标按钮常只有描述）、打开应用（open_app，会等目标应用真正到前台再返回）、点击坐标（tap）、滑动（swipe）、长按（long_press）、输入文字（input_text）、按键（key_event）、列出已安装应用（list_apps）。" +
+        "通过无障碍服务控制宿主手机：读屏（read_screen，返回当前屏幕可交互元素列表，如 `[1] 按钮 点赞`，AI 按文本定位元素 id）、点击元素（click_element，按 id 点击，不靠截图坐标）、按文本点击（click_text，按可见文本或 content_description 模糊定位后点击，图标按钮常只有描述）、打开应用（open_app，会等目标应用真正到前台再返回）、点击坐标（tap）、滑动（swipe）、长按（long_press）、输入文字（input_text）、按键（key_event）、列出已安装应用（list_apps）；虚拟屏状态（virtual_status）、接管切换（virtual_takeover）、移交主屏状态（virtual_handoff_to_main）。" +
             "操作时优先留在当前应用内完成，不要为找输入框而主动打开浏览器、微信等无关第三方应用；只有任务明确要求切换到某应用时才用 open_app。" +
-            "需先开启手机控制的无障碍服务，无需 Shizuku 授权，手机操作失败也不要转调 Shizuku。写操作（点击/输入/打开应用等）执行前需用户确认。"
+            "需先开启手机控制的无障碍服务，无需 Shizuku 授权，手机操作失败也不要转调 Shizuku。写操作（点击/输入/打开应用等）执行前需用户确认。虚拟屏移交在未绑定受信任 Display 时只返回降级错误，不会移动系统任务。"
 
     override val permissionPolicy = ToolPermissionPolicy.ASK
     override val capabilities = setOf(ToolCapability.EXECUTE_COMMANDS)
@@ -92,7 +97,7 @@ class PhoneControlTool @Inject constructor(
             type = ParameterType.STRING,
             description = "操作类型：open_app 打开应用（会等前台） / read_screen 读屏（返回可交互元素列表） / click_element 点击元素（按 id） / click_text 按文本或描述点击 / tap 点击坐标 / swipe 滑动 / long_press 长按 / input_text 输入文字 / key_event 按键 / list_apps 列出已安装应用",
             required = true,
-            enum = listOf(ACTION_OPEN_APP, ACTION_READ_SCREEN, ACTION_CLICK_ELEMENT, ACTION_CLICK_TEXT, ACTION_TAP, ACTION_SWIPE, ACTION_LONG_PRESS, ACTION_INPUT_TEXT, ACTION_KEY_EVENT, ACTION_LIST_APPS)
+            enum = listOf(ACTION_OPEN_APP, ACTION_READ_SCREEN, ACTION_CLICK_ELEMENT, ACTION_CLICK_TEXT, ACTION_TAP, ACTION_SWIPE, ACTION_LONG_PRESS, ACTION_INPUT_TEXT, ACTION_KEY_EVENT, ACTION_LIST_APPS, ACTION_VIRTUAL_STATUS, ACTION_VIRTUAL_TAKEOVER, ACTION_VIRTUAL_HANDOFF)
         ),
         "element_id" to ToolParameter(
             name = "element_id",
@@ -160,6 +165,12 @@ class PhoneControlTool @Inject constructor(
             description = "list_apps 时可选：仅列出第三方应用（默认 true）",
             required = false
         ),
+        "enabled" to ToolParameter(
+            name = "enabled",
+            type = ParameterType.BOOLEAN,
+            description = "virtual_takeover 时可选：true=用户手动接管，false=交还 AI（默认 true）",
+            required = false
+        ),
         "display" to ToolParameter(
             name = "display",
             type = ParameterType.STRING,
@@ -213,6 +224,9 @@ class PhoneControlTool @Inject constructor(
             ACTION_KEY_EVENT ->
                 "按键：${args["keycode"]?.jsonPrimitive?.contentOrNull ?: "（未指定）"}"
             ACTION_LIST_APPS -> "列出已安装应用"
+            ACTION_VIRTUAL_STATUS -> "读取虚拟屏会话状态"
+            ACTION_VIRTUAL_TAKEOVER -> "切换虚拟屏手动接管"
+            ACTION_VIRTUAL_HANDOFF -> "请求把虚拟屏任务移交主屏"
             else -> "未知操作"
         }
         return PendingToolPermission(
@@ -255,6 +269,9 @@ class PhoneControlTool @Inject constructor(
                 ACTION_INPUT_TEXT -> inputText(args)
                 ACTION_KEY_EVENT -> keyEvent(args)
                 ACTION_LIST_APPS -> listApps(args)
+                ACTION_VIRTUAL_STATUS -> virtualStatus()
+                ACTION_VIRTUAL_TAKEOVER -> virtualTakeover(args)
+                ACTION_VIRTUAL_HANDOFF -> virtualHandoff()
                 else -> ToolResult.Error("未知操作：$action")
             }
         } catch (e: CancellationException) {
@@ -480,5 +497,55 @@ class PhoneControlTool @Inject constructor(
             .sortedBy { it.first.lowercase() }
         val text = apps.joinToString("\n") { "${it.first} (${it.second})" }
         return ToolResult.Success(JsonPrimitive("已安装应用（${apps.size} 个）：\n$text"))
+    }
+
+    private fun virtualStatus(): ToolResult {
+        val snapshot = virtualDisplay.snapshot.value
+        if (!snapshot.active) {
+            return ToolResult.Success(JsonPrimitive(
+                "虚拟屏未启动：${snapshot.unavailableReason ?: "会话骨架尚未绑定系统 Display"}"
+            ))
+        }
+        val backend = if (snapshot.backendBound) "真实 Display 已绑定" else "仅会话骨架，未绑定系统 Display"
+        val text = buildString {
+            appendLine("虚拟屏会话运行中")
+            appendLine("displayId=${snapshot.displayId}")
+            appendLine("尺寸=${snapshot.width} × ${snapshot.height}")
+            appendLine("应用=${snapshot.appName.ifBlank { snapshot.packageName }.ifBlank { "未绑定" }}")
+            appendLine("后端=$backend")
+            appendLine("用户接管=${snapshot.userControlling}")
+            appendLine("移交主屏中=${snapshot.materializingToMain}")
+            appendLine("帧序号=${snapshot.frameSequence}")
+        }.trimEnd()
+        return ToolResult.Success(JsonPrimitive(text))
+    }
+
+    private fun virtualTakeover(args: Map<String, JsonElement>): ToolResult {
+        val controlling = args["enabled"]?.jsonPrimitive?.contentOrNull?.equals("true", ignoreCase = true)
+            ?: true
+        val snapshot = virtualDisplay.snapshot.value
+        if (!snapshot.active) {
+            return ToolResult.Error("虚拟屏会话未启动，无法切换接管状态", "VIRTUAL_SESSION_INACTIVE")
+        }
+        virtualDisplay.setUserControlling(controlling)
+        return ToolResult.Success(JsonPrimitive(if (controlling) "已进入虚拟屏手动接管状态" else "已交还 AI 操作虚拟屏"))
+    }
+
+    private fun virtualHandoff(): ToolResult {
+        val snapshot = virtualDisplay.snapshot.value
+        if (!snapshot.active) {
+            return ToolResult.Error("虚拟屏会话未启动，无法移交主屏", "VIRTUAL_SESSION_INACTIVE")
+        }
+        if (!snapshot.backendBound) {
+            return ToolResult.Error(
+                "当前未绑定真实系统 Display；RootTask 迁回主屏反射尚未接线，无法执行真实移交",
+                "VIRTUAL_BACKEND_UNAVAILABLE"
+            )
+        }
+        virtualDisplay.setMaterializingToMain(true)
+        return ToolResult.Error(
+            "真实 RootTask 迁回主屏需要 Root/系统级 ActivityTaskManager 桥接；当前只更新移交中状态，未移动任务",
+            "VIRTUAL_HANDOFF_BACKEND_UNAVAILABLE"
+        )
     }
 }
