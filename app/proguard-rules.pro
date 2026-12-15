@@ -98,6 +98,9 @@
 # AIDL 接口与 Stub 跨进程传递，保持不混淆。
 -keep interface com.aicode.feature.agent.domain.shizuku.IShizukuShellService { *; }
 -keep class com.aicode.feature.agent.domain.shizuku.IShizukuShellService$Stub { *; }
+-keep class com.aicode.feature.phonecontrol.vd.BuiltinVdPrivilegedService { *; }
+-keep interface com.aicode.feature.phonecontrol.vd.IBuiltinVdService { *; }
+-keep class com.aicode.feature.phonecontrol.vd.IBuiltinVdService$Stub { *; }
 -keep class rikka.shizuku.** { *; }
 -dontwarn rikka.shizuku.**
 

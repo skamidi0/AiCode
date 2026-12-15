@@ -5,11 +5,13 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
+import android.graphics.Rect
 import android.os.Bundle
 import android.text.InputType
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.aicode.core.util.FileLogger
+import com.aicode.feature.phonecontrol.vd.BuiltinVdNode
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 
@@ -106,6 +108,62 @@ class PhoneAccessibilityService : AccessibilityService() {
                 clickable = node.clickable
             )
         }
+    }
+
+    /**
+     * 读取指定后台 Display 的窗口节点树。供内置虚拟屏 PoC 核对：节点是否真的落在目标 Display，
+     * 而不是主窗口树。普通主屏操控仍继续使用 [PhoneScreenSnapshot]。
+     */
+    fun snapshotDisplayNodes(displayId: Int, maxNodes: Int): List<BuiltinVdNode> {
+        val windows = runCatching { windowsOnAllDisplays }.getOrNull() ?: return emptyList()
+        val result = ArrayList<BuiltinVdNode>(maxNodes.coerceAtMost(128))
+        val stack = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
+        var visited = 0
+        try {
+            for (window in windows) {
+                if (window.displayId != displayId) continue
+                val root = runCatching { window.root }.getOrNull() ?: continue
+                stack.add(root to 0)
+                while (stack.isNotEmpty() && visited < maxNodes) {
+                    val node = stack.removeLast()
+                    visited++
+                    val info = node.first
+                    val depth = node.second
+                    val bounds = Rect().also { info.getBoundsInScreen(it) }
+                    if (info.isVisibleToUser && !bounds.isEmpty) {
+                        val text = info.text?.toString()?.take(120)
+                        val desc = info.contentDescription?.toString()?.take(120)
+                        if (!text.isNullOrBlank() || !desc.isNullOrBlank() || info.isClickable || info.isEditable) {
+                            result.add(
+                                BuiltinVdNode(
+                                    displayId = displayId,
+                                    packageName = info.packageName?.toString(),
+                                    text = text,
+                                    contentDescription = desc,
+                                    className = info.className?.toString(),
+                                    bounds = Rect(bounds),
+                                    clickable = info.isClickable,
+                                    editable = info.isEditable
+                                )
+                            )
+                        }
+                    }
+                    if (depth < 30) {
+                        for (childIndex in info.childCount - 1 downTo 0) {
+                            runCatching { info.getChild(childIndex) }
+                                .getOrNull()
+                                ?.let { stack.add(it to depth + 1) }
+                        }
+                    }
+                }
+            }
+        } catch (e: Throwable) {
+            FileLogger.w(TAG, "读取 Display $displayId 节点树失败: ${e.message}", e)
+        } finally {
+            stack.forEach { runCatching { it.first.recycle() } }
+            windows.forEach { runCatching { it.recycle() } }
+        }
+        return result
     }
 
     /** 按元素 id 点击：先查快照边界发中心点手势，失败退回实时节点无障碍 ACTION_CLICK。 */

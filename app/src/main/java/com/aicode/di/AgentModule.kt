@@ -110,6 +110,8 @@ import com.aicode.feature.agent.domain.tool.search.WebFetchTool
 import com.aicode.feature.agent.domain.tool.search.WebSearchTool
 import com.aicode.feature.agent.domain.tool.browser.BrowserTool
 import com.aicode.feature.agent.domain.tool.phone.PhoneControlTool
+import com.aicode.feature.agent.domain.tool.vd.BuiltinVdPoCTool
+import com.aicode.feature.phonecontrol.vd.BuiltinVdManager
 import com.aicode.feature.agent.domain.workflow.ContextCompactor
 import com.aicode.feature.agent.domain.workflow.StatefulAgentWorkflow
 import com.aicode.feature.settings.data.repository.CompactionModelSettingsRepository
@@ -416,7 +418,8 @@ object AgentModule {
         taskTool: TaskTool,
         messageParentTool: MessageParentTool,
         browserTool: BrowserTool,
-        phoneControlTool: PhoneControlTool
+        phoneControlTool: PhoneControlTool,
+        builtinVdPoCTool: BuiltinVdPoCTool
     ): ToolRegistry {
         return ToolRegistry().apply {
             register("readFile", readFileTool)
@@ -455,6 +458,7 @@ object AgentModule {
             register("messageParent", messageParentTool)
             register("browser", browserTool)
             register("PhoneControl", phoneControlTool)
+            register("BuiltinVirtualDisplayPoC", builtinVdPoCTool)
         }
     }
 
