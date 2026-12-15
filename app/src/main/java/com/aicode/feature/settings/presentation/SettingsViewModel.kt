@@ -931,6 +931,7 @@ class SettingsViewModel @Inject constructor(
     init {
         shizukuManager.refreshState()
         _accessibilityEnabled.value = A11yKeeper.isServiceEnabled(context)
+        viewModelScope.launch { virtualPrivilegeStatus.describe() }
         restorePhoneControlAuthorization()
         // 先同步拿本地目录（内存 → 磁盘缓存 → 内置 assets），保证首帧就有列表、断网也不为空
         containerImageCatalog.load()

@@ -1882,7 +1882,9 @@ fun SettingsScreen(
                         onNavigateBack = { section = SettingsSection.BackgroundRun }
                     )
                 }
-                SettingsSection.BackgroundRun -> BackgroundRunSection(
+                SettingsSection.BackgroundRun -> {
+                    val backgroundVirtualPrivilege by viewModel.virtualDisplayPrivilegeState.collectAsStateWithLifecycle()
+                    BackgroundRunSection(
                     keepaliveEnabled = keepaliveEnabled,
                     onToggleKeepalive = { viewModel.setKeepaliveEnabled(it) },
                     screenOnEnabled = screenOnEnabled,
@@ -1912,8 +1914,11 @@ fun SettingsScreen(
                     onGrantRoot = viewModel::grantPhoneControlViaRoot,
                     virtualDisplayState = viewModel.virtualDisplayState.collectAsStateWithLifecycle().value,
                     onReleaseVirtualDisplay = viewModel::releaseVirtualDisplay,
-                    onSetVirtualDisplayControlling = viewModel::setVirtualDisplayControlling
-                )
+                    onSetVirtualDisplayControlling = viewModel::setVirtualDisplayControlling,
+                    onOpenVirtualDisplay = { section = SettingsSection.VirtualDisplay },
+                    virtualPrivilege = backgroundVirtualPrivilege
+                    )
+                }
                 SettingsSection.TokenStats -> TokenStatsSection(
                     state = tokenStats,
                     onSelectPeriod = { viewModel.setTokenStatsPeriod(it) },

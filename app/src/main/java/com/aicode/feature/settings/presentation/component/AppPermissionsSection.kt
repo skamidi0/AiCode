@@ -49,6 +49,7 @@ import com.aicode.feature.agent.overlay.AgentOverlayService
 import com.aicode.feature.phonecontrol.data.OverlayPrefs
 import com.aicode.feature.phonecontrol.data.PhoneControlSettings
 import com.aicode.feature.phonecontrol.domain.VendorSettings
+import com.aicode.feature.virtualdisplay.domain.VirtualDisplayPrivilegeStatus
 import com.aicode.feature.virtualdisplay.domain.VirtualDisplaySnapshot
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Activity
@@ -272,6 +273,8 @@ internal fun BackgroundRunSection(
     virtualDisplayState: VirtualDisplaySnapshot,
     onReleaseVirtualDisplay: () -> Unit,
     onSetVirtualDisplayControlling: (Boolean) -> Unit,
+    onOpenVirtualDisplay: () -> Unit,
+    virtualPrivilege: VirtualDisplayPrivilegeStatus.PrivilegeSummary,
 ) {
     val context = LocalContext.current
     var showNotificationDeniedDialog by remember { mutableStateOf(false) }
@@ -373,15 +376,23 @@ internal fun BackgroundRunSection(
                 Text("释放操作")
             }
         }
+        val virtualSubtitle = when {
+            virtualDisplayState.active -> {
+                virtualDisplayState.appName.ifBlank { virtualDisplayState.packageName }.ifBlank { "会话运行中" }
+            }
+            virtualDisplayState.unavailableReason != null -> virtualDisplayState.unavailableReason!!
+            else -> listOfNotNull(
+                if (virtualPrivilege.rootReady) "Root 就绪" else null,
+                if (virtualPrivilege.shizukuReady) "Shizuku 就绪" else null,
+                if (virtualPrivilege.lsposedModuleLoaded) "LSPosed 已加载" else null,
+            ).joinToString("；").ifBlank { "等待 Root / Shizuku / LSPosed 特权通道" }
+        }
         SettingsGroup {
             SettingsRow(
                 icon = FeatherIcons.Monitor,
                 title = "后台虚拟屏",
-                subtitle = if (virtualDisplayState.active) {
-                    virtualDisplayState.appName.ifBlank { virtualDisplayState.packageName }.ifBlank { "会话运行中" }
-                } else {
-                    virtualDisplayState.unavailableReason ?: "后台隔离 Display 需 Root 或系统级能力；当前先预留预览/接管状态"
-                },
+                onClick = onOpenVirtualDisplay,
+                subtitle = virtualSubtitle,
                 trailing = {
                     Text(
                         if (virtualDisplayState.active) "运行中" else "未启动",
@@ -394,11 +405,16 @@ internal fun BackgroundRunSection(
             SettingsRow(
                 icon = FeatherIcons.Eye,
                 title = "预览接管",
-                subtitle = if (virtualDisplayState.userControlling) "手动接管中：AI 手势暂停" else "关闭手动接管，恢复 AI 操作",
+                subtitle = if (virtualDisplayState.active) {
+                    if (virtualDisplayState.userControlling) "手动接管中：AI 手势暂停" else "关闭手动接管，恢复 AI 操作"
+                } else {
+                    "虚拟屏会话启动后才可手动接管"
+                },
                 trailing = {
                     AppSwitch(
                         checked = virtualDisplayState.userControlling,
-                        onCheckedChange = onSetVirtualDisplayControlling
+                        onCheckedChange = onSetVirtualDisplayControlling,
+                        enabled = virtualDisplayState.active
                     )
                 }
             )

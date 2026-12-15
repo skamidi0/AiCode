@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -56,6 +58,7 @@ fun VirtualDisplayScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .verticalScroll(rememberScrollState())
                 .padding(innerPadding)
                 .padding(horizontal = Spacing.lg)
                 .padding(bottom = Spacing.xl),
@@ -132,14 +135,19 @@ fun VirtualDisplayScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = if (snapshot.userControlling) "AI 手势暂停，等待用户操作" else "关闭接管后恢复 AI 操作",
+                        text = when {
+                            !snapshot.active -> "虚拟屏会话启动后才可手动接管"
+                            snapshot.userControlling -> "AI 手势暂停，等待用户操作"
+                            else -> "关闭接管后恢复 AI 操作"
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.semanticColors.subtleText
                     )
                 }
                 AppSwitch(
                     checked = snapshot.userControlling,
-                    onCheckedChange = onSetControlling
+                    onCheckedChange = onSetControlling,
+                    enabled = snapshot.active
                 )
             }
 
