@@ -91,8 +91,9 @@
         <provider
             android:name=".feature.virtualdisplay.bridge.VirtualDisplaySurfaceProvider"
             android:authorities="${applicationId}.virtualdisplay"
-            android:exported="false"
-            android:grantUriPermissions="false" />
+            android:exported="true"
+            android:grantUriPermissions="false"
+            android:permission="android.permission.MANAGE_ACCESSIBILITY" />
 
         <service
             android:name=".feature.terminal.domain.TerminalKeepaliveService"

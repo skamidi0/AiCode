@@ -441,6 +441,8 @@ dependencies {
     implementation("dev.rikka.shizuku:provider:13.1.5")
     // aidl 提供 moe.shizuku.server 的 IShizukuService / IRemoteProcess（特权子进程桥接用）。
     implementation("dev.rikka.shizuku:aidl:13.1.5")
+    // app_process 子进程反射系统 Display/Window 服务前豁免 hidden API 限制。
+    implementation("org.lsposed.hiddenapibypass:hiddenapibypass:6.2")
 
     // Core Android（1.17.0 起提供 NotificationCompat 的实时通知推广接口 setRequestPromotedOngoing）
     implementation("androidx.core:core:1.17.0")

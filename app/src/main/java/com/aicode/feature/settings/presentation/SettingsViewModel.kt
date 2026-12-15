@@ -101,6 +101,7 @@ import com.aicode.feature.phonecontrol.data.PhoneControlSettingsRepository
 import com.aicode.feature.agent.overlay.AgentOverlayService
 import com.aicode.feature.phonecontrol.domain.A11yKeeper
 import com.aicode.feature.phonecontrol.domain.PermissionGranter
+import com.aicode.feature.virtualdisplay.domain.VirtualDisplayBridgeOrchestrator
 import com.aicode.feature.virtualdisplay.domain.VirtualDisplayPrivilegeStatus
 import com.aicode.feature.virtualdisplay.domain.VirtualDisplaySessionController
 import com.aicode.feature.settings.data.repository.LanguageSettingsRepository
@@ -403,6 +404,7 @@ class SettingsViewModel @Inject constructor(
     private val virtualDisplay: VirtualDisplaySessionController,
     private val virtualPrivilegeStatus: VirtualDisplayPrivilegeStatus,
     private val virtualRouter: com.aicode.feature.virtualdisplay.domain.VirtualDisplayLaunchRouter,
+    private val virtualOrchestrator: VirtualDisplayBridgeOrchestrator,
     private val shizukuManager: ShizukuManager,
     private val generalSettingsRepository: GeneralSettingsRepository,
     private val languageSettingsRepository: LanguageSettingsRepository,
@@ -2821,17 +2823,30 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    /** 释放操作：关闭无障碍、撤销系统写入权限并清除授权方式记忆；同时清空本轮操控状态。 */
-    fun releaseVirtualDisplay() = virtualDisplay.release()
+    /** 释放特权桥接进程、帧资源并清空本轮虚拟屏会话。 */
+    fun releaseVirtualDisplay() {
+        virtualOrchestrator.release()
+        virtualDisplay.release()
+    }
 
-    /** 校验 Root / Shizuku / LSPosed 通道并写入会话状态；真实 Display 后端由后续资源桥接接入。 */
+    /** 校验 Root / Shizuku / LSPosed 通道；Root/Shizuku 就绪后立即交给特权桥接建立真实 Display。 */
     fun ensureVirtualDisplay() = viewModelScope.launch {
         val decision = virtualRouter.decideChannel()
         virtualDisplay.reportPrivilegeChannel(decision.channel)
         if (!decision.ready) {
             virtualDisplay.reportUnavailable(decision.detail)
-        } else {
+            return@launch
+        }
+        if (decision.channel == "lsposed") {
+            // LSPosed 仅在 system_server Hook 层放行任务查询与迁移；受信任 Display 仍需 Root/Shizuku 进程。
             virtualDisplay.reportUnavailable(null)
+            return@launch
+        }
+        val outcome = virtualOrchestrator.prepare(decision.channel)
+        if (outcome.ok) {
+            virtualDisplay.reportUnavailable(null)
+        } else {
+            virtualDisplay.reportUnavailable(outcome.message)
         }
     }
 

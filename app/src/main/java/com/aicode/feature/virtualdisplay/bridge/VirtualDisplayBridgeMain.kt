@@ -10,6 +10,7 @@ import android.os.Process
 import android.view.Display
 import android.view.Surface
 import com.aicode.feature.virtualdisplay.domain.VirtualDisplayRoutingPolicy
+import org.lsposed.hiddenapibypass.HiddenApiBypass
 import com.aicode.feature.virtualdisplay.domain.VirtualDisplayTaskMover
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -53,6 +54,7 @@ internal object VirtualDisplayBridgeMain {
                 )
                 exitProcess(1)
             }
+            exemptHiddenApis()
             if (Looper.getMainLooper() == null) Looper.prepareMainLooper()
 
             val reader = BufferedReader(InputStreamReader(System.`in`, Charsets.UTF_8))
@@ -95,6 +97,9 @@ internal object VirtualDisplayBridgeMain {
             println(RESULT_PREFIX + JSONObject().put("ok", false).put("code", "SURFACE_UNAVAILABLE"))
             exitProcess(1)
         }
+
+        // Root uid 0 先切到 system uid 1000，以通过 DMS 对受信任 Display 的权限校验；失败不回退普通通道。
+        switchToSystemUidIfPossible()
 
         val display = createTrustedVirtualDisplay(surface, width, height, densityDpi)
         if (display == null) {
@@ -213,11 +218,12 @@ internal object VirtualDisplayBridgeMain {
 
     private fun acquireSurface(userId: Int, token: String, authority: String): Surface? {
         if (token.isBlank() || authority.isBlank()) return null
-        return runCatching<Surface?> {
-            val activityManager = Class.forName("android.app.ActivityManager")
-                .getMethod("getService")
-                .invoke(null) ?: return null
-            val providerHolder = Class.forName("android.app.IActivityManager")
+        val activityManager = runCatching {
+            Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null)
+        }.getOrNull() ?: return null
+        val binderToken = Binder()
+        val providerHolder = runCatching {
+            Class.forName("android.app.IActivityManager")
                 .getMethod(
                     "getContentProviderExternal",
                     String::class.java,
@@ -225,16 +231,27 @@ internal object VirtualDisplayBridgeMain {
                     IBinder::class.java,
                     String::class.java
                 )
-                .invoke(activityManager, authority, userId, Binder(), TASK_MAIN_PACKAGE)
-                ?: return null
+                .invoke(activityManager, authority, userId, binderToken, TASK_MAIN_PACKAGE)
+        }.getOrNull() ?: return null
+
+        try {
             val provider = providerHolder.javaClass.getField("provider").get(providerHolder) ?: return null
             val iContentProvider = Class.forName("android.content.IContentProvider")
             val callMethod = iContentProvider.methods.firstOrNull {
                 it.name == "call" && it.parameterCount == 5
             } ?: return null
+            val attribution = runCatching {
+                android.content.AttributionSource.Builder(Process.myUid())
+                    .setPackageName("root")
+                    .build()
+            }.getOrNull()
 
             val args = arrayOfNulls<Any?>(5)
-            args[0] = if (callMethod.parameterTypes[0] == String::class.java) TASK_MAIN_PACKAGE else null
+            args[0] = if (callMethod.parameterTypes[0] == android.content.AttributionSource::class.java) {
+                attribution
+            } else {
+                null
+            }
             args[1] = authority
             args[2] = VirtualDisplaySurfaceProvider.METHOD_PROVIDE_SURFACE
             args[3] = null
@@ -245,7 +262,37 @@ internal object VirtualDisplayBridgeMain {
             reply.classLoader = Surface::class.java.classLoader
             @Suppress("UNCHECKED_CAST")
             reply.getParcelable(VirtualDisplaySurfaceProvider.EXTRA_SURFACE) as Surface?
-        }.getOrNull()
+        } finally {
+            runCatching {
+                Class.forName("android.app.IActivityManager")
+                    .getMethod(
+                        "removeContentProviderExternalAsUser",
+                        String::class.java,
+                        IBinder::class.java,
+                        Int::class.javaPrimitiveType
+                    )
+                    .invoke(activityManager, authority, binderToken, userId)
+            }
+        }
+    }
+
+    private fun exemptHiddenApis() {
+        runCatching {
+            HiddenApiBypass.addHiddenApiExemptions(
+                "Landroid/os/",
+                "Landroid/view/",
+                "Landroid/hardware/display/",
+                "Landroid/app/"
+            )
+        }
+    }
+
+    private fun switchToSystemUidIfPossible() {
+        runCatching {
+            if (Process.myUid() == Process.ROOT_UID) {
+                android.system.Os.setuid(Process.SYSTEM_UID)
+            }
+        }
     }
 
     private fun moveToMain(request: JSONObject): JSONObject {
