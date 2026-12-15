@@ -1450,7 +1450,7 @@ class AgentOverlayService : Service() {
     private fun openMainApp() {
         val intent = Intent(this, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            putExtra(MainActivity.EXTRA_OPEN_VIRTUAL_DISPLAY, true)
+            putExtra(com.aicode.MainActivity.EXTRA_OPEN_VIRTUAL_DISPLAY, true)
         }
         runCatching { startActivity(intent) }
     }

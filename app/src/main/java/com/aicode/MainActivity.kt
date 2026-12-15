@@ -254,11 +254,10 @@ class MainActivity : ComponentActivity() {
         return uris.toList()
     }
 
-    private companion object {
-        const val KEY_PROCESS_INSTANCE_ID = "process_instance_id"
+    companion object {
+        const val EXTRA_OPEN_VIRTUAL_DISPLAY = "open_virtual_display"
+        private const val KEY_PROCESS_INSTANCE_ID = "process_instance_id"
     }
-
-    const val EXTRA_OPEN_VIRTUAL_DISPLAY = "open_virtual_display"
 
     override fun attachBaseContext(newBase: android.content.Context) {
         // 在 Activity 创建前同步应用用户选择的语言，确保冷启动也生效。
@@ -514,8 +513,14 @@ fun AppNavigation(
      * 用显式目标而不是多个布尔标志，避免上一次的标志残留把入口带偏
      * （长按模型必须进 AI 供应商，角色抽屉的「管理角色」才进角色卡）。
      */
-    var settingsEntryTarget by remember { mutableStateOf<String?>(if (openVirtualDisplay) "virtual_display" else null) }
-    var settingsDirectBack by remember { mutableStateOf(openVirtualDisplay) }
+    var settingsEntryTarget by remember { mutableStateOf<String?>(null) }
+    var settingsDirectBack by remember { mutableStateOf(false) }
+    LaunchedEffect(openVirtualDisplay) {
+        if (openVirtualDisplay) {
+            settingsEntryTarget = "virtual_display"
+            settingsDirectBack = true
+        }
+    }
 
     // 用于判断当前路由：仅在聊天页允许 Drawer 手势。
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
