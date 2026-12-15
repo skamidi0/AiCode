@@ -61,6 +61,13 @@ fun VirtualDisplayScreen(
                 .padding(bottom = Spacing.xl),
             verticalArrangement = Arrangement.spacedBy(Spacing.md)
         ) {
+            MasterSwitch(
+                snapshot = snapshot,
+                privilege = privilege,
+                onEnsure = onEnsure,
+                onRelease = onRelease,
+            )
+
             PreviewCanvas(snapshot = snapshot)
 
             StatusRow(
@@ -214,6 +221,50 @@ private fun PreviewCanvas(snapshot: VirtualDisplaySnapshot) {
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun MasterSwitch(
+    snapshot: VirtualDisplaySnapshot,
+    privilege: VirtualDisplayPrivilegeStatus.PrivilegeSummary,
+    onEnsure: () -> Unit,
+    onRelease: () -> Unit,
+) {
+    val statusLine = listOf(
+        if (privilege.rootReady) "Root 就绪" else "Root 未授权",
+        if (privilege.shizukuReady) "Shizuku 就绪" else "Shizuku 未就绪",
+        if (privilege.lsposedModuleLoaded) "LSPosed 已加载" else "LSPosed 未加载",
+    ).joinToString("；")
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "虚拟屏总开关",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = statusLine,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.semanticColors.subtleText
+            )
+            if (snapshot.active) {
+                Text(
+                    text = "displayId=${snapshot.displayId}｜后端${if (snapshot.backendBound) "已绑定" else "未绑定"}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.semanticColors.subtleText
+                )
+            }
+        }
+        AppSwitch(
+            checked = snapshot.active,
+            onCheckedChange = { enabled -> if (enabled) onEnsure() else onRelease() }
+        )
     }
 }
 
