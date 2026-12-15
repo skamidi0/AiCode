@@ -17,6 +17,7 @@ import com.aicode.feature.phonecontrol.domain.A11yKeeper
 import com.aicode.feature.phonecontrol.domain.PermissionGranter
 import com.aicode.feature.phonecontrol.domain.PhoneAccessibilityService
 import com.aicode.feature.phonecontrol.domain.PhoneControlStatus
+import com.aicode.feature.virtualdisplay.domain.VirtualDisplayBridgeOrchestrator
 import com.aicode.feature.virtualdisplay.domain.VirtualDisplayPrivilegeStatus
 import com.aicode.feature.virtualdisplay.domain.VirtualDisplaySessionController
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -61,6 +62,7 @@ class PhoneControlViewModel @Inject constructor(
     private val virtualDisplay: VirtualDisplaySessionController,
     private val privilegeStatus: VirtualDisplayPrivilegeStatus,
     private val virtualRouter: com.aicode.feature.virtualdisplay.domain.VirtualDisplayLaunchRouter,
+    private val virtualOrchestrator: VirtualDisplayBridgeOrchestrator,
 ) : ViewModel() {
 
     private val permissionFlags = MutableStateFlow(
@@ -267,7 +269,17 @@ class PhoneControlViewModel @Inject constructor(
             virtualDisplay.reportUnavailable(decision.detail)
             return@launch
         }
-        virtualDisplay.reportUnavailable(null)
+        if (decision.channel == "lsposed") {
+            // LSPosed 仅在 system_server Hook 层放行任务查询与迁移；受信任 Display 仍需 Root/Shizuku 进程。
+            virtualDisplay.reportUnavailable(null)
+            return@launch
+        }
+        val outcome = virtualOrchestrator.prepare(decision.channel)
+        if (outcome.ok) {
+            virtualDisplay.reportUnavailable(null)
+        } else {
+            virtualDisplay.reportUnavailable(outcome.message)
+        }
     }
 
     fun dismissScreenText() {
