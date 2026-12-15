@@ -59,7 +59,7 @@ internal object VirtualDisplaySystemHooks {
         hookSystemCall(
             clazz = atmsClass,
             methodName = "getAllRootTaskInfosOnDisplay",
-            parameterTypes = arrayOf(Int::class.javaPrimitiveType),
+            parameterTypes = arrayOf<Class<*>>(Int::class.javaPrimitiveType),
             hook = object : XC_MethodHook() {
                 override fun beforeHookedMethod(param: MethodHookParam) {
                     val displayId = param.args?.getOrNull(0) as? Int ?: return
@@ -71,7 +71,7 @@ internal object VirtualDisplaySystemHooks {
         hookSystemCall(
             clazz = atmsClass,
             methodName = "moveRootTaskToDisplay",
-            parameterTypes = arrayOf(Int::class.javaPrimitiveType, Int::class.javaPrimitiveType),
+            parameterTypes = arrayOf<Class<*>>(Int::class.javaPrimitiveType, Int::class.javaPrimitiveType),
             hook = object : XC_MethodHook() {
                 override fun beforeHookedMethod(param: MethodHookParam) {
                     val targetDisplayId = param.args?.getOrNull(1) as? Int ?: return
@@ -91,8 +91,8 @@ internal object VirtualDisplaySystemHooks {
         val method = clazz.declaredMethods.firstOrNull { candidate ->
             candidate.name == methodName && candidate.parameterTypes.contentEquals(parameterTypes)
         } ?: return
-        val hookArgs = method.parameterTypes.map { it as Class<*> }.toTypedArray() + hook
-        XposedHelpers.findAndHookMethod(clazz, method.name, *hookArgs)
+        val hookArgs = method.parameterTypes.map { it as Class<*> }.toTypedArray<Class<*>>() + hook
+        XposedHelpers.findAndHookMethod(clazz, method.name, *hookArgs.toTypedArray<Any?>())
     }
 
     private fun isTracked(displayId: Int): Boolean = synchronized(activeDisplayIds) {
