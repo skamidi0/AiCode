@@ -33,7 +33,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -122,15 +122,13 @@ internal fun ChatHeader(
             ) {
                 // 大屏常驻侧栏时隐掉汉堡键：侧栏已经摆在左边，再给个开关反而困惑。
                 if (showMenuButton) {
-                    IconButton(
+                    CompactHeaderIconButton(
+                        icon = FeatherIcons.Menu,
+                        contentDescription = stringResource(R.string.chat_open_sidebar),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         onClick = onOpenDrawer,
                         modifier = Modifier.onboardingTarget(OnboardingStep.OPEN_SIDEBAR)
-                    ) {
-                        Icon(
-                            FeatherIcons.Menu,
-                            contentDescription = stringResource(R.string.chat_open_sidebar),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    )
                 } else {
                     Spacer(modifier = Modifier.width(Spacing.sm))
                 }
@@ -161,7 +159,7 @@ internal fun ChatHeader(
                         horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
                     ) {
                         if (!modelName.isNullOrBlank()) {
-                            ModelLogoIcon(modelName = modelName, size = 14.dp)
+                            ModelLogoIcon(modelName = modelName, size = 12.dp)
                         }
                         Text(
                             text = modelName?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_no_model_selected),
@@ -173,13 +171,8 @@ internal fun ChatHeader(
                         )
                     }
                 }
-                IconButton(onClick = onNewChat) {
-                    Icon(
-                        FeatherIcons.Plus,
-                        contentDescription = stringResource(R.string.chat_new_session),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
                 WorkbenchMenuButton(
+                    onNewChat = onNewChat,
                     terminalActive = terminalActive,
                     gitActive = gitActive,
                     onNavigateToTerminal = onNavigateToTerminal,
@@ -216,6 +209,7 @@ internal fun ChatHeader(
 /** 顶栏工作台菜单：终端 / Git 与插件槽位共用同一个溢出入口，避免顶栏继续挤图标。 */
 @Composable
 private fun WorkbenchMenuButton(
+    onNewChat: () -> Unit,
     terminalActive: Boolean,
     gitActive: Boolean,
     onNavigateToTerminal: () -> Unit,
@@ -230,18 +224,26 @@ private fun WorkbenchMenuButton(
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { expanded = true }) {
-            Icon(
-                FeatherIcons.MoreVertical,
-                contentDescription = stringResource(R.string.common_more),
-                tint = if (terminalActive || gitActive) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
+        CompactHeaderIconButton(
+            icon = FeatherIcons.MoreVertical,
+            contentDescription = stringResource(R.string.common_more),
+            tint = if (terminalActive || gitActive) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            onClick = { expanded = true }
+        )
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            WorkbenchMenuItem(
+                icon = FeatherIcons.Plus,
+                label = stringResource(R.string.chat_new_session),
+                active = false,
+                onClick = {
+                    expanded = false
+                    onNewChat()
                 }
             )
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             WorkbenchMenuItem(
                 icon = FeatherIcons.Terminal,
                 label = stringResource(R.string.terminal_title),
@@ -316,6 +318,36 @@ private fun WorkbenchMenuButton(
                     )
                 }
             }
+        }
+    }
+}
+
+/** 顶栏紧凑图标按钮：32dp 点击区 + 18dp 图标，给标题和模型副行留出横向空间。 */
+@Composable
+private fun CompactHeaderIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    tint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .size(32.dp)
+            .clip(RoundedCornerShape(Radius.sm))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier.size(28.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                icon = icon,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }
