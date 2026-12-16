@@ -1219,7 +1219,7 @@ fun ProviderEditorScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AddModelSheet(
+internal fun AddModelSheet(
     existingModels: List<String>,
     title: String,
     confirmLabel: String,

@@ -158,6 +158,7 @@ import com.aicode.feature.terminal.domain.TerminalKeepaliveService
 import com.aicode.feature.terminal.presentation.TerminalViewModel
 import com.aicode.feature.terminal.presentation.component.TerminalScreen
 import com.aicode.feature.workspace.presentation.WorkspaceViewModel
+import com.aicode.feature.character.presentation.ActiveCharacterViewModel
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -531,6 +532,9 @@ fun AppNavigation(
     }
     val settingsViewModel: SettingsViewModel = hiltViewModel()
     val workspaceViewModel: WorkspaceViewModel = hiltViewModel()
+    val characterViewModel: ActiveCharacterViewModel = hiltViewModel()
+    val characterHeader by characterViewModel.state.collectAsStateWithLifecycle()
+    var showRoleSheet by remember { mutableStateOf(false) }
     val projectToolsViewModel: ProjectToolsViewModel = hiltViewModel()
     val pluginsViewModel: PluginsViewModel = hiltViewModel()
     val installedPlugins by pluginsViewModel.plugins.collectAsStateWithLifecycle()
@@ -1017,6 +1021,12 @@ fun AppNavigation(
             onOpenSearchHit = { hit ->
                 agentViewModel.openChatSearchHit(hit)
                 if (!permanentDrawer) scope.launch { drawerState.close() }
+            },
+            roleName = characterHeader.activeName,
+            roleAvatar = characterHeader.activeAvatar,
+            onOpenRoleSheet = {
+                showRoleSheet = true
+                if (!permanentDrawer) scope.launch { drawerState.close() }
             }
         )
         }
@@ -1101,6 +1111,10 @@ fun AppNavigation(
                                         settingsDirectBack = true
                                         navController.navigate("settings")
                                     },
+                                    characterViewModel = characterViewModel,
+                                    characterHeaderState = characterHeader,
+                                    roleSheetOpen = showRoleSheet,
+                                    onRoleSheetDismiss = { showRoleSheet = false },
                                     onOpenModelSettings = {
                                         settingsEntryTarget = "providers"
                                         settingsDirectBack = true

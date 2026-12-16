@@ -96,10 +96,7 @@ internal fun ChatHeader(
     gitActive: Boolean = false,
     pluginEntries: List<PluginUiEntry> = emptyList(),
     pluginLanguageTag: String = "zh-CN",
-    /** 当前启用角色名；null/空表示默认角色（不注入人设）。 */
-    roleName: String? = null,
-    roleAvatar: String? = null,
-    onOpenRoleSheet: () -> Unit = {},
+    onOpenModelPicker: () -> Unit = {},
     onPluginEntry: (PluginUiEntry) -> Unit = {}
 ) {
     Surface(
@@ -138,56 +135,28 @@ internal fun ChatHeader(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
+                    Surface(
+                        onClick = onOpenModelPicker,
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+                        modifier = Modifier.height(22.dp)
                     ) {
-                        // 角色胶囊：点开底部抽屉即可换角色，和模型胶囊并排（对齐 AiVerse 顶栏布局）。
-                        Surface(
-                            onClick = onOpenRoleSheet,
-                            shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
-                            modifier = Modifier.height(22.dp)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                if (roleAvatar.isNullOrBlank()) {
-                                    Icon(
-                                        FeatherIcons.User,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(11.dp)
-                                    )
-                                } else {
-                                    com.aicode.feature.character.presentation.CharacterAvatar(
-                                        avatarUri = roleAvatar,
-                                        size = 14.dp,
-                                        corner = 7.dp
-                                    )
-                                }
-                                Text(
-                                    text = roleName?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_default_role),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.widthIn(max = 110.dp)
-                                )
+                            if (!modelName.isNullOrBlank()) {
+                                ModelLogoIcon(modelName = modelName, size = 14.dp)
                             }
+                            Text(
+                                text = modelName?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_no_model_selected),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        if (!modelName.isNullOrBlank()) {
-                            ModelLogoIcon(modelName = modelName, size = 14.dp)
-                        }
-                        Text(
-                            text = modelName?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_no_model_selected),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
                 }
                 IconButton(onClick = onNewChat) {

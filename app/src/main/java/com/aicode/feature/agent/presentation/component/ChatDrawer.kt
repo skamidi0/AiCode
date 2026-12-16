@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
@@ -142,6 +143,7 @@ import compose.icons.feathericons.Server
 import compose.icons.feathericons.Settings
 import compose.icons.feathericons.Trash2
 import compose.icons.feathericons.Upload
+import compose.icons.feathericons.User
 import compose.icons.feathericons.UploadCloud
 import compose.icons.feathericons.X
 import androidx.compose.ui.res.stringResource
@@ -236,6 +238,9 @@ fun ChatDrawerContent(
     onSearchQueryChange: (String) -> Unit,
     onClearSearch: () -> Unit,
     onOpenSearchHit: (ChatSearchHit) -> Unit,
+    roleName: String? = null,
+    roleAvatar: String? = null,
+    onOpenRoleSheet: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     // tab 与展开状态进 saveable：大屏下侧栏收起后整棵子树会离开组合（见 MainActivity 的
@@ -309,13 +314,54 @@ fun ChatDrawerContent(
             onSelect = { selectedTab = it }
         )
 
-        // 聊天记录搜索框放在 Tab 栏正下方，仅「会话」Tab 可见。
+        // 聊天记录搜索框放在 Tab 栏正下方，仅「会话」Tab 可见；角色入口与搜索框并排。
         if (selectedTab == 0) {
-            ChatSearchField(
-                query = searchQuery,
-                onQueryChange = onSearchQueryChange,
-                onClear = onClearSearch
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+            ) {
+                ChatSearchField(
+                    query = searchQuery,
+                    onQueryChange = onSearchQueryChange,
+                    onClear = onClearSearch,
+                    modifier = Modifier.weight(1f)
+                )
+                Surface(
+                    onClick = onOpenRoleSheet,
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+                    modifier = Modifier.height(40.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = Spacing.md),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
+                    ) {
+                        if (roleAvatar.isNullOrBlank()) {
+                            Icon(
+                                FeatherIcons.User,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        } else {
+                            com.aicode.feature.character.presentation.CharacterAvatar(
+                                avatarUri = roleAvatar,
+                                size = 18.dp,
+                                corner = 9.dp
+                            )
+                        }
+                        Text(
+                            text = roleName?.takeIf { it.isNotBlank() } ?: stringResource(R.string.chat_default_role),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 96.dp)
+                        )
+                    }
+                }
+            }
         }
 
         Box(modifier = Modifier.weight(1f)) {
@@ -1008,13 +1054,14 @@ private fun CollapsibleSessionGroupHeader(
 private fun ChatSearchField(
     query: String,
     onQueryChange: (String) -> Unit,
-    onClear: () -> Unit
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     ModelSearchField(
         query = query,
         onQueryChange = onQueryChange,
         placeholder = stringResource(R.string.chat_search_hint),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         trailing = if (query.isEmpty()) null else {
             {
                 IconButton(onClick = onClear, modifier = Modifier.size(24.dp)) {

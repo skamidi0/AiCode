@@ -103,9 +103,15 @@ import com.aicode.feature.onboarding.presentation.onboardingTarget
 import com.aicode.feature.plugin.domain.PluginUiEntry
 import com.aicode.feature.plugin.presentation.PluginTipBanner
 import com.aicode.feature.settings.presentation.SettingsViewModel
+import com.aicode.feature.settings.data.local.CustomModelMetadataStore
+import com.aicode.feature.settings.domain.model.AIProviderConfig
 import com.aicode.feature.settings.domain.model.DashboardContext
+import com.aicode.feature.settings.domain.model.ModelMetadata
 import com.aicode.feature.settings.domain.model.ProviderDashboardState
+import com.aicode.feature.settings.domain.model.mergeModelMetadata
 import com.aicode.feature.settings.domain.model.modelMetadataKey
+import com.aicode.feature.settings.presentation.component.AddModelSheet
+import com.aicode.feature.character.presentation.ActiveCharacterViewModel
 import com.aicode.feature.workspace.domain.WorkspacePathMapper
 import com.aicode.feature.workspace.presentation.WorkspaceViewModel
 import compose.icons.FeatherIcons
@@ -746,6 +752,10 @@ fun AIChatPanel(
     onOpenModelSettings: () -> Unit = {},
     /** 角色抽屉里的「管理角色」跳设置页「角色卡」。 */
     onOpenCharacterSettings: () -> Unit = {},
+    characterViewModel: ActiveCharacterViewModel? = null,
+    characterHeaderState: ActiveCharacterViewModel.HeaderState? = null,
+    roleSheetOpen: Boolean = false,
+    onRoleSheetDismiss: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val agentState by viewModel.agentState.collectAsStateWithLifecycle()
@@ -757,12 +767,13 @@ fun AIChatPanel(
 
     val currentSessionId by viewModel.currentSessionId.collectAsStateWithLifecycle()
 
-    // 角色：顶栏胶囊 + 底部抽屉切换。切换后下一轮系统提示词随 ActiveCharacterRepository 变化。
-    val characterViewModel: com.aicode.feature.character.presentation.ActiveCharacterViewModel =
-        androidx.hilt.navigation.compose.hiltViewModel()
-    val characterHeader by characterViewModel.state.collectAsStateWithLifecycle()
-    var showRoleSheet by remember { mutableStateOf(false) }
-    LaunchedEffect(currentSessionId) { characterViewModel.attachSession(currentSessionId) }
+    // 角色：侧边栏入口 + 底部抽屉切换。切换后下一轮系统提示词随 ActiveCharacterRepository 变化。
+    val localCharacterViewModel: ActiveCharacterViewModel =
+        characterViewModel ?: androidx.hilt.navigation.compose.hiltViewModel<ActiveCharacterViewModel>()
+    val localCharacterHeader by localCharacterViewModel.state.collectAsStateWithLifecycle()
+    val characterHeader = characterHeaderState ?: localCharacterHeader
+    val showRoleSheet = roleSheetOpen
+    LaunchedEffect(currentSessionId) { localCharacterViewModel.attachSession(currentSessionId) }
     // 工具卡片入场调度：只排本次浏览期间新追加到尾部的 TOOL 消息，逐个错开淡入。
     // 换会话时调度器重建，新会话的存量消息不入场。
     val entryScheduler = remember(currentSessionId) { MessageEntryScheduler() }
@@ -811,6 +822,14 @@ fun AIChatPanel(
     val rewindConflicts by viewModel.rewindConflicts.collectAsStateWithLifecycle()
     val providers = (settingsViewModel?.providers?.collectAsStateWithLifecycle()?.value ?: emptyList()).filter { it.isEnabled }
     val modelMetadata = settingsViewModel?.modelMetadata?.collectAsStateWithLifecycle()?.value.orEmpty()
+    val appContext = LocalContext.current.applicationContext
+    val metadataStore = remember(appContext) { CustomModelMetadataStore(appContext) }
+    var customModelMetadata by remember { mutableStateOf<Map<String, ModelMetadata>>(emptyMap()) }
+    LaunchedEffect(Unit) { customModelMetadata = metadataStore.all() }
+    val mergedModelMetadata = remember(modelMetadata, customModelMetadata) { modelMetadata + customModelMetadata }
+    var headerModelSheetOpen by remember { mutableStateOf(false) }
+    var editingProvider by remember { mutableStateOf<AIProviderConfig?>(null) }
+    var editingModel by remember { mutableStateOf<String?>(null) }
     val sessionProviderModel by viewModel.currentSessionProviderModel.collectAsStateWithLifecycle()
     val defaultProviderId = settingsViewModel?.defaultModelProviderId?.collectAsStateWithLifecycle()?.value ?: ""
     val defaultModelName = settingsViewModel?.defaultModel?.collectAsStateWithLifecycle()?.value ?: ""
@@ -1693,16 +1712,74 @@ fun AIChatPanel(
                 cards = characterHeader.cards,
                 sessionBound = characterHeader.sessionBound,
                 onSelect = { id ->
-                    characterViewModel.selectRole(id)
-                    showRoleSheet = false
+                    localCharacterViewModel.selectRole(id)
+                    onRoleSheetDismiss()
                 },
-                onSetGlobalDefault = { characterViewModel.promoteToGlobal() },
+                onSetGlobalDefault = { localCharacterViewModel.promoteToGlobal() },
                 onManage = {
-                    showRoleSheet = false
+                    onRoleSheetDismiss()
                     onOpenCharacterSettings()
                 },
-                onDismiss = { showRoleSheet = false }
+                onDismiss = onRoleSheetDismiss
             )
+        }
+
+        if (headerModelSheetOpen) {
+            ModelSheet(
+                providers = providers,
+                currentProviderId = activeProvider?.id ?: "",
+                currentModel = activeProvider?.effectiveModel ?: "",
+                modelMetadata = mergedModelMetadata,
+                onSelect = { providerId, model ->
+                    viewModel.setSessionProviderModel(providerId, model)
+                    headerModelSheetOpen = false
+                },
+                onDismiss = { headerModelSheetOpen = false },
+                runModelTest = settingsViewModel?.let { svm -> { p, m -> svm.runModelTest(p, m) } },
+                onEditModel = { provider, model ->
+                    headerModelSheetOpen = false
+                    editingProvider = provider
+                    editingModel = model
+                }
+            )
+        }
+
+        editingProvider?.let { provider ->
+            editingModel?.let { model ->
+                AddModelSheet(
+                    existingModels = provider.models,
+                    title = stringResource(R.string.provider_edit_model),
+                    confirmLabel = stringResource(R.string.common_save),
+                    initial = mergeModelMetadata(
+                        model,
+                        mergedModelMetadata[modelMetadataKey(provider.id, model)],
+                        null
+                    ),
+                    resolveDefault = { id ->
+                        settingsViewModel?.resolveAutoModelMetadata(provider.type, id)
+                            ?: ModelMetadata(id = id, displayName = id, contextTokens = 0)
+                    },
+                    onSave = { savedModel, meta ->
+                        scope.launch {
+                            val oldModel = editingModel
+                            if (oldModel != null && oldModel != savedModel) {
+                                val updatedProvider = provider.copy(models = provider.models - oldModel + savedModel)
+                                settingsViewModel?.saveProvider(updatedProvider)
+                                metadataStore.remove(provider.id, oldModel)
+                            }
+                            metadataStore.put(provider.id, savedModel, meta)
+                            customModelMetadata = metadataStore.all()
+                            editingProvider = null
+                            editingModel = null
+                            headerModelSheetOpen = false
+                        }
+                    },
+                    onDismiss = {
+                        editingProvider = null
+                        editingModel = null
+                    }
+                )
+            }
         }
         Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -1734,9 +1811,7 @@ fun AIChatPanel(
                 pluginEntries = pluginEntries,
                 pluginLanguageTag = pluginLanguageTag,
                 onPluginEntry = onPluginEntry,
-                roleName = characterHeader.activeName,
-                roleAvatar = characterHeader.activeAvatar,
-                onOpenRoleSheet = { showRoleSheet = true }
+                onOpenModelPicker = { headerModelSheetOpen = true }
             )
         }
     ) { padding ->
@@ -2034,6 +2109,11 @@ fun AIChatPanel(
                 },
                 onTakePhoto = ::takePhoto,
                 onOpenModelSettings = onOpenModelSettings,
+                onEditModel = { provider, model ->
+                    headerModelSheetOpen = false
+                    editingProvider = provider
+                    editingModel = model
+                },
                 slashCommands = slashCommands,
                 fileMentionState = fileMentionState,
                 onFileMentionOpen = viewModel::requestFileMention,

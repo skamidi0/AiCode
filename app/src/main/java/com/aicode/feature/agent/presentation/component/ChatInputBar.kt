@@ -209,6 +209,8 @@ internal fun ChatInputBar(
     onRunModelTest: (suspend (AIProviderConfig, String) -> ModelTestResult)? = null,
     /** 长按模型图标跳转设置页「AI 供应商」（模型设置）。 */
     onOpenModelSettings: (() -> Unit)? = null,
+    /** 模型列表长按进入当前模型元数据编辑页。 */
+    onEditModel: ((AIProviderConfig, String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val hasContent = value.isNotBlank() || pendingAttachments.isNotEmpty()
@@ -616,6 +618,7 @@ internal fun ChatInputBar(
                             onSheetDismiss = onModelSheetDismiss,
                             runModelTest = onRunModelTest,
                             onOpenModelSettings = onOpenModelSettings,
+                            onEditModel = onEditModel,
                             modifier = Modifier.onboardingTarget(OnboardingStep.OPEN_MODEL_PICKER)
                         )
 

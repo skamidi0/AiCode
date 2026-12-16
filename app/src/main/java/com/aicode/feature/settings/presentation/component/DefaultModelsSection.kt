@@ -1,6 +1,7 @@
 package com.aicode.feature.settings.presentation.component
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -377,6 +378,7 @@ internal fun ModelSelectionSheet(
     onSelect: (providerId: String, model: String) -> Unit,
     onClear: (() -> Unit)?,
     onDismiss: () -> Unit,
+    onLongPressModel: ((provider: AIProviderConfig, model: String) -> Unit)? = null,
     onTestModel: ((provider: AIProviderConfig, model: String) -> Unit)? = null,
     testingModels: Set<String> = emptySet(),
     testResults: Map<String, ModelTestResult> = emptyMap()
@@ -487,6 +489,7 @@ internal fun ModelSelectionSheet(
                                                 selected = provider.id == currentProviderId && model == currentModel,
                                                 metadata = modelMetadata[testKey],
                                                 onClick = { onSelect(provider.id, model) },
+                                                onLongPress = onLongPressModel?.let { edit -> { edit(provider, model) } },
                                                 onTest = onTestModel?.let { test -> { test(provider, model) } },
                                                 testing = testKey in testingModels,
                                                 result = if (onTestModel != null) testResults[testKey] else null
@@ -513,6 +516,7 @@ private fun ModelSelectionRow(
     selected: Boolean,
     metadata: ModelMetadata?,
     onClick: () -> Unit,
+    onLongPress: (() -> Unit)? = null,
     onTest: (() -> Unit)? = null,
     testing: Boolean = false,
     result: ModelTestResult? = null,
@@ -521,7 +525,10 @@ private fun ModelSelectionRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable { onClick() }
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongPress
+            )
             .padding(vertical = Spacing.sm, horizontal = Spacing.lg),
         verticalAlignment = Alignment.CenterVertically
     ) {

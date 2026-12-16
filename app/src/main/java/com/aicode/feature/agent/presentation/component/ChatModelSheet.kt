@@ -72,7 +72,9 @@ internal fun ModelIconButton(
     onSheetDismiss: (() -> Unit)? = null,
     runModelTest: (suspend (AIProviderConfig, String) -> ModelTestResult)? = null,
     /** 长按模型图标跳转设置页「AI 供应商」（模型设置）；null 时长按不响应。 */
-    onOpenModelSettings: (() -> Unit)? = null
+    onOpenModelSettings: (() -> Unit)? = null,
+    /** 模型列表长按进入当前模型元数据编辑页。 */
+    onEditModel: ((AIProviderConfig, String) -> Unit)? = null
 ) {
     var showSheet by remember { mutableStateOf(false) }
     val effectiveShowSheet = showSheet || forceOpenSheet
@@ -107,7 +109,13 @@ internal fun ModelIconButton(
                 showSheet = false
                 onSheetDismiss?.invoke()
             },
-            runModelTest = runModelTest
+            runModelTest = runModelTest,
+            onEditModel = onEditModel?.let { edit ->
+                { provider, model ->
+                    showSheet = false
+                    edit(provider, model)
+                }
+            }
         )
     }
 }
@@ -388,7 +396,8 @@ internal fun ModelSheet(
     modelMetadata: Map<String, ModelMetadata>,
     onSelect: (String, String) -> Unit,
     onDismiss: () -> Unit,
-    runModelTest: (suspend (AIProviderConfig, String) -> ModelTestResult)? = null
+    runModelTest: (suspend (AIProviderConfig, String) -> ModelTestResult)? = null,
+    onEditModel: ((AIProviderConfig, String) -> Unit)? = null
 ) {
     val testScope = rememberCoroutineScope()
     var testingModels by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -404,6 +413,7 @@ internal fun ModelSheet(
         onSelect = onSelect,
         onClear = null,
         onDismiss = onDismiss,
+        onLongPressModel = onEditModel,
         onTestModel = runModelTest?.let { runner ->
             { provider, model ->
                 val key = modelMetadataKey(provider.id, model)
