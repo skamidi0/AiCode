@@ -343,7 +343,7 @@ private fun CompactHeaderIconButton(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                icon = icon,
+                imageVector = icon,
                 contentDescription = contentDescription,
                 tint = tint,
                 modifier = Modifier.size(18.dp)
