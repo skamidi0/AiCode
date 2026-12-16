@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -12,11 +13,15 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import com.aicode.core.ui.AdaptiveModalBottomSheet
+import com.aicode.core.ui.AppSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,11 +37,20 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.aicode.R
 import com.aicode.core.theme.Spacing
 import com.aicode.feature.agent.domain.shizuku.ShizukuState
+import com.aicode.feature.phonecontrol.domain.VendorSettings
 import compose.icons.FeatherIcons
+import compose.icons.feathericons.Activity
+import compose.icons.feathericons.Bell
+import compose.icons.feathericons.Circle
 import compose.icons.feathericons.Download
+import compose.icons.feathericons.Eye
 import compose.icons.feathericons.Folder
+import compose.icons.feathericons.Maximize
 import compose.icons.feathericons.Monitor
 import compose.icons.feathericons.Power
+import compose.icons.feathericons.RefreshCw
+import compose.icons.feathericons.Shield
+import compose.icons.feathericons.Sun
 import compose.icons.feathericons.Terminal
 import compose.icons.feathericons.Zap
 
@@ -53,7 +67,8 @@ internal fun AppPermissionsSection(
     shizukuState: ShizukuState,
     onRequestShizukuPermission: () -> Unit,
     onOpenShizuku: () -> Unit,
-    onRefreshShizuku: () -> Unit
+    onRefreshShizuku: () -> Unit,
+    onOpenPhoneControlAccessibility: () -> Unit
 ) {
     val context = LocalContext.current
 
@@ -100,15 +115,14 @@ internal fun AppPermissionsSection(
                 title = stringResource(R.string.settings_permission_apk_install),
                 subtitle = stringResource(R.string.settings_permission_apk_install_desc),
                 onClick = {
-                    if (!apkInstallAllowed) {
-                        runCatching {
-                            context.startActivity(
-                                Intent(
-                                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                    Uri.parse("package:${context.packageName}")
-                                )
+                    // 授权与否都可进入系统页查看 / 撤销，不再仅未授权时可点（#477）。
+                    runCatching {
+                        context.startActivity(
+                            Intent(
+                                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:${context.packageName}")
                             )
-                        }
+                        )
                     }
                 },
                 trailing = { PermissionStatusText(allowed = apkInstallAllowed) }
@@ -126,6 +140,9 @@ internal fun AppPermissionsSection(
                                 Manifest.permission.WRITE_EXTERNAL_STORAGE
                             )
                         )
+                    } else {
+                        // 已授权：跳应用详情页查看 / 撤销（Android 无公开的存储权限系统页）。
+                        OemAutoStartGuide.openAppDetails(context)
                     }
                 },
                 trailing = { PermissionStatusText(allowed = storageGranted) }
@@ -136,37 +153,10 @@ internal fun AppPermissionsSection(
                 title = stringResource(R.string.settings_permission_battery),
                 subtitle = stringResource(R.string.settings_permission_battery_desc),
                 onClick = {
-                    if (!batteryExempt) {
-                        runCatching {
-                            context.startActivity(
-                                Intent(
-                                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                                    Uri.parse("package:${context.packageName}")
-                                )
-                            )
-                        }
-                    }
+                    // 授权与否都可进入：弹窗 → 电池优化列表 → 应用详情逐级兜底（#477）。
+                    VendorSettings.requestBatteryExempt(context)
                 },
                 trailing = { PermissionStatusText(allowed = batteryExempt) }
-            )
-            SettingsDivider()
-            SettingsRow(
-                icon = FeatherIcons.Monitor,
-                title = stringResource(R.string.settings_permission_overlay),
-                subtitle = stringResource(R.string.settings_permission_overlay_desc),
-                onClick = {
-                    if (!overlayAllowed) {
-                        runCatching {
-                            context.startActivity(
-                                Intent(
-                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                    Uri.parse("package:${context.packageName}")
-                                )
-                            )
-                        }
-                    }
-                },
-                trailing = { PermissionStatusText(allowed = overlayAllowed) }
             )
             SettingsDivider()
             SettingsRow(
@@ -176,10 +166,29 @@ internal fun AppPermissionsSection(
                 onClick = { OemAutoStartGuide.openAutoStartSettings(context) }
             )
             SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Monitor,
+                title = stringResource(R.string.settings_permission_overlay),
+                subtitle = stringResource(R.string.settings_permission_overlay_desc),
+                onClick = {
+                    // 授权与否都可进入悬浮窗管理页查看 / 撤销（#477）。
+                    runCatching {
+                        context.startActivity(
+                            Intent(
+                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:${context.packageName}")
+                            )
+                        )
+                    }
+                },
+                trailing = { PermissionStatusText(allowed = overlayAllowed) }
+            )
+            SettingsDivider()
             val shizukuAction: (() -> Unit)? = when (shizukuState) {
                 ShizukuState.NOT_INSTALLED, ShizukuState.NOT_RUNNING -> onOpenShizuku
                 ShizukuState.PERMISSION_DENIED -> onRequestShizukuPermission
-                ShizukuState.READY -> null
+                // 已就绪：仍可点击进入应用详情查看 / 撤销，不再整行不可点（#477）。
+                ShizukuState.READY -> { { OemAutoStartGuide.openAppDetails(context) } }
             }
             SettingsRow(
                 icon = FeatherIcons.Terminal,
@@ -194,6 +203,13 @@ internal fun AppPermissionsSection(
                     )
                 }
             )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Eye,
+                title = stringResource(R.string.phone_a11y),
+                subtitle = stringResource(R.string.phone_a11y_ai_control),
+                onClick = onOpenPhoneControlAccessibility
+            )
         }
     }
 
@@ -203,6 +219,153 @@ internal fun AppPermissionsSection(
             message = stringResource(R.string.settings_permission_storage_denied_desc),
             onGoToSettings = { OemAutoStartGuide.openAppDetails(context) },
             onDismiss = { showStorageDeniedDialog = false }
+        )
+    }
+}
+
+/**
+ * 「后台运行」二级页：保活、屏幕常亮、Agent 完成通知、实时通知四个开关。
+ * 需要通知权限的开关（保活、提示音、实时通知）开启前先检测并申请通知权限（Android 13+），
+ * 系统不再弹授权框时弹窗引导去系统设置手动开启。
+ */
+@Composable
+internal fun BackgroundRunSection(
+    keepaliveEnabled: Boolean,
+    onToggleKeepalive: (Boolean) -> Unit,
+    screenOnEnabled: Boolean,
+    onToggleScreenOn: (Boolean) -> Unit,
+    agentSoundEnabled: Boolean,
+    onToggleAgentSound: (Boolean) -> Unit,
+    liveNotificationEnabled: Boolean,
+    onToggleLiveNotification: (Boolean) -> Unit,
+    approvalNotificationEnabled: Boolean,
+    onToggleApprovalNotification: (Boolean) -> Unit
+) {
+    val context = LocalContext.current
+    var showNotificationDeniedDialog by remember { mutableStateOf(false) }
+    // 通知权限申请成功后要打开的目标开关回调。
+    var pendingNotificationToggle by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
+    var showNetworkGuide by remember { mutableStateOf(false) }
+
+    // targetSdk 28 在 Android 13+ 上申请通知权限系统不弹框、直接回调 denied，
+    // 此时只能引导用户去系统设置手动开启。
+    val notificationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val pending = pendingNotificationToggle
+        pendingNotificationToggle = null
+        if (granted) {
+            pending?.invoke(true)
+        } else {
+            showNotificationDeniedDialog = true
+        }
+    }
+
+    fun toggleWithNotificationPermission(onToggle: (Boolean) -> Unit, enabled: Boolean) {
+        if (!enabled || notificationsGranted(context)) {
+            onToggle(enabled)
+            return
+        }
+        pendingNotificationToggle = onToggle
+        notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = Spacing.lg)
+            .padding(bottom = Spacing.xl),
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+    ) {
+        SettingsGroup {
+            SettingsRow(
+                icon = FeatherIcons.RefreshCw,
+                title = stringResource(R.string.settings_keepalive_title),
+                subtitle = stringResource(R.string.settings_keepalive_subtitle),
+                trailing = {
+                    AppSwitch(
+                        checked = keepaliveEnabled,
+                        onCheckedChange = { enabled ->
+                            toggleWithNotificationPermission(onToggleKeepalive, enabled)
+                        }
+                    )
+                }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Sun,
+                title = stringResource(R.string.settings_screen_on_title),
+                subtitle = stringResource(R.string.settings_screen_on_subtitle),
+                trailing = {
+                    AppSwitch(
+                        checked = screenOnEnabled,
+                        onCheckedChange = onToggleScreenOn
+                    )
+                }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Bell,
+                title = stringResource(R.string.settings_agent_sound_title),
+                subtitle = stringResource(R.string.settings_agent_sound_subtitle),
+                trailing = {
+                    AppSwitch(
+                        checked = agentSoundEnabled,
+                        onCheckedChange = { enabled ->
+                            toggleWithNotificationPermission(onToggleAgentSound, enabled)
+                        }
+                    )
+                }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Activity,
+                title = stringResource(R.string.settings_live_notification_title),
+                subtitle = stringResource(R.string.settings_live_notification_subtitle),
+                trailing = {
+                    AppSwitch(
+                        checked = liveNotificationEnabled,
+                        onCheckedChange = { enabled ->
+                            toggleWithNotificationPermission(onToggleLiveNotification, enabled)
+                        }
+                    )
+                }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Shield,
+                title = stringResource(R.string.settings_approval_notification_title),
+                subtitle = stringResource(R.string.settings_approval_notification_subtitle),
+                trailing = {
+                    AppSwitch(
+                        checked = approvalNotificationEnabled,
+                        onCheckedChange = { enabled ->
+                            toggleWithNotificationPermission(onToggleApprovalNotification, enabled)
+                        }
+                    )
+                }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Zap,
+                title = stringResource(R.string.settings_network_guide_title),
+                subtitle = stringResource(R.string.settings_network_guide_subtitle),
+                onClick = { showNetworkGuide = true }
+            )
+        }
+    }
+
+    if (showNetworkGuide) {
+        NetworkGuideSheet(onDismiss = { showNetworkGuide = false })
+    }
+
+    if (showNotificationDeniedDialog) {
+        PermissionDeniedDialog(
+            title = stringResource(R.string.settings_permission_notification_title),
+            message = stringResource(R.string.settings_permission_notification_denied_desc),
+            onGoToSettings = { OemAutoStartGuide.openAppDetails(context) },
+            onDismiss = { showNotificationDeniedDialog = false }
         )
     }
 }
@@ -255,6 +418,12 @@ private fun PermissionDeniedDialog(
     )
 }
 
+/** Android 13+ 需通知权限；更低版本无需。 */
+private fun notificationsGranted(context: android.content.Context): Boolean =
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+        PackageManager.PERMISSION_GRANTED
+
 /** 系统是否还会为权限弹授权框（false 且未授予即永久拒绝）。 */
 private fun shouldShowRationale(context: android.content.Context, permission: String): Boolean =
     (context as? android.app.Activity)?.shouldShowRequestPermissionRationale(permission) ?: false
@@ -278,4 +447,46 @@ private fun checkStorageGranted(context: android.content.Context): Boolean =
 private fun isIgnoringBatteryOptimizations(context: android.content.Context): Boolean {
     val pm = context.getSystemService(android.content.Context.POWER_SERVICE) as PowerManager
     return pm.isIgnoringBatteryOptimizations(context.packageName)
+}
+
+/** 「后台断网排查」指引：列出保活三件事与常见品牌的后台/省电设置路径。 */
+@Composable
+@OptIn(ExperimentalMaterial3Api::class)
+private fun NetworkGuideSheet(onDismiss: () -> Unit) {
+    AdaptiveModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = Spacing.lg)
+                .padding(bottom = Spacing.xl),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+        ) {
+            Text(
+                text = stringResource(R.string.settings_network_guide_title),
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                text = stringResource(R.string.settings_network_guide_intro),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            listOf(
+                R.string.settings_network_guide_step_keepalive,
+                R.string.settings_network_guide_step_lock,
+                R.string.settings_network_guide_step_battery,
+                R.string.settings_network_guide_brand_huawei,
+                R.string.settings_network_guide_brand_xiaomi,
+                R.string.settings_network_guide_brand_oppo,
+                R.string.settings_network_guide_brand_vivo,
+                R.string.settings_network_guide_brand_samsung,
+                R.string.settings_network_guide_more
+            ).forEach { res ->
+                Text(
+                    text = stringResource(res),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        }
+    }
 }

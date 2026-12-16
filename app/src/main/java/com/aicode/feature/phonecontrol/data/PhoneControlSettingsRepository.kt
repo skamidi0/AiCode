@@ -60,6 +60,8 @@ class PhoneControlSettingsRepository @Inject constructor(
         val UNLOCK_OWN_APP = booleanPreferencesKey("unlock_own_app")
         val OVERLAY_IDLE_OPACITY = floatPreferencesKey("overlay_idle_opacity")
         val OVERLAY_BALL_SIZE = intPreferencesKey("overlay_ball_size_dp")
+        val OVERLAY_AUTO_COLLAPSE = booleanPreferencesKey("overlay_auto_collapse")
+        val OVERLAY_RETURN_AFTER_DONE = booleanPreferencesKey("overlay_return_after_done")
         val CONFIRM_SENSITIVE = booleanPreferencesKey("confirm_sensitive")
         val GRANT_METHOD = stringPreferencesKey("phone_control_grant_method")
         val RECENT_ACTIONS = stringPreferencesKey("recent_actions")
@@ -92,7 +94,9 @@ class PhoneControlSettingsRepository @Inject constructor(
                 idleOpacity = (prefs[OVERLAY_IDLE_OPACITY] ?: OverlayPrefs.DEFAULT_IDLE_OPACITY)
                     .coerceIn(OverlayPrefs.MIN_OPACITY, OverlayPrefs.MAX_OPACITY),
                 ballSizeDp = (prefs[OVERLAY_BALL_SIZE] ?: OverlayPrefs.DEFAULT_BALL_SIZE_DP)
-                    .coerceIn(OverlayPrefs.MIN_BALL_SIZE_DP, OverlayPrefs.MAX_BALL_SIZE_DP)
+                    .coerceIn(OverlayPrefs.MIN_BALL_SIZE_DP, OverlayPrefs.MAX_BALL_SIZE_DP),
+                autoCollapse = prefs[OVERLAY_AUTO_COLLAPSE] ?: true,
+                returnAfterDone = prefs[OVERLAY_RETURN_AFTER_DONE] ?: false
             )
         )
     }
@@ -173,6 +177,8 @@ class PhoneControlSettingsRepository @Inject constructor(
             it[OVERLAY_IDLE_OPACITY] = overlay.idleOpacity.coerceIn(OverlayPrefs.MIN_OPACITY, OverlayPrefs.MAX_OPACITY)
             it[OVERLAY_BALL_SIZE] = overlay.ballSizeDp
                 .coerceIn(OverlayPrefs.MIN_BALL_SIZE_DP, OverlayPrefs.MAX_BALL_SIZE_DP)
+            it[OVERLAY_AUTO_COLLAPSE] = overlay.autoCollapse
+            it[OVERLAY_RETURN_AFTER_DONE] = overlay.returnAfterDone
         }
     }
 

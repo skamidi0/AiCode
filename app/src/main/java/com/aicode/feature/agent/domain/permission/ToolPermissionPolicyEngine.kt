@@ -1,10 +1,13 @@
 package com.aicode.feature.agent.domain.permission
 
 import android.content.Context
+import android.provider.Settings
 import com.aicode.R
 import dagger.hilt.android.qualifiers.ApplicationContext
 import com.aicode.feature.agent.domain.tool.AgentTool
 import com.aicode.feature.agent.domain.tool.ToolCapability
+import com.aicode.feature.phonecontrol.data.ConfirmMode
+import com.aicode.feature.phonecontrol.data.PhoneControlSettingsRepository
 import com.aicode.feature.settings.data.repository.ToolSafetySettingsRepository
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
@@ -31,14 +34,29 @@ import javax.inject.Singleton
 class ToolPermissionPolicyEngine @Inject constructor(
     private val rulesRepo: PermissionRulesRepository,
     private val toolSafetySettings: ToolSafetySettingsRepository,
+    private val phoneControlSettings: PhoneControlSettingsRepository,
     @param:ApplicationContext private val appContext: Context
 ) {
-    private companion object {
+    companion object {
         /** 以 `command` 参数承载 shell 命令、按命令前缀做指令级匹配的工具。 */
         val SHELL_TOOLS = setOf("Bash", SHIZUKU_TOOL)
 
         /** Shizuku 工具：以 adb shell 身份直接操作宿主 Android 系统，按高危处理（一律弹窗、不可记忆）。 */
         const val SHIZUKU_TOOL = "Shizuku"
+
+        /** 手机控制工具：读屏/点击/打开应用（无障碍），属超高危险指令，按手机控制「确认方式」设置裁决。 */
+        const val PHONE_CONTROL_TOOL = "PhoneControl"
+
+        /** 手机控制动作携带的目标应用参数名，用于比对「不碰」名单。 */
+        private const val PHONE_CONTROL_PACKAGE_ARG = "package_name"
+
+        /** 手机控制任务级免确认（ConfirmMode.TASK）最多同时记录的已确认任务数，超出按 LRU 淘汰。 */
+        private const val MAX_CONFIRMED_PHONE_TASKS = 64
+
+        /** 手机控制只读/导航动作：不写界面、不跨应用，会话内自动放行，不触发授权弹窗。 */
+        private val PHONE_CONTROL_READONLY_ACTIONS = setOf(
+            "read_screen", "list_apps", "key_event"
+        )
 
         /**
          * 合并后的终端会话工具：其 `start` 动作承载 shell 命令，需走指令级前缀匹配；
@@ -126,11 +144,17 @@ class ToolPermissionPolicyEngine @Inject constructor(
         val askTitle: String? = null
     )
 
+    /** 手机控制「本任务免确认」已确认任务集合（访问序 LRU，超出上限淘汰最久未用条目）。 */
+    private val confirmedPhoneTasks = object : LinkedHashMap<String, Unit>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Unit>): Boolean =
+            size > MAX_CONFIRMED_PHONE_TASKS
+    }
+
     fun captureProject(workspacePath: String): PermissionRulesRepository.ProjectContext =
         rulesRepo.captureProject(workspacePath)
 
     suspend fun evaluate(tool: AgentTool?, toolName: String, args: Map<String, JsonElement>, mode: com.aicode.feature.agent.domain.model.AgentMode): EvalResult =
-        evaluate(tool, toolName, args, mode, null)
+        evaluate(tool, toolName, args, mode, null, null)
 
     suspend fun evaluate(
         tool: AgentTool?,
@@ -138,10 +162,23 @@ class ToolPermissionPolicyEngine @Inject constructor(
         args: Map<String, JsonElement>,
         mode: com.aicode.feature.agent.domain.model.AgentMode,
         project: PermissionRulesRepository.ProjectContext?
+    ): EvalResult = evaluate(tool, toolName, args, mode, project, null)
+
+    suspend fun evaluate(
+        tool: AgentTool?,
+        toolName: String,
+        args: Map<String, JsonElement>,
+        mode: com.aicode.feature.agent.domain.model.AgentMode,
+        project: PermissionRulesRepository.ProjectContext?,
+        taskKey: String?
     ): EvalResult {
         val capabilities = tool?.effectiveCapabilities(args).orEmpty()
         if (mode == com.aicode.feature.agent.domain.model.AgentMode.PLAN && isDangerousTool(toolName, args, capabilities)) {
             return EvalResult(Verdict.DENY, emptyList(), denyReason = appContext.getString(R.string.tool_plan_mode_denied))
+        }
+
+        if (toolName == PHONE_CONTROL_TOOL) {
+            return evaluatePhoneControl(args, taskKey)
         }
 
         if (mode == com.aicode.feature.agent.domain.model.AgentMode.AUTO) {
@@ -208,6 +245,75 @@ class ToolPermissionPolicyEngine @Inject constructor(
     private suspend fun loadRules(project: PermissionRulesRepository.ProjectContext?): List<PermissionRule> =
         if (project == null) rulesRepo.loadEffectiveForCurrentProject()
         else rulesRepo.loadEffectiveForProject(project)
+
+    /** 是否已授予悬浮窗权限（可拆出以便测试覆盖）。 */
+    open fun isOverlayPermissionGranted(): Boolean = Settings.canDrawOverlays(appContext)
+
+    /**
+     * 手机控制分支裁决：先走「不碰」名单安全底线，再按「确认方式」设置决定放行 / 询问。
+     */
+    private suspend fun evaluatePhoneControl(args: Map<String, JsonElement>, taskKey: String?): EvalResult {
+        val settings = phoneControlSettings.currentSettings()
+        if (!settings.enabled) {
+            return EvalResult(
+                Verdict.DENY,
+                emptyList(),
+                denyReason = appContext.getString(R.string.phone_control_disabled_reason)
+            )
+        }
+        val action = (args["action"] as? JsonPrimitive)?.content?.trim()?.lowercase().orEmpty()
+        if (action in PHONE_CONTROL_READONLY_ACTIONS) {
+            return EvalResult(Verdict.ALLOW, emptyList())
+        }
+        val targetPackage = (args[PHONE_CONTROL_PACKAGE_ARG] as? JsonPrimitive)?.content?.trim().orEmpty()
+        if (targetPackage.isNotEmpty() && targetPackage in settings.denyPackages) {
+            return EvalResult(
+                Verdict.DENY,
+                emptyList(),
+                denyReason = appContext.getString(R.string.phone_permission_deny_package)
+            )
+        }
+        return when (settings.confirmMode) {
+            ConfirmMode.ALWAYS -> EvalResult(Verdict.ALLOW, emptyList())
+            ConfirmMode.TASK -> {
+                if (taskKey != null && isPhoneControlTaskConfirmed(taskKey)) {
+                    return EvalResult(Verdict.ALLOW, emptyList())
+                }
+                askPhoneControl()
+            }
+            ConfirmMode.ASK -> askPhoneControl()
+        }
+    }
+
+    /** 手机控制待确认（需悬浮窗入口，且因超高危险不可「始终允许」）。 */
+    private fun askPhoneControl(): EvalResult {
+        if (!isOverlayPermissionGranted()) {
+            return EvalResult(
+                Verdict.DENY,
+                emptyList(),
+                denyReason = appContext.getString(R.string.tool_phone_control_overlay_permission_reason)
+            )
+        }
+        return EvalResult(
+            Verdict.ASK,
+            emptyList(),
+            rememberDisabledReason = appContext.getString(R.string.tool_shizuku_confirmation_reason)
+        )
+    }
+
+    /** 该任务是否已在手机控制「本任务免确认」下确认过。 */
+    private fun isPhoneControlTaskConfirmed(taskKey: String): Boolean =
+        synchronized(confirmedPhoneTasks) { confirmedPhoneTasks.containsKey(taskKey) }
+
+    /** 标记一次任务内手机控制已经用户确认：同一任务后续调用按「本任务免确认」放行。 */
+    fun markPhoneControlTaskConfirmed(taskKey: String) {
+        synchronized(confirmedPhoneTasks) { confirmedPhoneTasks[taskKey] = Unit }
+    }
+
+    /** 清除某任务的手机控制确认记录（任务结束/取消时调用）。 */
+    fun clearPhoneControlTask(taskKey: String) {
+        synchronized(confirmedPhoneTasks) { confirmedPhoneTasks.remove(taskKey) }
+    }
 
     private fun isDangerousTool(toolName: String, args: Map<String, JsonElement>, capabilities: Set<ToolCapability>): Boolean {
         val dangerousCapabilities = setOf(

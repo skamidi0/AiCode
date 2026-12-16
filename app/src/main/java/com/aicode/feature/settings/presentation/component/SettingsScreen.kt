@@ -99,6 +99,11 @@ import com.aicode.feature.settings.data.repository.BackgroundSettingsRepository
 import com.aicode.feature.settings.domain.model.AIProviderConfig
 import com.aicode.feature.settings.domain.model.ModelMetadata
 import com.aicode.feature.settings.presentation.SettingsViewModel
+import com.aicode.feature.phonecontrol.presentation.AccessibilityGrantScreen
+import com.aicode.feature.phonecontrol.presentation.AppRulesScreen
+import com.aicode.feature.phonecontrol.presentation.PhoneControlScreen
+import com.aicode.feature.phonecontrol.presentation.PhoneControlViewModel
+import com.aicode.feature.phonecontrol.presentation.UnlockScreen
 import com.aicode.feature.settings.presentation.MemoryViewModel
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.aicode.feature.settings.presentation.ShizukuViewModel
@@ -232,6 +237,11 @@ internal enum class SettingsSection(@param:StringRes val titleRes: Int) {
     Log(R.string.settings_log),
     Permissions(R.string.settings_permissions),
     AppPermissions(R.string.settings_app_permissions),
+    BackgroundRun(R.string.settings_category_background),
+    PhoneControl(R.string.phone_control_title),
+    PhoneControlAccessibilityGrant(R.string.a11y_grant_title),
+    PhoneControlUnlock(R.string.phone_unlock),
+    PhoneControlAppRules(R.string.phone_app_rules),
     RemoteServers(R.string.settings_remote_servers),
     Unpack(R.string.settings_unpack),
     Reverse(R.string.settings_reverse),
@@ -268,6 +278,10 @@ private fun SettingsSection.depth(): Int = when (this) {
     SettingsSection.PluginDevDetail,
     SettingsSection.ContainerDownloads,
     SettingsSection.Log -> 2
+    SettingsSection.PhoneControl -> 2
+    SettingsSection.PhoneControlAccessibilityGrant,
+    SettingsSection.PhoneControlUnlock,
+    SettingsSection.PhoneControlAppRules -> 3
     else -> 1
 }
 
@@ -320,6 +334,11 @@ fun SettingsScreen(
     val projectRules by viewModel.projectRules.collectAsStateWithLifecycle()
     val currentProjectName by viewModel.currentProjectName.collectAsStateWithLifecycle()
     val disableSafetyInterception by viewModel.disableSafetyInterception.collectAsStateWithLifecycle()
+    val keepaliveEnabled by viewModel.keepaliveEnabled.collectAsStateWithLifecycle()
+    val screenOnEnabled by viewModel.screenOnEnabled.collectAsStateWithLifecycle()
+    val agentSoundEnabled by viewModel.agentSoundEnabled.collectAsStateWithLifecycle()
+    val liveNotificationEnabled by viewModel.liveNotificationEnabled.collectAsStateWithLifecycle()
+    val approvalNotificationEnabled by viewModel.approvalNotificationEnabled.collectAsStateWithLifecycle()
     val autoRemoveStaleModels by viewModel.autoRemoveStaleModels.collectAsStateWithLifecycle()
     val startupSessionMode by viewModel.startupSessionMode.collectAsStateWithLifecycle()
     val firstByteTimeoutSec by viewModel.firstByteTimeoutSec.collectAsStateWithLifecycle()
@@ -399,6 +418,7 @@ fun SettingsScreen(
         )
     }
     var logReturnSection by remember { mutableStateOf(SettingsSection.Menu) }
+    var phoneControlGrantReturn by remember { mutableStateOf(SettingsSection.PhoneControl) }
     // 各列表页的多选状态：顶栏「多选」开关在本页 Scaffold 里，所以状态必须提到这里统一持有。
     // 用普通 map（非 snapshot）新建容器，避免在组合期写快照状态；Compose 状态在 ListSelectionState 内部。
     val listSelections = remember { mutableMapOf<SettingsSection, ListSelectionState>() }
@@ -663,6 +683,10 @@ fun SettingsScreen(
         SettingsSection.SessionDetail -> SettingsSection.SessionManagement
         SettingsSection.PluginPage -> if (expanded) null else SettingsSection.Menu
         SettingsSection.ContainerDownloads -> SettingsSection.Container
+        SettingsSection.PhoneControl -> if (expanded) null else SettingsSection.Menu
+        SettingsSection.PhoneControlAccessibilityGrant -> phoneControlGrantReturn
+        SettingsSection.PhoneControlUnlock -> SettingsSection.PhoneControl
+        SettingsSection.PhoneControlAppRules -> SettingsSection.PhoneControl
         else -> if (expanded) null else SettingsSection.Menu
     }
 
@@ -1811,9 +1835,62 @@ fun SettingsScreen(
                         shizukuState = shizukuState,
                         onRequestShizukuPermission = { shizukuViewModel.requestPermission() },
                         onOpenShizuku = { shizukuViewModel.openShizukuApp() },
-                        onRefreshShizuku = { shizukuViewModel.refresh() }
+                        onRefreshShizuku = { shizukuViewModel.refresh() },
+                        onOpenPhoneControlAccessibility = {
+                            phoneControlGrantReturn = SettingsSection.AppPermissions
+                            section = SettingsSection.PhoneControlAccessibilityGrant
+                        }
                     )
                 }
+                SettingsSection.PhoneControl -> {
+                    val phoneControlViewModel: PhoneControlViewModel =
+                        androidx.hilt.navigation.compose.hiltViewModel()
+                    PhoneControlScreen(
+                        viewModel = phoneControlViewModel,
+                        onOpenAccessibilityGrant = {
+                            phoneControlGrantReturn = SettingsSection.PhoneControl
+                            section = SettingsSection.PhoneControlAccessibilityGrant
+                        },
+                        onOpenUnlock = { section = SettingsSection.PhoneControlUnlock },
+                        onOpenAppRules = { section = SettingsSection.PhoneControlAppRules }
+                    )
+                }
+                SettingsSection.PhoneControlAccessibilityGrant -> {
+                    val phoneControlViewModel: PhoneControlViewModel =
+                        androidx.hilt.navigation.compose.hiltViewModel()
+                    AccessibilityGrantScreen(
+                        viewModel = phoneControlViewModel,
+                        onBack = { section = phoneControlGrantReturn }
+                    )
+                }
+                SettingsSection.PhoneControlUnlock -> {
+                    val phoneControlViewModel: PhoneControlViewModel =
+                        androidx.hilt.navigation.compose.hiltViewModel()
+                    UnlockScreen(
+                        viewModel = phoneControlViewModel,
+                        onBack = { section = SettingsSection.PhoneControl }
+                    )
+                }
+                SettingsSection.PhoneControlAppRules -> {
+                    val phoneControlViewModel: PhoneControlViewModel =
+                        androidx.hilt.navigation.compose.hiltViewModel()
+                    AppRulesScreen(
+                        viewModel = phoneControlViewModel,
+                        onBack = { section = SettingsSection.PhoneControl }
+                    )
+                }
+                SettingsSection.BackgroundRun -> BackgroundRunSection(
+                    keepaliveEnabled = keepaliveEnabled,
+                    onToggleKeepalive = { viewModel.setKeepaliveEnabled(it) },
+                    screenOnEnabled = screenOnEnabled,
+                    onToggleScreenOn = { viewModel.setScreenOnEnabled(it) },
+                    agentSoundEnabled = agentSoundEnabled,
+                    onToggleAgentSound = { viewModel.setAgentSoundEnabled(it) },
+                    liveNotificationEnabled = liveNotificationEnabled,
+                    onToggleLiveNotification = { viewModel.setLiveNotificationEnabled(it) },
+                    approvalNotificationEnabled = approvalNotificationEnabled,
+                    onToggleApprovalNotification = { viewModel.setApprovalNotificationEnabled(it) }
+                )
                 SettingsSection.Teams -> {
                     val teamsViewModel: TeamsViewModel =
                         androidx.hilt.navigation.compose.hiltViewModel()
@@ -2756,6 +2833,18 @@ internal fun SettingsMenu(
                 icon = FeatherIcons.Shield,
                 title = stringResource(SettingsSection.AppPermissions.titleRes),
                 onClick = { onOpen(SettingsSection.AppPermissions) }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.RefreshCw,
+                title = stringResource(SettingsSection.BackgroundRun.titleRes),
+                onClick = { onOpen(SettingsSection.BackgroundRun) }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Zap,
+                title = stringResource(R.string.phone_control_title),
+                onClick = { onOpen(SettingsSection.PhoneControl) }
             )
             SettingsDivider()
             PluginSettingsRows(pluginPages, PluginUiSlots.SETTINGS_PERMISSIONS, pluginLanguageTag, onOpenPluginPage)

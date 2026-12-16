@@ -52,12 +52,16 @@ data class PhoneUnlocks(
         get() = listOf(systemPages, secretFields, ownApp).count { it }
 }
 
-/** 审批悬浮窗配置。 */
+/** 悬浮窗配置：左侧保留 Agent 审批/进度球兼容字段，右侧为手机控制悬浮条配置。 */
 data class OverlayPrefs(
     /** 闲置时不透明度（0.3~1，默认 0.7）。 */
     val idleOpacity: Float = DEFAULT_IDLE_OPACITY,
     /** 悬浮球图标边长（dp，默认 48）。 */
-    val ballSizeDp: Int = DEFAULT_BALL_SIZE_DP
+    val ballSizeDp: Int = DEFAULT_BALL_SIZE_DP,
+    /** 闲置时自动收起成小球（默认开启）。 */
+    val autoCollapse: Boolean = true,
+    /** 完成后返回本应用（默认关闭）。 */
+    val returnAfterDone: Boolean = false
 ) {
     companion object {
         const val DEFAULT_IDLE_OPACITY = 0.7f

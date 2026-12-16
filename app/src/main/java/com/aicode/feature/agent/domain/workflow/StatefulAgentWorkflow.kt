@@ -726,6 +726,9 @@ class StatefulAgentWorkflow @Inject constructor(
     }.onCompletion { cause ->
         runCatching { runProvider?.close() }
         if (!hookStarted || hookSessionId == null) return@onCompletion
+        if (hookRunId.isNotEmpty()) {
+            policyEngine.clearPhoneControlTask(hookRunId)
+        }
         val status = when {
             hookCompleted -> if (hookTerminalError) "error" else "success"
             cause is CancellationException -> "cancelled"
@@ -1888,7 +1891,7 @@ class StatefulAgentWorkflow @Inject constructor(
             }
         }
 
-        val eval = policyEngine.evaluate(tool, tool.name, arguments, mode)
+        val eval = policyEngine.evaluate(tool, tool.name, arguments, mode, null, runId)
         if (eval.verdict == ToolPermissionPolicyEngine.Verdict.DENY) {
             val reason = eval.denyReason ?: "该工具被项目安全规则策略禁止执行"
             val code = if (mode == AgentMode.PLAN) "PLAN_MODE_REJECTED" else "SYSTEM_DENIED"
@@ -1936,10 +1939,18 @@ class StatefulAgentWorkflow @Inject constructor(
                 )
                 when (permissionManager.awaitApproval(request)) {
                     PermissionChoice.REJECT -> PermissionCheckResult(false, "用户拒绝执行该工具", "USER_REJECTED")
-                    PermissionChoice.ONCE -> PermissionCheckResult(true)
+                    PermissionChoice.ONCE -> {
+                        if (tool.name == ToolPermissionPolicyEngine.PHONE_CONTROL_TOOL) {
+                            policyEngine.markPhoneControlTaskConfirmed(runId)
+                        }
+                        PermissionCheckResult(true)
+                    }
                     PermissionChoice.ALWAYS -> {
                         if (eval.rememberablePatterns.isNotEmpty()) {
                             policyEngine.remember(tool.name, eval.rememberablePatterns, PermissionScope.PROJECT)
+                        }
+                        if (tool.name == ToolPermissionPolicyEngine.PHONE_CONTROL_TOOL) {
+                            policyEngine.markPhoneControlTaskConfirmed(runId)
                         }
                         PermissionCheckResult(true)
                     }

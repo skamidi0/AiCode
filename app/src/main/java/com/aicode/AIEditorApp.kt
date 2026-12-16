@@ -13,6 +13,7 @@ import android.os.Process
 import androidx.work.Configuration
 import androidx.hilt.work.HiltWorkerFactory
 import com.aicode.core.net.AppProxy
+import com.aicode.core.ui.overlay.OverlayApprovalService
 import com.aicode.core.ui.ThumbnailCache
 import com.aicode.core.util.AILogger
 import com.aicode.core.util.FileLogger
@@ -35,6 +36,7 @@ import com.aicode.feature.plugin.runtime.PluginExecutionBackendRegistrar
 import com.aicode.feature.plugin.runtime.PluginHookDispatcher
 import com.aicode.feature.plugin.runtime.PluginToolManager
 import com.aicode.feature.plugin.runtime.PluginWorkflowRegistrar
+import com.aicode.feature.phonecontrol.data.PhoneControlSettingsRepository
 import com.aicode.feature.settings.data.repository.KeepaliveSettingsRepository
 import com.aicode.feature.settings.data.repository.LanguageSettingsRepository
 import com.aicode.feature.settings.data.repository.LogSettingsRepository
@@ -215,6 +217,10 @@ class AIEditorApp : Application(), Configuration.Provider {
     /** 后台保活开关持久化。 */
     @Inject
     lateinit var keepaliveSettings: KeepaliveSettingsRepository
+
+    /** 手机控制设置：控制确认悬浮窗服务的启停。 */
+    @Inject
+    lateinit var phoneControlSettings: PhoneControlSettingsRepository
 
     /** WorkManager Worker 工厂：使 @HiltWorker（KeepaliveWorker）能注入依赖。 */
     @Inject
@@ -582,6 +588,24 @@ class AIEditorApp : Application(), Configuration.Provider {
         }
         // 连接已配置的 MCP server，把其工具注册进 ToolRegistry（内部自有 scope，失败不影响启动）。
         mcpManager.start()
+        // 手机控制确认悬浮窗服务：仅手机控制开启时运行。
+        appScope.launch {
+            var lastEnabled: Boolean? = null
+            phoneControlSettings.settingsFlow.collect { settings ->
+                if (settings.enabled == lastEnabled) return@collect
+                lastEnabled = settings.enabled
+                val intent = Intent(this@AIEditorApp, OverlayApprovalService::class.java)
+                if (settings.enabled) {
+                    runCatching { startForegroundService(intent) }
+                        .onFailure {
+                            FileLogger.w(TAG, "启动手机控制确认服务失败", it)
+                            lastEnabled = null
+                        }
+                } else {
+                    stopService(intent)
+                }
+            }
+        }
         // 插件 AI 工具：设备支持 JS 运行时后，把生效插件声明的工具注册进同一个 ToolRegistry。
         pluginToolManager.start(appScope)
         // 插件启动事件：声明 app.started 的插件在此拉起进程；runtime.resident 的进程不参与空闲回收。

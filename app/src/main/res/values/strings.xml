@@ -2710,4 +2710,7 @@
         <string name="unlock_subtitle">让 AI 去做默认由你来做的事</string>
         <string name="unlock_system">系统设置</string>
         <string name="unlock_system_desc">含权限页、安装器、安全中心、通知栏</string>
-    </resources>
+        <string name="overlay_approval_notification">手机控制操作待确认</string>
+    <string name="overlay_service_running">手机控制确认服务运行中</string>
+    <string name="tool_phone_control_overlay_permission_reason">手机控制需悬浮窗权限才能确认。请到系统设置 → 应用 → SKML → 显示在其他应用上层，开启后重试。</string>
+</resources>

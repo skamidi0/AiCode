@@ -49,6 +49,7 @@ import com.aicode.feature.dexforge.tool.DexForgeControlTool
 import com.aicode.feature.dexforge.tool.DexForgeTool
 import com.aicode.feature.agent.domain.tool.unpack.UnpackApkTool
 import com.aicode.feature.agent.domain.tool.unpack.UnpackDiagnoseTool
+import com.aicode.feature.agent.domain.tool.shizuku.PhoneControlTool
 import com.aicode.feature.agent.domain.tool.shizuku.ShizukuTool
 import com.aicode.feature.agent.domain.tool.skill.LoadSkillTool
 import com.aicode.feature.agent.domain.tool.question.AskUserQuestionTool
@@ -387,6 +388,7 @@ object AgentModule {
         generateImageTool: GenerateImageTool,
         executeCommandTool: ExecuteCommandTool,
         shizukuTool: ShizukuTool,
+        phoneControlTool: PhoneControlTool,
         unpackApkTool: UnpackApkTool,
         dexForgeTool: DexForgeTool,
         dexForgeControlTool: DexForgeControlTool,
@@ -423,6 +425,7 @@ object AgentModule {
             register("generateImage", generateImageTool)
             register("Bash", executeCommandTool)
             register("Shizuku", shizukuTool)
+            register("PhoneControl", phoneControlTool)
             register("UnpackApk", unpackApkTool)
             register("DexForgeDump", dexForgeTool)
             register("DexForgeControl", dexForgeControlTool)

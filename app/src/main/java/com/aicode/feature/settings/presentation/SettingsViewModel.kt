@@ -95,6 +95,11 @@ import com.aicode.feature.settings.data.repository.ProxySettingsRepository
 import com.aicode.feature.settings.data.repository.StartupSessionMode
 import com.aicode.feature.settings.data.repository.ThemeSettingsRepository
 import com.aicode.feature.settings.data.repository.ToolSafetySettingsRepository
+import com.aicode.feature.settings.data.repository.AgentSoundSettingsRepository
+import com.aicode.feature.settings.data.repository.ApprovalNotificationSettingsRepository
+import com.aicode.feature.settings.data.repository.KeepaliveSettingsRepository
+import com.aicode.feature.settings.data.repository.LiveNotificationSettingsRepository
+import com.aicode.feature.settings.data.repository.ScreenOnSettingsRepository
 import com.aicode.feature.settings.data.repository.BackgroundSettingsRepository
 import com.aicode.feature.settings.data.repository.ImageGenModelSettingsRepository
 import com.aicode.feature.settings.data.repository.VisionModelSettingsRepository
@@ -377,6 +382,11 @@ class SettingsViewModel @Inject constructor(
     private val logSettingsRepository: LogSettingsRepository,
     private val themeSettingsRepository: ThemeSettingsRepository,
     private val backgroundSettingsRepository: BackgroundSettingsRepository,
+    private val keepaliveSettingsRepository: KeepaliveSettingsRepository,
+    private val screenOnSettingsRepository: ScreenOnSettingsRepository,
+    private val agentSoundSettingsRepository: AgentSoundSettingsRepository,
+    private val liveNotificationSettingsRepository: LiveNotificationSettingsRepository,
+    private val approvalNotificationSettingsRepository: ApprovalNotificationSettingsRepository,
     private val generalSettingsRepository: GeneralSettingsRepository,
     private val languageSettingsRepository: LanguageSettingsRepository,
     private val mcpConfigRepository: McpConfigRepository,
@@ -573,6 +583,21 @@ class SettingsViewModel @Inject constructor(
 
     /** 更新包下载协程；重试前先顶掉上一个，避免两路并发写同一状态。 */
     private var apkDownloadJob: Job? = null
+
+    private val _keepaliveEnabled = MutableStateFlow(false)
+    val keepaliveEnabled: StateFlow<Boolean> = _keepaliveEnabled.asStateFlow()
+
+    private val _screenOnEnabled = MutableStateFlow(false)
+    val screenOnEnabled: StateFlow<Boolean> = _screenOnEnabled.asStateFlow()
+
+    private val _agentSoundEnabled = MutableStateFlow(false)
+    val agentSoundEnabled: StateFlow<Boolean> = _agentSoundEnabled.asStateFlow()
+
+    private val _liveNotificationEnabled = MutableStateFlow(false)
+    val liveNotificationEnabled: StateFlow<Boolean> = _liveNotificationEnabled.asStateFlow()
+
+    private val _approvalNotificationEnabled = MutableStateFlow(false)
+    val approvalNotificationEnabled: StateFlow<Boolean> = _approvalNotificationEnabled.asStateFlow()
 
     private val _autoRemoveStaleModels = MutableStateFlow(true)
     val autoRemoveStaleModels: StateFlow<Boolean> = _autoRemoveStaleModels.asStateFlow()
@@ -996,6 +1021,36 @@ class SettingsViewModel @Inject constructor(
             launch {
                 logSettingsRepository.levelFlow.collectLatest {
                     _logLevel.value = it
+                }
+            }
+
+            launch {
+                keepaliveSettingsRepository.enabledFlow.collectLatest {
+                    _keepaliveEnabled.value = it
+                }
+            }
+
+            launch {
+                screenOnSettingsRepository.enabledFlow.collectLatest {
+                    _screenOnEnabled.value = it
+                }
+            }
+
+            launch {
+                agentSoundSettingsRepository.enabledFlow.collectLatest {
+                    _agentSoundEnabled.value = it
+                }
+            }
+
+            launch {
+                liveNotificationSettingsRepository.enabledFlow.collectLatest {
+                    _liveNotificationEnabled.value = it
+                }
+            }
+
+            launch {
+                approvalNotificationSettingsRepository.enabledFlow.collectLatest {
+                    _approvalNotificationEnabled.value = it
                 }
             }
 
@@ -2623,6 +2678,36 @@ class SettingsViewModel @Inject constructor(
             totalLines = lines,
             shownLines = lines
         )
+    }
+
+    fun setKeepaliveEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            keepaliveSettingsRepository.setEnabled(enabled)
+        }
+    }
+
+    fun setScreenOnEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            screenOnSettingsRepository.setEnabled(enabled)
+        }
+    }
+
+    fun setAgentSoundEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            agentSoundSettingsRepository.setEnabled(enabled)
+        }
+    }
+
+    fun setLiveNotificationEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            liveNotificationSettingsRepository.setEnabled(enabled)
+        }
+    }
+
+    fun setApprovalNotificationEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            approvalNotificationSettingsRepository.setEnabled(enabled)
+        }
     }
 
     /** 拉取模型成功后是否自动移除远端已不存在的本地模型。 */
