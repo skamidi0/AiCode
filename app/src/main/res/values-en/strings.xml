@@ -404,7 +404,7 @@
     <string name="settings_permission_battery">Ignore battery optimization</string>
     <string name="settings_permission_battery_desc">Keep running in background to reduce process kill</string>
     <string name="settings_permission_overlay">Display over other apps</string>
-    <string name="settings_permission_overlay_desc">Allow this app to display content above other apps</string>
+    <string name="settings_permission_overlay_desc">Allow content above other apps (plugin overlays, phone-control bar)</string>
     <string name="settings_autostart_title">Auto-start management</string>
     <string name="settings_autostart_subtitle">Allow the system to restart the app in background</string>
     <string name="settings_permission_granted">Allowed</string>

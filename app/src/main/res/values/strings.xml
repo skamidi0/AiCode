@@ -405,7 +405,7 @@
     <string name="settings_permission_battery">忽略电池优化</string>
     <string name="settings_permission_battery_desc">允许后台持续运行，减少被杀</string>
     <string name="settings_permission_overlay">显示在其他应用上层</string>
-    <string name="settings_permission_overlay_desc">允许本应用在其他应用上方显示内容</string>
+    <string name="settings_permission_overlay_desc">允许在其他应用上方显示内容（插件悬浮窗、手机控制悬浮条需要）</string>
     <string name="settings_autostart_title">自启动管理</string>
     <string name="settings_autostart_subtitle">允许系统在后台自动拉起应用</string>
     <string name="settings_permission_granted">已允许</string>
