@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,7 +30,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -48,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -235,7 +236,7 @@ private fun WorkbenchMenuButton(
             onClick = { expanded = true }
         )
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            WorkbenchMenuItem(
+            CompactHeaderMenuItem(
                 icon = FeatherIcons.Plus,
                 label = stringResource(R.string.chat_new_session),
                 active = false,
@@ -244,7 +245,7 @@ private fun WorkbenchMenuButton(
                     onNewChat()
                 }
             )
-            WorkbenchMenuItem(
+            CompactHeaderMenuItem(
                 icon = FeatherIcons.Terminal,
                 label = stringResource(R.string.terminal_title),
                 active = terminalActive,
@@ -253,7 +254,7 @@ private fun WorkbenchMenuButton(
                     onNavigateToTerminal()
                 }
             )
-            WorkbenchMenuItem(
+            CompactHeaderMenuItem(
                 icon = FeatherIcons.GitBranch,
                 label = stringResource(R.string.git_title),
                 active = gitActive,
@@ -262,7 +263,7 @@ private fun WorkbenchMenuButton(
                     onNavigateToGit()
                 }
             )
-            WorkbenchMenuItem(
+            CompactHeaderMenuItem(
                 icon = FeatherIcons.Server,
                 label = stringResource(R.string.chat_menu_mcp),
                 active = false,
@@ -271,7 +272,7 @@ private fun WorkbenchMenuButton(
                     onOpenMcpSettings()
                 }
             )
-            WorkbenchMenuItem(
+            CompactHeaderMenuItem(
                 icon = FeatherIcons.Book,
                 label = stringResource(R.string.chat_menu_skills),
                 active = false,
@@ -280,7 +281,7 @@ private fun WorkbenchMenuButton(
                     onOpenSkillSettings()
                 }
             )
-            WorkbenchMenuItem(
+            CompactHeaderMenuItem(
                 icon = FeatherIcons.PieChart,
                 label = stringResource(R.string.chat_menu_usage),
                 active = false,
@@ -289,7 +290,7 @@ private fun WorkbenchMenuButton(
                     onOpenUsage()
                 }
             )
-            WorkbenchMenuItem(
+            CompactHeaderMenuItem(
                 icon = FeatherIcons.Package,
                 label = stringResource(R.string.chat_menu_plugins),
                 active = false,
@@ -301,16 +302,10 @@ private fun WorkbenchMenuButton(
             if (pluginEntries.isNotEmpty()) {
                 HorizontalDivider(modifier = Modifier.padding(vertical = Spacing.xs))
                 pluginEntries.forEach { entry ->
-                    DropdownMenuItem(
-                        text = { Text(entry.title.resolve(pluginLanguageTag)) },
-                        leadingIcon = {
-                            Icon(
-                                pluginPageIcon(entry.icon),
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
+                    CompactHeaderMenuItem(
+                        label = entry.title.resolve(pluginLanguageTag),
+                        icon = pluginPageIcon(entry.icon),
+                        active = false,
                         onClick = {
                             expanded = false
                             onPluginEntry(entry)
@@ -352,38 +347,55 @@ private fun CompactHeaderIconButton(
     }
 }
 
-/** 菜单项尾部用勾表示右栏已打开，替代原先顶栏按钮的高亮。 */
+/** 顶栏下拉菜单项：44dp 紧凑行高、12dp 横向内距，对齐参考项目的菜单密度。 */
 @Composable
-private fun WorkbenchMenuItem(
-    icon: ImageVector,
+private fun CompactHeaderMenuItem(
     label: String,
+    icon: ImageVector?,
     active: Boolean,
     onClick: () -> Unit
 ) {
-    DropdownMenuItem(
-        text = { Text(label) },
-        leadingIcon = {
-            Icon(
-                icon,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        },
-        trailingIcon = if (active) {
-            {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(min = 112.dp, max = 280.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .defaultMinSize(minHeight = 44.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+    ) {
+        if (icon != null) {
+            Box(
+                modifier = Modifier.width(18.dp),
+                contentAlignment = Alignment.Center
+            ) {
                 Icon(
-                    FeatherIcons.Check,
+                    icon,
                     contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.primary
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-        } else {
-            null
-        },
-        onClick = onClick
-    )
+        }
+        Box(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (active) {
+            Icon(
+                FeatherIcons.Check,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.primary
+            )
+        }
+    }
 }
 
 @Composable
