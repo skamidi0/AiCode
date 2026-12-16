@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -300,7 +299,7 @@ private fun WorkbenchMenuButton(
                 }
             )
             if (pluginEntries.isNotEmpty()) {
-                HorizontalDivider(modifier = Modifier.padding(vertical = Spacing.xs))
+                HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
                 pluginEntries.forEach { entry ->
                     CompactHeaderMenuItem(
                         label = entry.title.resolve(pluginLanguageTag),
@@ -347,7 +346,7 @@ private fun CompactHeaderIconButton(
     }
 }
 
-/** 顶栏下拉菜单项：44dp 紧凑行高、12dp 横向内距，对齐参考项目的菜单密度。 */
+/** 顶栏下拉菜单项：36dp 紧凑行高，行间不保留额外空白占位。 */
 @Composable
 private fun CompactHeaderMenuItem(
     label: String,
@@ -358,10 +357,10 @@ private fun CompactHeaderMenuItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .height(36.dp)
             .widthIn(min = 112.dp, max = 280.dp)
             .clickable(role = Role.Button, onClick = onClick)
-            .defaultMinSize(minHeight = 44.dp)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
     ) {
