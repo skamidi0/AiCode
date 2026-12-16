@@ -137,14 +137,14 @@ import kotlinx.coroutines.launch
 private val INPUT_BAR_MASK_HEIGHT = 110.dp
 
 /** 输入框高度上下限：超过上限后文本在框内滚动，右上角露出「展开」按钮。与 TextField 的 heightIn 一致。 */
-private val INPUT_FIELD_MIN_HEIGHT = 44.dp
+private val INPUT_FIELD_MIN_HEIGHT = 36.dp
 private val INPUT_FIELD_MAX_HEIGHT = 140.dp
 
 /**
  * M3 无标签 TextField 的默认 contentPadding（上下左右各 16dp）。
  * 文本是否超过输入框高度要先用相同约束实测一遍，反推文本可视区域得靠这个值。
  */
-private val INPUT_FIELD_CONTENT_PADDING = 16.dp
+private val INPUT_FIELD_CONTENT_PADDING = 12.dp
 
 @Composable
 internal fun ChatInputBar(
@@ -316,7 +316,7 @@ internal fun ChatInputBar(
                     .fillMaxWidth()
                     .graphicsLayer { alpha = contentAlpha }
                     .padding(horizontal = Spacing.lg)
-                    .padding(bottom = Spacing.md)
+                    .padding(bottom = Spacing.sm)
                     .padding(bottom = imeInset)
             ) {
             if (filteredCommands.isNotEmpty()) {
@@ -495,7 +495,7 @@ internal fun ChatInputBar(
                         MaterialTheme.colorScheme.outlineVariant,
                         RoundedCornerShape(Radius.lg)
                     )
-                    .padding(horizontal = Spacing.sm, vertical = Spacing.xs)
+                    .padding(horizontal = Spacing.sm, vertical = 2.dp)
             ) {
                 PendingAttachmentPreviewList(
                     attachments = pendingAttachments,
@@ -561,7 +561,7 @@ internal fun ChatInputBar(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = Spacing.xs, vertical = Spacing.xs),
+                        .padding(horizontal = Spacing.xs, vertical = 0.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
@@ -593,8 +593,8 @@ internal fun ChatInputBar(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .width(46.dp)
-                                    .padding(vertical = 4.dp),
+                                    .height(32.dp)
+                                    .width(42.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
@@ -627,8 +627,8 @@ internal fun ChatInputBar(
                                 viewModel = workspaceViewModel,
                                 hasRunningSessions = hasRunningSessions,
                                 onSwitchConfirmed = onSwitchWorkspaceConfirmed,
-                                modifier = Modifier.size(36.dp),
-                                iconSize = 20.dp
+                                modifier = Modifier.size(32.dp),
+                                iconSize = 18.dp
                             )
                         }
 
@@ -799,13 +799,13 @@ internal fun UploadIconButton(
     IconButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = Modifier.size(36.dp)
+        modifier = Modifier.size(32.dp)
     ) {
         Icon(
             icon,
             contentDescription = contentDescription,
             tint = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(18.dp)
         )
     }
 }
@@ -838,9 +838,7 @@ internal fun SendButton(
     val arcColor = buttonColor.copy(alpha = 0.85f)
     val clampedProgress = tokenProgress.coerceIn(0f, 1f)
     Box(
-        modifier = Modifier
-            .padding(Spacing.xs)
-            .size(44.dp),
+        modifier = Modifier.size(36.dp),
         contentAlignment = Alignment.Center
     ) {
         if (clampedProgress > 0f) {
@@ -850,7 +848,7 @@ internal fun SendButton(
             )
             Canvas(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(36.dp)
                     // 上下文用量只靠这圈弧表达，给读屏补上百分比。
                     .semantics { contentDescription = usageLabel }
             ) {
@@ -870,7 +868,7 @@ internal fun SendButton(
         }
         Box(
             modifier = Modifier
-                .size(36.dp)
+                .size(32.dp)
                 .clip(CircleShape)
                 .background(buttonColor)
                 .clickable(enabled = clickable, onClick = if (showStop) onStop else onSend),

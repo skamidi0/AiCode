@@ -68,7 +68,7 @@ import compose.icons.feathericons.Book
 import compose.icons.feathericons.Check
 import compose.icons.feathericons.GitBranch
 import compose.icons.feathericons.Menu
-import compose.icons.feathericons.MoreVertical
+import compose.icons.feathericons.MoreHorizontal
 import compose.icons.feathericons.Package
 import compose.icons.feathericons.PieChart
 import compose.icons.feathericons.Plus
@@ -225,7 +225,7 @@ private fun WorkbenchMenuButton(
     var expanded by remember { mutableStateOf(false) }
     Box {
         CompactHeaderIconButton(
-            icon = FeatherIcons.MoreVertical,
+            icon = FeatherIcons.MoreHorizontal,
             contentDescription = stringResource(R.string.common_more),
             tint = if (terminalActive || gitActive) {
                 MaterialTheme.colorScheme.primary

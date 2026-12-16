@@ -82,7 +82,7 @@ internal fun ModelIconButton(
     // 长按与单击并存：单击开模型弹层，长按跳模型设置页（combinedClickable 自带按压反馈）。
     Box(
         modifier = modifier
-            .size(36.dp)
+            .size(32.dp)
             .clip(CircleShape)
             .combinedClickable(
                 onClick = { showSheet = true },
@@ -165,7 +165,7 @@ internal fun ReasoningEffortSelector(
     // 闪电 + 当前档位：整块可点，点开同一个弹层。
     Row(
         modifier = Modifier
-            .height(36.dp)
+            .height(32.dp)
             .clip(RoundedCornerShape(Radius.sm))
             .clickable(enabled = enabled) { showSheet = true }
             .padding(horizontal = Spacing.xs),
