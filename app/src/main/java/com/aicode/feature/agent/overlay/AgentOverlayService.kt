@@ -1249,6 +1249,15 @@ class AgentOverlayService : Service() {
         }
     }
 
+    private fun placeMainOverlayIfDefault(view: View, params: WindowManager.LayoutParams, defaultY: Boolean) {
+        val minTop = topInsetPx
+        if (defaultY) {
+            params.y = minTop
+        }
+        clampOverlayPosition(params, view, minTop)
+        runCatching { windowManager.updateViewLayout(view, params) }
+    }
+
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     companion object {
