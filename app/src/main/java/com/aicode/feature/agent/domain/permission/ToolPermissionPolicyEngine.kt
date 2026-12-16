@@ -31,18 +31,14 @@ import javax.inject.Singleton
 class ToolPermissionPolicyEngine @Inject constructor(
     private val rulesRepo: PermissionRulesRepository,
     private val toolSafetySettings: ToolSafetySettingsRepository,
-    private val rootSettings: com.aicode.feature.root.domain.RootSettingsRepository,
     @param:ApplicationContext private val appContext: Context
 ) {
     private companion object {
         /** 以 `command` 参数承载 shell 命令、按命令前缀做指令级匹配的工具。 */
-        val SHELL_TOOLS = setOf("Bash", SHIZUKU_TOOL, ROOT_TOOL)
+        val SHELL_TOOLS = setOf("Bash", SHIZUKU_TOOL)
 
         /** Shizuku 工具：以 adb shell 身份直接操作宿主 Android 系统，按高危处理（一律弹窗、不可记忆）。 */
         const val SHIZUKU_TOOL = "Shizuku"
-
-        /** Root 工具：以 uid 0 直接操作宿主系统；支持「始终允许」与「跳过逐次确认」，安全防护保留。 */
-        const val ROOT_TOOL = "Root"
 
         /**
          * 合并后的终端会话工具：其 `start` 动作承载 shell 命令，需走指令级前缀匹配；
@@ -199,19 +195,6 @@ class ToolPermissionPolicyEngine @Inject constructor(
                     rememberDisabledReason = "删除子代理会话及其消息不可逆，仅支持单次放行"
                 )
             }
-        }
-
-        // Root 工具：勾选「跳过逐次确认」后直接执行，但灾难性 rm / 无法静态判定的破坏性命令仍先拦。
-        if (toolName == ROOT_TOOL && rootSettings.current().skipConfirm) {
-            val command = ((args["command"] ?: args["input"]) as? JsonPrimitive)?.content
-            if (!toolSafetySettings.isSafetyInterceptionDisabled() && command != null) {
-                val analysis = ShellCommandParser.analyze(command)
-                checkCatastrophicRm(analysis.segments)?.let { return elevationOrDeny(it, args) }
-                if (!analysis.analyzable && looksDestructive(command, analysis)) {
-                    return elevationOrDeny(unanalyzableReason(analysis), args)
-                }
-            }
-            return EvalResult(Verdict.ALLOW, emptyList())
         }
 
         val rules = loadRules(project).filter { it.toolName == toolName }

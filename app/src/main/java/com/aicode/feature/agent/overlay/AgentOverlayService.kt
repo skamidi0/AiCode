@@ -42,7 +42,6 @@ import com.aicode.feature.agent.presentation.notification.AgentApprovalActionRec
 import com.aicode.feature.phonecontrol.data.OverlayPrefs
 import com.aicode.feature.phonecontrol.data.PhoneControlSettings
 import com.aicode.feature.phonecontrol.data.PhoneControlSettingsRepository
-import com.aicode.feature.phonecontrol.domain.PhoneControlStatus
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -67,9 +66,6 @@ class AgentOverlayService : Service() {
     lateinit var agentStatus: AgentOverlayStatus
 
     @Inject
-    lateinit var phoneStatus: PhoneControlStatus
-
-    @Inject
     lateinit var overlayChatBus: OverlayChatBus
 
     @Inject
@@ -91,19 +87,6 @@ class AgentOverlayService : Service() {
         getSharedPreferences("agent_overlay_section_collapse", MODE_PRIVATE)
     }
     private var panelPending: TextView? = null
-    private var panelPhone: TextView? = null
-    private var phoneCluster: LinearLayout? = null
-    private var phoneDot: TextView? = null
-    private var phoneLabel: TextView? = null
-    private var phoneActionsRow: LinearLayout? = null
-    private var phoneTakeoverButton: TextView? = null
-    private var phoneStopButton: TextView? = null
-    private var phoneExpanded = false
-    private var phoneTouchStartX = 0f
-    private var phoneTouchStartY = 0f
-    private var phoneInitialX = 0
-    private var phoneInitialY = 0
-    private var phoneDragging = false
     private var panelApprovalRow: LinearLayout? = null
     private var panelAllowButton: TextView? = null
     private var panelRejectButton: TextView? = null
@@ -199,9 +182,6 @@ class AgentOverlayService : Service() {
             agentStatus.state.collectLatest { renderAgent(it) }
         }
         scope.launch {
-            phoneStatus.state.collectLatest { renderPhone(it) }
-        }
-        scope.launch {
             overlayChatBus.state.collectLatest {
                 renderChat()
                 if (activeTab == TAB_APPROVAL) renderAgent(agentStatus.state.value)
@@ -273,7 +253,6 @@ class AgentOverlayService : Service() {
         reclampExistingViews()
         if (ballView == null && panelView == null) showBall()
         renderAgent(agentStatus.state.value)
-        renderPhone(phoneStatus.state.value)
     }
 
     private fun showBall() {
@@ -698,11 +677,6 @@ class AgentOverlayService : Service() {
             textSize = 13f
             setPadding(0, dp(6), 0, 0)
         }
-        val phone = TextView(this).apply {
-            setTextColor(0xFFBFDBFE.toInt())
-            textSize = 13f
-            setPadding(0, dp(6), 0, 0)
-        }
         val approvalRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -719,7 +693,6 @@ class AgentOverlayService : Service() {
         }
         approvalBodyLayout.addView(statusContainer)
         approvalBodyLayout.addView(pending)
-        approvalBodyLayout.addView(phone)
         approvalBodyLayout.addView(approvalRow)
         approvalBodyLayout.addView(questionContainerLayout)
         approvalScroll = ScrollView(this).apply {
@@ -821,7 +794,6 @@ class AgentOverlayService : Service() {
         panelStatus = status
         panelStatusContainer = statusContainer
         panelPending = pending
-        panelPhone = phone
         panelApprovalRow = approvalRow
         panelAllowButton = allowButton
         panelRejectButton = rejectButton
@@ -834,7 +806,6 @@ class AgentOverlayService : Service() {
             true
         }
         switchTab(TAB_CHAT)
-        renderPhone(phoneStatus.state.value)
     }
 
     private fun renderAgent(state: AgentOverlayStatus.State) {
@@ -1143,217 +1114,6 @@ class AgentOverlayService : Service() {
         setColor(if (selected) 0x332563EB else 0xFF2A2D33.toInt())
     }
 
-    private fun updatePhoneCluster(state: PhoneControlStatus.State) {
-        val overlayPermitted = Settings.canDrawOverlays(this)
-        val mainOverlayVisible = currentSettings.overlayEnabled && overlayPermitted &&
-            (!currentSettings.backgroundOnly || !foreground)
-        val visible = mainOverlayVisible && (state.active || state.takeover)
-        if (!visible) {
-            phoneCluster?.let { cluster -> runCatching { windowManager.removeView(cluster) } }
-            phoneCluster = null
-            phoneDot = null
-            phoneLabel = null
-            phoneActionsRow = null
-            phoneTakeoverButton = null
-            phoneStopButton = null
-            phoneExpanded = false
-            return
-        }
-
-        val cluster = phoneCluster ?: run {
-            val root = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_HORIZONTAL
-            }
-            val dotSize = dp(34)
-            val dot = TextView(this).apply {
-                text = "AI"
-                textSize = 12f
-                gravity = Gravity.CENTER
-                setTextColor(0xFFFFFFFF.toInt())
-                background = GradientDrawable().apply {
-                    cornerRadius = dotSize / 2f
-                    setColor(0xFF2563EB.toInt())
-                }
-                layoutParams = LinearLayout.LayoutParams(dotSize, dotSize)
-            }
-            val label = TextView(this).apply {
-                text = "AI 操控中"
-                textSize = 10f
-                setTextColor(0xFFE5E7EB.toInt())
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = dp(4) }
-            }
-            val actions = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER
-                visibility = View.GONE
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = dp(6) }
-            }
-            val takeoverButton = pillButton("接管", true).apply {
-                setOnClickListener {
-                    if (phoneStatus.isTakeover()) phoneStatus.returnControlToAi() else phoneStatus.takeOver()
-                }
-                setOnTouchListener { _, event ->
-                    handlePhoneClusterTouch(event)
-                    false
-                }
-            }
-            val stopButton = pillButton("停止", false).apply {
-                setOnClickListener { phoneStatus.stopControl() }
-                setOnTouchListener { _, event ->
-                    handlePhoneClusterTouch(event)
-                    false
-                }
-            }
-            actions.addView(
-                takeoverButton,
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
-            )
-            actions.addView(stopButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            root.addView(dot)
-            root.addView(label)
-            root.addView(actions)
-            root.setOnTouchListener { _, event ->
-                handlePhoneClusterTouch(event)
-                false
-            }
-            root.setOnClickListener {
-                if (System.currentTimeMillis() - lastDragUpTime > DRAG_CLICK_THRESHOLD_MS) {
-                    phoneExpanded = !phoneExpanded
-                    applyPhoneClusterLayout()
-                }
-            }
-
-            val persistedPhoneX = currentSettings.phoneDotX.takeIf { it >= 0 }
-            val persistedPhoneY = currentSettings.phoneDotY.takeIf { it >= 0 }
-            val params = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-                PixelFormat.TRANSLUCENT
-            ).apply {
-                gravity = Gravity.TOP or Gravity.START
-                x = persistedPhoneX ?: 0
-                y = persistedPhoneY ?: topInsetPx
-            }
-            root.setOnApplyWindowInsetsListener { _, insets ->
-                updateTopInset(insets)
-                placePhoneClusterIfDefault(persistedPhoneX == null, persistedPhoneY == null)
-                insets
-            }
-            runCatching { windowManager.addView(root, params) }
-            root.post { placePhoneClusterIfDefault(persistedPhoneX == null, persistedPhoneY == null) }
-            phoneCluster = root
-            phoneDot = dot
-            phoneLabel = label
-            phoneActionsRow = actions
-            phoneTakeoverButton = takeoverButton
-            phoneStopButton = stopButton
-            root
-        }
-
-        phoneLabel?.text = if (state.takeover) "用户接管中" else "AI 操控中"
-        phoneTakeoverButton?.text = if (state.takeover) "交还 AI" else "接管"
-        (phoneTakeoverButton?.background as? GradientDrawable)?.setColor(
-            if (state.takeover) 0xFF16A34A.toInt() else 0xFF2563EB.toInt()
-        )
-        applyPhoneClusterLayout()
-    }
-
-    private fun applyPhoneClusterLayout() {
-        val root = phoneCluster ?: return
-        phoneActionsRow?.visibility = if (phoneExpanded) View.VISIBLE else View.GONE
-        val background = GradientDrawable().apply {
-            cornerRadius = dp(14).toFloat()
-            setColor(0xE61F2937.toInt())
-        }
-        root.background = if (phoneExpanded) background else null
-        val padding = if (phoneExpanded) dp(10) else 0
-        root.setPadding(padding, padding, padding, padding)
-        root.post {
-            placePhoneClusterIfDefault(
-                currentSettings.phoneDotX < 0,
-                currentSettings.phoneDotY < 0
-            )
-        }
-    }
-
-    private fun placeMainOverlayIfDefault(view: View, params: WindowManager.LayoutParams, defaultY: Boolean) {
-        val minTop = topInsetPx
-        if (defaultY) {
-            params.y = minTop
-        }
-        clampOverlayPosition(params, view, minTop)
-        runCatching { windowManager.updateViewLayout(view, params) }
-    }
-
-    private fun placePhoneClusterIfDefault(defaultX: Boolean, defaultY: Boolean) {
-        val cluster = phoneCluster ?: return
-        val params = cluster.layoutParams as? WindowManager.LayoutParams ?: return
-        val minTop = topInsetPx
-        if (defaultX && cluster.width > 0) {
-            params.x = ((resources.displayMetrics.widthPixels - cluster.width) / 2).coerceAtLeast(0)
-        }
-        if (defaultY) {
-            params.y = minTop
-        }
-        clampOverlayPosition(params, cluster, minTop)
-        runCatching { windowManager.updateViewLayout(cluster, params) }
-    }
-
-    private fun handlePhoneClusterTouch(event: MotionEvent) {
-        val cluster = phoneCluster ?: return
-        val params = cluster.layoutParams as? WindowManager.LayoutParams ?: return
-        val minTop = topInsetPx
-        when (event.action) {
-            MotionEvent.ACTION_DOWN -> {
-                phoneTouchStartX = event.rawX
-                phoneTouchStartY = event.rawY
-                phoneInitialX = params.x
-                phoneInitialY = params.y
-                phoneDragging = false
-            }
-            MotionEvent.ACTION_MOVE -> {
-                val dx = (event.rawX - phoneTouchStartX).toInt()
-                val dy = (event.rawY - phoneTouchStartY).toInt()
-                if (!phoneDragging && (Math.abs(dx) + Math.abs(dy)) > dp(8)) phoneDragging = true
-                if (phoneDragging) {
-                    params.x = phoneInitialX + dx
-                    params.y = phoneInitialY + dy
-                    clampOverlayPosition(params, cluster, minTop)
-                    runCatching { windowManager.updateViewLayout(cluster, params) }
-                }
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (phoneDragging) {
-                    lastDragUpTime = System.currentTimeMillis()
-                    scope.launch { settingsRepository.setPhoneDotPosition(params.x, params.y) }
-                }
-                phoneDragging = false
-            }
-        }
-    }
-
-    private fun renderPhone(state: PhoneControlStatus.State) {
-        updatePhoneCluster(state)
-        if (!state.active && !state.finished) {
-            panelPhone?.text = ""
-            return
-        }
-        panelPhone?.text = buildList {
-            state.currentAction?.let { add(it) }
-            state.resultSummary?.let { add("结果：$it") }
-            addAll(state.recentSteps.drop(1).take(5))
-        }.distinct().joinToString("\n").ifBlank { "手机控制已结束" }
-    }
-
     private fun updatePanelFocusable(focusable: Boolean) {
         val panel = panelView ?: return
         val params = panel.layoutParams as? WindowManager.LayoutParams ?: return
@@ -1386,19 +1146,6 @@ class AgentOverlayService : Service() {
                 runCatching { windowManager.updateViewLayout(view, params) }
             }
         }
-        phoneCluster?.let { view ->
-            (view.layoutParams as? WindowManager.LayoutParams)?.let { params ->
-                val phoneMinTop = topInsetPx
-                if (currentSettings.phoneDotX < 0 && view.width > 0) {
-                    params.x = ((resources.displayMetrics.widthPixels - view.width) / 2).coerceAtLeast(0)
-                }
-                if (currentSettings.phoneDotY < 0) {
-                    params.y = phoneMinTop
-                }
-                clampOverlayPosition(params, view, phoneMinTop)
-                runCatching { windowManager.updateViewLayout(view, params) }
-            }
-        }
     }
 
     private fun removeViews() {
@@ -1411,15 +1158,6 @@ class AgentOverlayService : Service() {
         panelStatus = null
         panelStatusContainer = null
         panelPending = null
-        panelPhone = null
-        phoneCluster?.let { cluster -> runCatching { windowManager.removeView(cluster) } }
-        phoneCluster = null
-        phoneDot = null
-        phoneLabel = null
-        phoneActionsRow = null
-        phoneTakeoverButton = null
-        phoneStopButton = null
-        phoneExpanded = false
         panelApprovalRow = null
         panelAllowButton = null
         panelRejectButton = null

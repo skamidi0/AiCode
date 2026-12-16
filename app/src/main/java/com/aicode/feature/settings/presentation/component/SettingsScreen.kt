@@ -103,7 +103,6 @@ import com.aicode.feature.settings.presentation.MemoryViewModel
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.aicode.feature.settings.presentation.ShizukuViewModel
 import com.aicode.feature.settings.presentation.CharactersViewModel
-import com.aicode.feature.settings.presentation.RootViewModel
 import com.aicode.feature.settings.presentation.SkillImportState
 import com.aicode.feature.settings.presentation.TeamsViewModel
 import com.aicode.feature.settings.presentation.TeamSaveResult
@@ -181,7 +180,6 @@ import compose.icons.feathericons.Users
 import compose.icons.feathericons.Zap
 import com.aicode.feature.onboarding.domain.OnboardingStep
 import com.aicode.feature.onboarding.presentation.onboardingTarget
-import com.aicode.feature.phonecontrol.data.AppRule
 import com.aicode.feature.settings.data.local.ProviderPreset
 import com.aicode.feature.terminal.data.repository.TerminalSettings
 import com.aicode.feature.terminal.presentation.component.TerminalSettingsSheet
@@ -234,8 +232,6 @@ internal enum class SettingsSection(@param:StringRes val titleRes: Int) {
     Log(R.string.settings_log),
     Permissions(R.string.settings_permissions),
     AppPermissions(R.string.settings_app_permissions),
-    RootPermission(R.string.settings_root_permission),
-    BackgroundRun(R.string.settings_category_background),
     RemoteServers(R.string.settings_remote_servers),
     Unpack(R.string.settings_unpack),
     Reverse(R.string.settings_reverse),
@@ -324,14 +320,6 @@ fun SettingsScreen(
     val projectRules by viewModel.projectRules.collectAsStateWithLifecycle()
     val currentProjectName by viewModel.currentProjectName.collectAsStateWithLifecycle()
     val disableSafetyInterception by viewModel.disableSafetyInterception.collectAsStateWithLifecycle()
-    val keepaliveEnabled by viewModel.keepaliveEnabled.collectAsStateWithLifecycle()
-    val screenOnEnabled by viewModel.screenOnEnabled.collectAsStateWithLifecycle()
-    val agentSoundEnabled by viewModel.agentSoundEnabled.collectAsStateWithLifecycle()
-    val liveNotificationEnabled by viewModel.liveNotificationEnabled.collectAsStateWithLifecycle()
-    val approvalNotificationEnabled by viewModel.approvalNotificationEnabled.collectAsStateWithLifecycle()
-    val phoneControlSettings by viewModel.phoneControlSettings.collectAsStateWithLifecycle()
-    val phoneControlShizukuState by viewModel.shizukuState.collectAsStateWithLifecycle()
-    val phoneAccessibilityEnabled by viewModel.accessibilityEnabled.collectAsStateWithLifecycle()
     val autoRemoveStaleModels by viewModel.autoRemoveStaleModels.collectAsStateWithLifecycle()
     val startupSessionMode by viewModel.startupSessionMode.collectAsStateWithLifecycle()
     val firstByteTimeoutSec by viewModel.firstByteTimeoutSec.collectAsStateWithLifecycle()
@@ -1845,54 +1833,9 @@ fun SettingsScreen(
                         onDelete = teamsViewModel::deleteTeam
                     )
                 }
-                SettingsSection.RootPermission -> {
-                    val rootViewModel: RootViewModel =
-                        androidx.hilt.navigation.compose.hiltViewModel()
-                    val rootSettings by rootViewModel.settings.collectAsStateWithLifecycle()
-                    val rootStatus by rootViewModel.status.collectAsStateWithLifecycle()
-                    val rootDetecting by rootViewModel.detecting.collectAsStateWithLifecycle()
-                    RootPermissionSection(
-                        settings = rootSettings,
-                        status = rootStatus,
-                        detecting = rootDetecting,
-                        onDetect = { rootViewModel.detect() },
-                        onSetEnabled = rootViewModel::setEnabled,
-                        onSetAllowOtherAppData = rootViewModel::setAllowOtherAppData,
-                        onSetSkipConfirm = rootViewModel::setSkipConfirm
-                    )
-                }
                 SettingsSection.Unpack -> UnpackSection()
                 SettingsSection.Reverse -> ReverseToolsSection()
                 SettingsSection.DexForge -> DexForgeSection()
-                SettingsSection.BackgroundRun -> BackgroundRunSection(
-                    keepaliveEnabled = keepaliveEnabled,
-                    onToggleKeepalive = { viewModel.setKeepaliveEnabled(it) },
-                    screenOnEnabled = screenOnEnabled,
-                    onToggleScreenOn = { viewModel.setScreenOnEnabled(it) },
-                    agentSoundEnabled = agentSoundEnabled,
-                    onToggleAgentSound = { viewModel.setAgentSoundEnabled(it) },
-                    liveNotificationEnabled = liveNotificationEnabled,
-                    onToggleLiveNotification = { viewModel.setLiveNotificationEnabled(it) },
-                    approvalNotificationEnabled = approvalNotificationEnabled,
-                    onToggleApprovalNotification = { viewModel.setApprovalNotificationEnabled(it) },
-                    phoneControlSettings = phoneControlSettings,
-                    onTogglePhoneControlEnabled = { viewModel.setPhoneControlEnabled(it) },
-                    onToggleOverlayEnabled = { viewModel.setOverlayEnabled(it) },
-                    onToggleBackgroundOnly = { viewModel.setOverlayBackgroundOnly(it) },
-                    onToggleConfirmSensitive = { viewModel.setPhoneConfirmSensitive(it) },
-                    onOpacityChange = { viewModel.setOverlayIdleOpacity(it) },
-                    onBallSizeChange = { viewModel.setOverlayBallSize(it) },
-                    onAddDenyPackage = { viewModel.setPhonePackageRule(it, AppRule.DENY) },
-                    onRemoveDenyPackage = { viewModel.setPhonePackageRule(it, AppRule.NORMAL) },
-                    onReleaseControl = viewModel::releasePhoneControl,
-                    shizukuState = phoneControlShizukuState,
-                    accessibilityEnabled = phoneAccessibilityEnabled,
-                    onRefreshPhoneControlPermissions = viewModel::refreshPhoneControlPermissions,
-                    onRequestShizukuPermission = viewModel::requestShizukuPermission,
-                    onOpenShizuku = viewModel::openShizukuApp,
-                    onGrantShizuku = viewModel::grantPhoneControlViaShizuku,
-                    onGrantRoot = viewModel::grantPhoneControlViaRoot
-                )
                 SettingsSection.TokenStats -> TokenStatsSection(
                     state = tokenStats,
                     onSelectPeriod = { viewModel.setTokenStatsPeriod(it) },
@@ -2815,17 +2758,6 @@ internal fun SettingsMenu(
                 onClick = { onOpen(SettingsSection.AppPermissions) }
             )
             SettingsDivider()
-            SettingsRow(
-                icon = FeatherIcons.Terminal,
-                title = stringResource(SettingsSection.RootPermission.titleRes),
-                onClick = { onOpen(SettingsSection.RootPermission) }
-            )
-            SettingsDivider()
-            SettingsRow(
-                icon = FeatherIcons.RefreshCw,
-                title = stringResource(SettingsSection.BackgroundRun.titleRes),
-                onClick = { onOpen(SettingsSection.BackgroundRun) }
-            )
             PluginSettingsRows(pluginPages, PluginUiSlots.SETTINGS_PERMISSIONS, pluginLanguageTag, onOpenPluginPage)
         }
 

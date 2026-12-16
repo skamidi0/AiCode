@@ -38,7 +38,6 @@ import com.aicode.feature.agent.domain.tool.container.ExecuteCommandTool
 import com.aicode.feature.agent.domain.tool.container.TerminalSessionTool
 import com.aicode.feature.agent.domain.tool.explorer.ListFilesTool
 import com.aicode.feature.agent.domain.tool.explorer.SearchCodeTool
-import com.aicode.feature.agent.domain.tool.root.RootTool
 import com.aicode.feature.agent.domain.tool.reverse.DaeTool
 import com.aicode.feature.agent.domain.tool.reverse.DdcTool
 import com.aicode.feature.agent.domain.tool.reverse.DexFinderTool
@@ -109,7 +108,6 @@ import com.aicode.feature.agent.domain.tool.goal.GoalStatusTool
 import com.aicode.feature.agent.domain.tool.search.WebFetchTool
 import com.aicode.feature.agent.domain.tool.search.WebSearchTool
 import com.aicode.feature.agent.domain.tool.browser.BrowserTool
-import com.aicode.feature.agent.domain.tool.phone.PhoneControlTool
 import com.aicode.feature.agent.domain.workflow.ContextCompactor
 import com.aicode.feature.agent.domain.workflow.StatefulAgentWorkflow
 import com.aicode.feature.settings.data.repository.CompactionModelSettingsRepository
@@ -389,7 +387,6 @@ object AgentModule {
         generateImageTool: GenerateImageTool,
         executeCommandTool: ExecuteCommandTool,
         shizukuTool: ShizukuTool,
-        rootTool: RootTool,
         unpackApkTool: UnpackApkTool,
         dexForgeTool: DexForgeTool,
         dexForgeControlTool: DexForgeControlTool,
@@ -415,8 +412,7 @@ object AgentModule {
         memoryTool: MemoryTool,
         taskTool: TaskTool,
         messageParentTool: MessageParentTool,
-        browserTool: BrowserTool,
-        phoneControlTool: PhoneControlTool
+        browserTool: BrowserTool
     ): ToolRegistry {
         return ToolRegistry().apply {
             register("readFile", readFileTool)
@@ -427,7 +423,6 @@ object AgentModule {
             register("generateImage", generateImageTool)
             register("Bash", executeCommandTool)
             register("Shizuku", shizukuTool)
-            register("Root", rootTool)
             register("UnpackApk", unpackApkTool)
             register("DexForgeDump", dexForgeTool)
             register("DexForgeControl", dexForgeControlTool)
@@ -454,7 +449,6 @@ object AgentModule {
             register("task", taskTool)
             register("messageParent", messageParentTool)
             register("browser", browserTool)
-            register("PhoneControl", phoneControlTool)
         }
     }
 

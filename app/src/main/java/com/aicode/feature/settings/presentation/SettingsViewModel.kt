@@ -88,24 +88,10 @@ import com.aicode.feature.settings.data.repository.ExecutionModeHolder
 import com.aicode.feature.settings.data.repository.ExecutionModeRepository
 import com.aicode.feature.settings.data.repository.GeneralSettingsRepository
 import com.aicode.feature.settings.data.repository.DEFAULT_SFTP_CHANNEL_LIMIT
-import com.aicode.feature.settings.data.repository.AgentSoundSettingsRepository
-import com.aicode.feature.settings.data.repository.KeepaliveSettingsRepository
-import com.aicode.feature.settings.data.repository.LiveNotificationSettingsRepository
-import com.aicode.feature.settings.data.repository.ApprovalNotificationSettingsRepository
-import com.aicode.feature.agent.domain.shizuku.ShizukuManager
-import com.aicode.feature.agent.domain.shizuku.ShizukuState
-import com.aicode.feature.phonecontrol.data.AppRule
-import com.aicode.feature.phonecontrol.data.OverlayPrefs
-import com.aicode.feature.phonecontrol.data.PhoneControlSettings
-import com.aicode.feature.phonecontrol.data.PhoneControlSettingsRepository
-import com.aicode.feature.agent.overlay.AgentOverlayService
-import com.aicode.feature.phonecontrol.domain.A11yKeeper
-import com.aicode.feature.phonecontrol.domain.PermissionGranter
 import com.aicode.feature.settings.data.repository.LanguageSettingsRepository
 import com.aicode.feature.settings.data.repository.LogSettingsRepository
 import com.aicode.feature.settings.data.repository.ProxyConfig
 import com.aicode.feature.settings.data.repository.ProxySettingsRepository
-import com.aicode.feature.settings.data.repository.ScreenOnSettingsRepository
 import com.aicode.feature.settings.data.repository.StartupSessionMode
 import com.aicode.feature.settings.data.repository.ThemeSettingsRepository
 import com.aicode.feature.settings.data.repository.ToolSafetySettingsRepository
@@ -391,14 +377,6 @@ class SettingsViewModel @Inject constructor(
     private val logSettingsRepository: LogSettingsRepository,
     private val themeSettingsRepository: ThemeSettingsRepository,
     private val backgroundSettingsRepository: BackgroundSettingsRepository,
-    private val keepaliveSettingsRepository: KeepaliveSettingsRepository,
-    private val screenOnSettingsRepository: ScreenOnSettingsRepository,
-    private val agentSoundSettingsRepository: AgentSoundSettingsRepository,
-    private val liveNotificationSettingsRepository: LiveNotificationSettingsRepository,
-    private val approvalNotificationSettingsRepository: ApprovalNotificationSettingsRepository,
-    private val phoneControlSettingsRepository: PhoneControlSettingsRepository,
-    private val phoneControlStatus: com.aicode.feature.phonecontrol.domain.PhoneControlStatus,
-    private val shizukuManager: ShizukuManager,
     private val generalSettingsRepository: GeneralSettingsRepository,
     private val languageSettingsRepository: LanguageSettingsRepository,
     private val mcpConfigRepository: McpConfigRepository,
@@ -595,30 +573,6 @@ class SettingsViewModel @Inject constructor(
 
     /** 更新包下载协程；重试前先顶掉上一个，避免两路并发写同一状态。 */
     private var apkDownloadJob: Job? = null
-
-    private val _keepaliveEnabled = MutableStateFlow(false)
-    val keepaliveEnabled: StateFlow<Boolean> = _keepaliveEnabled.asStateFlow()
-
-    private val _screenOnEnabled = MutableStateFlow(false)
-    val screenOnEnabled: StateFlow<Boolean> = _screenOnEnabled.asStateFlow()
-
-    private val _agentSoundEnabled = MutableStateFlow(false)
-    val agentSoundEnabled: StateFlow<Boolean> = _agentSoundEnabled.asStateFlow()
-
-    private val _liveNotificationEnabled = MutableStateFlow(false)
-    val liveNotificationEnabled: StateFlow<Boolean> = _liveNotificationEnabled.asStateFlow()
-
-    private val _approvalNotificationEnabled = MutableStateFlow(false)
-    val approvalNotificationEnabled: StateFlow<Boolean> = _approvalNotificationEnabled.asStateFlow()
-
-    private val _phoneControlSettings = MutableStateFlow(PhoneControlSettings())
-    val phoneControlSettings: StateFlow<PhoneControlSettings> =
-        _phoneControlSettings.asStateFlow()
-
-    val shizukuState: StateFlow<ShizukuState> = shizukuManager.state
-
-    private val _accessibilityEnabled = MutableStateFlow(A11yKeeper.isServiceEnabled(context))
-    val accessibilityEnabled: StateFlow<Boolean> = _accessibilityEnabled.asStateFlow()
 
     private val _autoRemoveStaleModels = MutableStateFlow(true)
     val autoRemoveStaleModels: StateFlow<Boolean> = _autoRemoveStaleModels.asStateFlow()
@@ -919,9 +873,6 @@ class SettingsViewModel @Inject constructor(
         .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, emptyList())
 
     init {
-        shizukuManager.refreshState()
-        _accessibilityEnabled.value = A11yKeeper.isServiceEnabled(context)
-        restorePhoneControlAuthorization()
         // 先同步拿本地目录（内存 → 磁盘缓存 → 内置 assets），保证首帧就有列表、断网也不为空
         containerImageCatalog.load()
         // 目录快照变化时同步刷新列表与源选项：启动预热从仓库拉到最新版本号后会在这里反映出来
@@ -1045,43 +996,6 @@ class SettingsViewModel @Inject constructor(
             launch {
                 logSettingsRepository.levelFlow.collectLatest {
                     _logLevel.value = it
-                }
-            }
-
-            launch {
-                keepaliveSettingsRepository.enabledFlow.collectLatest {
-                    _keepaliveEnabled.value = it
-                }
-            }
-
-            launch {
-                screenOnSettingsRepository.enabledFlow.collectLatest {
-                    _screenOnEnabled.value = it
-                }
-            }
-
-            launch {
-                agentSoundSettingsRepository.enabledFlow.collectLatest {
-                    _agentSoundEnabled.value = it
-                }
-            }
-
-            launch {
-                liveNotificationSettingsRepository.enabledFlow.collectLatest {
-                    _liveNotificationEnabled.value = it
-                }
-            }
-
-            launch {
-                approvalNotificationSettingsRepository.enabledFlow.collectLatest {
-                    _approvalNotificationEnabled.value = it
-                }
-            }
-
-            launch {
-                phoneControlSettingsRepository.settingsFlow.collectLatest { settings ->
-                    _phoneControlSettings.value = settings
-                    syncPhoneOverlays(settings)
                 }
             }
 
@@ -2709,189 +2623,6 @@ class SettingsViewModel @Inject constructor(
             totalLines = lines,
             shownLines = lines
         )
-    }
-
-    // 仅持久化标志位——启停 Service 由 AIEditorApp 监听 enabledFlow 统一完成。
-    fun setKeepaliveEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            keepaliveSettingsRepository.setEnabled(enabled)
-        }
-    }
-
-    // 仅持久化标志位——窗口 FLAG_KEEP_SCREEN_ON 的增删由 MainActivity 监听 enabledFlow 统一完成。
-    fun setScreenOnEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            screenOnSettingsRepository.setEnabled(enabled)
-        }
-    }
-
-    fun setAgentSoundEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            agentSoundSettingsRepository.setEnabled(enabled)
-        }
-    }
-
-    fun setLiveNotificationEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            liveNotificationSettingsRepository.setEnabled(enabled)
-        }
-    }
-
-    fun setApprovalNotificationEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            approvalNotificationSettingsRepository.setEnabled(enabled)
-        }
-    }
-
-    /** 总开关：允许 AI 操作这台手机。 */
-    fun setPhoneControlEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            phoneControlSettingsRepository.setEnabled(enabled)
-            syncPhoneOverlays(phoneControlSettingsRepository.snapshot)
-        }
-    }
-
-    /** 悬浮球总开关：切换时拉起/停止 Agent 悬浮窗；不影响无障碍操作工具。 */
-    fun setOverlayEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            phoneControlSettingsRepository.setOverlayEnabled(enabled)
-            if (enabled) AgentOverlayService.show(context) else AgentOverlayService.hide(context)
-        }
-    }
-
-    /** 后台独占显示开关；视图可见性由服务订阅设置流自行处理，不停止审批链路。 */
-    fun setOverlayBackgroundOnly(enabled: Boolean) {
-        viewModelScope.launch { phoneControlSettingsRepository.setBackgroundOnly(enabled) }
-    }
-
-    /**
-     * 按最新设置与悬浮窗权限同步审批进度悬浮窗（[AgentOverlayService]）；
-     * 禁用或无 SYSTEM_ALERT_WINDOW 权限时隐藏/停止该服务。
-     */
-    private fun syncPhoneOverlays(settings: PhoneControlSettings) {
-        val overlayAllowed = Settings.canDrawOverlays(context)
-        // 悬浮球开关与手机控制开关相互独立：前者只控制 Agent 悬浮窗，后者才关联无障碍操作工具。
-        if (settings.overlayEnabled && overlayAllowed) {
-            AgentOverlayService.show(context)
-        } else {
-            AgentOverlayService.hide(context)
-        }
-    }
-
-    /** 应用规则：DENY 不碰 / CONFIRM_EACH_STEP 每步确认 / NORMAL 一般。 */
-    fun setPhonePackageRule(packageName: String, rule: AppRule) {
-        viewModelScope.launch { phoneControlSettingsRepository.setRule(packageName, rule) }
-    }
-
-    /** 敏感操作前二次确认开关（对应 Onvyra confirmSensitive）。 */
-    fun setPhoneConfirmSensitive(enabled: Boolean) {
-        viewModelScope.launch { phoneControlSettingsRepository.setConfirmSensitive(enabled) }
-    }
-
-    /** 悬浮窗闲置不透明度：仅写入 overlay.idleOpacity，变更由 Agent 悬浮窗与悬浮条各自订阅生效。 */
-    fun setOverlayIdleOpacity(value: Float) {
-        viewModelScope.launch {
-            val current = phoneControlSettingsRepository.snapshot
-            phoneControlSettingsRepository.setOverlayPrefs(
-                current.overlay.copy(idleOpacity = value)
-            )
-        }
-    }
-
-    /** 悬浮球图标边长：变更由 Agent 悬浮窗订阅后即时重排。 */
-    fun setOverlayBallSize(sizeDp: Int) {
-        viewModelScope.launch {
-            val current = phoneControlSettingsRepository.snapshot
-            phoneControlSettingsRepository.setOverlayPrefs(
-                current.overlay.copy(
-                    ballSizeDp = sizeDp.coerceIn(
-                        OverlayPrefs.MIN_BALL_SIZE_DP,
-                        OverlayPrefs.MAX_BALL_SIZE_DP
-                    )
-                )
-            )
-        }
-    }
-
-    /** 释放操作：关闭无障碍、撤销系统写入权限并清除授权方式记忆；同时清空本轮操控状态。 */
-    fun releasePhoneControl() = viewModelScope.launch {
-        phoneControlStatus.clear()
-        A11yKeeper.disable(context)
-        val method = phoneControlSettingsRepository.snapshot.grantMethod
-        when (method) {
-            PermissionGranter.METHOD_SHIZUKU -> PermissionGranter.revokeViaShizuku(
-                shizukuManager,
-                context.packageName
-            )
-            PermissionGranter.METHOD_ROOT -> PermissionGranter.revokeViaRoot(
-                context,
-                context.packageName
-            )
-        }
-        phoneControlSettingsRepository.setGrantMethod("")
-        phoneControlSettingsRepository.setEnabled(false)
-        refreshPhoneControlPermissions()
-    }
-
-    /** 启动后按记忆的授权方式恢复系统写入权限与无障碍服务；无记忆或服务已开启时不操作。 */
-    private fun restorePhoneControlAuthorization() = viewModelScope.launch {
-        val method = phoneControlSettingsRepository.snapshot.grantMethod
-        if (method.isBlank() || A11yKeeper.isServiceEnabled(context)) return@launch
-        val granted = when (method) {
-            PermissionGranter.METHOD_SHIZUKU -> PermissionGranter.grantViaShizuku(
-                shizukuManager,
-                context.packageName
-            )
-            PermissionGranter.METHOD_ROOT -> PermissionGranter.grantViaRoot(
-                context,
-                context.packageName
-            )
-            else -> Result.success(false)
-        }.getOrDefault(false)
-        if (granted) A11yKeeper.enable(context)
-        refreshPhoneControlPermissions()
-    }
-
-    fun setPhoneOverlayPrefs(overlay: OverlayPrefs) {
-        viewModelScope.launch { phoneControlSettingsRepository.setOverlayPrefs(overlay) }
-    }
-
-    fun refreshPhoneControlPermissions() {
-        _accessibilityEnabled.value = A11yKeeper.isServiceEnabled(context)
-    }
-
-    fun requestShizukuPermission() {
-        shizukuManager.requestPermission()
-    }
-
-    fun openShizukuApp() {
-        shizukuManager.openShizukuApp()
-    }
-
-    fun grantPhoneControlViaShizuku() = viewModelScope.launch {
-        val granted = PermissionGranter.grantViaShizuku(shizukuManager, context.packageName)
-            .getOrDefault(false)
-        if (granted) {
-            phoneControlSettingsRepository.setGrantMethod(PermissionGranter.METHOD_SHIZUKU)
-            A11yKeeper.enable(context)
-            restartOverlayIfEnabled()
-        }
-        refreshPhoneControlPermissions()
-    }
-
-    fun grantPhoneControlViaRoot() = viewModelScope.launch {
-        val granted = PermissionGranter.grantViaRoot(context, context.packageName)
-            .getOrDefault(false)
-        if (granted) {
-            phoneControlSettingsRepository.setGrantMethod(PermissionGranter.METHOD_ROOT)
-            A11yKeeper.enable(context)
-            restartOverlayIfEnabled()
-        }
-        refreshPhoneControlPermissions()
-    }
-
-    private fun restartOverlayIfEnabled() {
-        syncPhoneOverlays(phoneControlSettingsRepository.snapshot)
     }
 
     /** 拉取模型成功后是否自动移除远端已不存在的本地模型。 */
