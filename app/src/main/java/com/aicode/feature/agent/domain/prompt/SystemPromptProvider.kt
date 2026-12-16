@@ -389,6 +389,7 @@ class SystemPromptProvider @Inject constructor(
     ): String {
         var out = text
         out = out.replace(SKILLS_VAR, skills.orEmpty())
+        out = out.replace(SKILL_DEFAULT_SCOPE_VAR, "项目")
         // 记忆不进入系统提示词；旧自定义片段里残留的记忆变量直接清空，避免空标题或占位文本。
         out = out.replace(MEMORY_GLOBAL_VAR, "")
         out = out.replace(MEMORY_PROJECT_VAR, "")
@@ -458,6 +459,7 @@ class SystemPromptProvider @Inject constructor(
         /** 内置静态基线：数字身份 → 规范文件名，决定默认拼接顺序。 */
         // 片段里可用的运行期变量，渲染时替换为真实内容
         const val SKILLS_VAR = "{{AICODE_SKILLS}}"
+        const val SKILL_DEFAULT_SCOPE_VAR = "{{AICODE_SKILL_DEFAULT_SCOPE}}"
         const val MEMORY_GLOBAL_VAR = "{{AICODE_MEMORY_GLOBAL}}"
         const val MEMORY_PROJECT_VAR = "{{AICODE_MEMORY_PROJECT}}"
         const val SUBAGENTS_VAR = "{{AICODE_SUBAGENTS}}"
