@@ -6,6 +6,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -97,6 +98,7 @@ internal fun ChatHeader(
     pluginEntries: List<PluginUiEntry> = emptyList(),
     pluginLanguageTag: String = "zh-CN",
     onOpenModelPicker: () -> Unit = {},
+    onLongOpenModelSettings: () -> Unit = {},
     onPluginEntry: (PluginUiEntry) -> Unit = {}
 ) {
     Surface(
@@ -136,10 +138,15 @@ internal fun ChatHeader(
                         overflow = TextOverflow.Ellipsis
                     )
                     Surface(
-                        onClick = onOpenModelPicker,
                         shape = RoundedCornerShape(50),
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
-                        modifier = Modifier.height(22.dp)
+                        modifier = Modifier
+                            .height(22.dp)
+                            .combinedClickable(
+                                onClick = onOpenModelPicker,
+                                onLongClick = onLongOpenModelSettings,
+                                onLongClickLabel = stringResource(R.string.model_icon_long_press_settings)
+                            )
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 8.dp),

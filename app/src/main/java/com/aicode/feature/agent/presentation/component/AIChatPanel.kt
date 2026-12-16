@@ -1811,7 +1811,8 @@ fun AIChatPanel(
                 pluginEntries = pluginEntries,
                 pluginLanguageTag = pluginLanguageTag,
                 onPluginEntry = onPluginEntry,
-                onOpenModelPicker = { headerModelSheetOpen = true }
+                onOpenModelPicker = { headerModelSheetOpen = true },
+                onLongOpenModelSettings = onOpenModelSettings
             )
         }
     ) { padding ->
