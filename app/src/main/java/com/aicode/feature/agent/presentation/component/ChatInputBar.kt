@@ -1,6 +1,7 @@
 package com.aicode.feature.agent.presentation.component
 
 import android.content.ClipData
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -61,6 +63,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
@@ -78,6 +81,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
@@ -568,42 +573,96 @@ internal fun ChatInputBar(
                         modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val modeColor = when (currentMode) {
-                            AgentMode.PLAN -> MaterialTheme.colorScheme.primaryContainer
-                            AgentMode.AUTO -> MaterialTheme.colorScheme.error
-                            AgentMode.BUILD -> MaterialTheme.semanticColors.success
-                        }
                         val modeTextColor = when (currentMode) {
-                            AgentMode.PLAN -> MaterialTheme.colorScheme.onPrimaryContainer
-                            AgentMode.AUTO -> MaterialTheme.colorScheme.onError
-                            AgentMode.BUILD -> MaterialTheme.semanticColors.onSuccess
+                            AgentMode.AUTO -> MaterialTheme.colorScheme.error
+                            AgentMode.BUILD,
+                            AgentMode.PLAN,
+                            AgentMode.EXPERT -> MaterialTheme.colorScheme.onSurface
                         }
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = modeColor,
-                            modifier = Modifier
-                                .clickable {
-                                    val nextMode = when (currentMode) {
-                                        AgentMode.BUILD -> AgentMode.PLAN
-                                        AgentMode.PLAN -> AgentMode.AUTO
-                                        AgentMode.AUTO -> AgentMode.BUILD
-                                    }
-                                    onToggleMode(nextMode)
-                                }
-                        ) {
+                        val modeContext = LocalContext.current
+                        var modeMenuExpanded by remember { mutableStateOf(false) }
+                        Box {
                             Box(
                                 modifier = Modifier
                                     .height(32.dp)
-                                    .width(42.dp),
+                                    .clickable { modeMenuExpanded = !modeMenuExpanded },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = currentMode.name,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
+                                    text = stringResource(currentMode.labelRes),
+                                    style = MaterialTheme.typography.labelMedium.copy(
                                         color = modeTextColor
-                                    )
+                                    ),
+                                    modifier = Modifier.padding(horizontal = Spacing.sm)
                                 )
+                            }
+                            if (modeMenuExpanded) {
+                                Popup(
+                                    alignment = Alignment.BottomStart,
+                                    onDismissRequest = { modeMenuExpanded = false },
+                                    properties = PopupProperties(focusable = true, dismissOnBackPress = true)
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.surface,
+                                        shadowElevation = 8.dp,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .width(IntrinsicSize.Min)
+                                                .padding(vertical = 4.dp)
+                                        ) {
+                                            listOf(
+                                                AgentMode.AUTO,
+                                                AgentMode.BUILD,
+                                                AgentMode.PLAN,
+                                                AgentMode.EXPERT
+                                            ).forEach { mode ->
+                                                val selected = mode == currentMode
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clickable {
+                                                            modeMenuExpanded = false
+                                                            if (mode != currentMode) {
+                                                                onToggleMode(mode)
+                                                                Toast.makeText(
+                                                                    modeContext,
+                                                                    modeContext.getString(mode.switchMessageRes),
+                                                                    Toast.LENGTH_SHORT
+                                                                ).show()
+                                                            }
+                                                        }
+                                                        .background(
+                                                            if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+                                                        )
+                                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(mode.labelRes),
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = if (selected) {
+                                                            MaterialTheme.colorScheme.onSecondaryContainer
+                                                        } else {
+                                                            MaterialTheme.colorScheme.onSurface
+                                                        }
+                                                    )
+                                                    if (selected) {
+                                                        Spacer(Modifier.width(Spacing.xs))
+                                                        Icon(
+                                                            FeatherIcons.Check,
+                                                            contentDescription = null,
+                                                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                            modifier = Modifier.size(14.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                         Spacer(Modifier.width(Spacing.xs))

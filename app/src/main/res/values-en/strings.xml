@@ -19,6 +19,16 @@
     <string name="plan_mode_approved_auto">The plan was approved and AUTO mode restored. Implement within the approved scope and follow AUTO permission rules.</string>
     <string name="plan_mode_external_build">The user switched to BUILD. Continue within the current task scope and mode permissions.</string>
     <string name="plan_mode_external_auto">The user switched to AUTO. Continue within the current task scope and mode permissions.</string>
+    <string name="plan_mode_approved_expert">The plan was approved and Expert mode restored. Implement within the approved scope with role-based collaboration and Lead summaries.</string>
+    <string name="plan_mode_external_expert">The user switched to Expert mode. Schedule specialist roles for the current task and stay within scope.</string>
+    <string name="mode_build">Build</string>
+    <string name="mode_plan">Plan</string>
+    <string name="mode_auto">Auto</string>
+    <string name="mode_expert">Expert</string>
+    <string name="mode_switch_build">Switched to Build mode: AI executes directly and may write files and run commands</string>
+    <string name="mode_switch_plan">Switched to Plan mode: read-only planning; modifying operations are blocked</string>
+    <string name="mode_switch_auto">Switched to Auto mode: tools run automatically without asking for each call</string>
+    <string name="mode_switch_expert">Switched to Expert mode: complex tasks are delegated to collaborating roles and summarized by the Lead</string>
     <string name="plan_mode_request_title">Switch planning mode</string>
     <string name="plan_mode_request_summary">Request to %1$s</string>
     <string name="plan_mode_request_details">Action: %1$s\n\nReason: %2$s</string>
