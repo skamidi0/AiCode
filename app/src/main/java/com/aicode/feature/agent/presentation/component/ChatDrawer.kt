@@ -46,6 +46,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -119,8 +120,12 @@ import com.aicode.feature.agent.presentation.FileTreeNode
 import com.aicode.feature.agent.presentation.FileTreeRoot
 import com.aicode.feature.plugin.domain.PluginUiEntry
 import com.aicode.feature.plugin.presentation.pluginPageIcon
+import com.aicode.feature.workspace.domain.FileAccessProvider
+import com.aicode.feature.workspace.domain.FileEntry
 import com.aicode.feature.workspace.domain.WorkspacePathMapper
 import com.aicode.feature.workspace.domain.isValidFileEntryName
+import com.aicode.core.util.TEXT_EXTS
+import com.aicode.core.util.extToMimeType
 import com.aicode.core.ui.ChevronRotationStyle
 import com.aicode.core.ui.ExpandableChevronIcon
 import com.aicode.core.ui.containerOsLogo
@@ -132,6 +137,7 @@ import compose.icons.feathericons.Clipboard
 import compose.icons.feathericons.Copy
 import compose.icons.feathericons.Download
 import compose.icons.feathericons.Edit2
+import compose.icons.feathericons.ExternalLink
 import compose.icons.feathericons.FilePlus
 import compose.icons.feathericons.Folder
 import compose.icons.feathericons.FolderPlus
@@ -139,8 +145,10 @@ import compose.icons.feathericons.Globe
 import compose.icons.feathericons.HardDrive
 import compose.icons.feathericons.Plus
 import compose.icons.feathericons.RefreshCw
+import compose.icons.feathericons.Send
 import compose.icons.feathericons.Server
 import compose.icons.feathericons.Settings
+import compose.icons.feathericons.Share2
 import compose.icons.feathericons.Trash2
 import compose.icons.feathericons.Upload
 import compose.icons.feathericons.User
@@ -215,6 +223,11 @@ fun ChatDrawerContent(
     onDeleteEntry: (String) -> Unit,
     onCopyEntry: (String, String) -> Unit,
     onCutEntry: (String, String) -> Unit,
+    onOpenWith: (String) -> Unit = {},
+    onShareEntries: (Set<String>) -> Unit = {},
+    onExportEntries: (Set<String>, Uri) -> Unit = { _, _ -> },
+    onSendSelectionToChat: (Set<String>) -> Unit = {},
+    onLoadDirectoryInfo: (String, (DirectoryInfo?) -> Unit) -> Unit = { _, _ -> },
     onPasteEntry: (String, (Boolean) -> Unit) -> Unit,
     onPasteOverwrite: () -> Unit,
     onCancelPasteOverwrite: () -> Unit,
@@ -403,6 +416,11 @@ fun ChatDrawerContent(
                     onDeleteEntry = onDeleteEntry,
                     onCopyEntry = onCopyEntry,
                     onCutEntry = onCutEntry,
+                    onOpenWith = onOpenWith,
+                    onShareEntries = onShareEntries,
+                    onExportEntries = onExportEntries,
+                    onSendSelectionToChat = onSendSelectionToChat,
+                    onLoadDirectoryInfo = onLoadDirectoryInfo,
                     onPasteEntry = onPasteEntry,
                     onClearClipboard = onClearClipboard,
                     onAddLocalFolder = onAddLocalFolder,
@@ -1225,6 +1243,11 @@ private fun FileBrowserTab(
     onDeleteEntry: (String) -> Unit,
     onCopyEntry: (String, String) -> Unit,
     onCutEntry: (String, String) -> Unit,
+    onOpenWith: (String) -> Unit,
+    onShareEntries: (Set<String>) -> Unit,
+    onExportEntries: (Set<String>, Uri) -> Unit,
+    onSendSelectionToChat: (Set<String>) -> Unit,
+    onLoadDirectoryInfo: (String, (DirectoryInfo?) -> Unit) -> Unit,
     onPasteEntry: (String, (Boolean) -> Unit) -> Unit,
     onClearClipboard: () -> Unit,
     onAddLocalFolder: (Uri) -> Unit,
@@ -1239,6 +1262,8 @@ private fun FileBrowserTab(
     var menuNode by remember { mutableStateOf<FileTreeNode?>(null) }
     var pendingRename by remember { mutableStateOf<FileTreeNode?>(null) }
     var pendingDelete by remember { mutableStateOf<FileTreeNode?>(null) }
+    var pendingProps by remember { mutableStateOf<FileTreeNode?>(null) }
+    var exportPendingPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
     // 上传时记住长按的目标目录；系统选择器回调时目标目录行可能已被刷新，不能用菜单节点。
     var uploadTarget by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
@@ -1276,6 +1301,13 @@ private fun FileBrowserTab(
         val target = uploadTarget
         uploadTarget = null
         if (target != null && uri != null) onUploadFolder(target, uri)
+    }
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        val pending = exportPendingPaths
+        exportPendingPaths = emptySet()
+        if (uri != null && pending.isNotEmpty()) onExportEntries(pending, uri)
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -1453,6 +1485,14 @@ private fun FileBrowserTab(
                 onRemoveLocalFolder(root.hostPath)
             }
         } else null
+        val openWithAction: (() -> Unit)? = if (node.entry.isDirectory) {
+            null
+        } else {
+            {
+                menuNode = null
+                onOpenWith(node.path)
+            }
+        }
         FileTreeActionSheet(
             node = node,
             clipboard = clipboard,
@@ -1484,6 +1524,25 @@ private fun FileBrowserTab(
             onCut = {
                 menuNode = null
                 onCutEntry(node.path, node.entry.name)
+            },
+            onOpenWith = openWithAction,
+            onShare = {
+                menuNode = null
+                onShareEntries(setOf(node.path))
+            },
+            onExport = {
+                menuNode = null
+                exportPendingPaths = setOf(node.path)
+                exportLauncher.launch("export_${node.entry.name}.zip")
+            },
+            onSendToChat = {
+                menuNode = null
+                onSendSelectionToChat(setOf(node.path))
+            },
+            sendToChatVisible = !isLocalFolderPath,
+            onProps = {
+                menuNode = null
+                pendingProps = node
             },
             onPasteHere = {
                 val target = node.path
@@ -1535,6 +1594,16 @@ private fun FileBrowserTab(
             dismissButton = {
                 TextButton(onClick = { pendingDelete = null }) { Text(stringResource(R.string.common_cancel)) }
             }
+        )
+    }
+
+    pendingProps?.let { node ->
+        FilePropertiesSheet(
+            entry = node.entry,
+            path = node.path,
+            displayName = node.displayName,
+            onDismiss = { pendingProps = null },
+            onLoadDirectoryInfo = onLoadDirectoryInfo
         )
     }
 }
@@ -1619,6 +1688,12 @@ private fun FileTreeActionSheet(
     onDelete: () -> Unit,
     onCopy: () -> Unit,
     onCut: () -> Unit,
+    onOpenWith: (() -> Unit)?,
+    onShare: () -> Unit,
+    onExport: () -> Unit,
+    onSendToChat: () -> Unit,
+    sendToChatVisible: Boolean = true,
+    onProps: () -> Unit,
     onPasteHere: () -> Unit,
     pluginEntries: List<PluginUiEntry>,
     pluginLanguageTag: String,
@@ -1684,7 +1759,35 @@ private fun FileTreeActionSheet(
                     onClick = action
                 )
             }
+            onOpenWith?.let { action ->
+                SheetActionRow(
+                    icon = FeatherIcons.ExternalLink,
+                    label = stringResource(R.string.attachment_open_external),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    onClick = action
+                )
+            }
             if (node.root == null) {
+                SheetActionRow(
+                    icon = FeatherIcons.Share2,
+                    label = stringResource(R.string.file_browser_share),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    onClick = onShare
+                )
+                SheetActionRow(
+                    icon = FeatherIcons.Download,
+                    label = stringResource(R.string.file_browser_export),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    onClick = onExport
+                )
+                if (sendToChatVisible) {
+                    SheetActionRow(
+                        icon = FeatherIcons.Send,
+                        label = stringResource(R.string.file_browser_send_to_chat),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        onClick = onSendToChat
+                    )
+                }
                 SheetActionRow(
                     icon = FeatherIcons.Copy,
                     label = stringResource(R.string.common_copy),
@@ -1731,6 +1834,12 @@ private fun FileTreeActionSheet(
                     onClick = onDelete
                 )
             }
+            SheetActionRow(
+                icon = Icons.Outlined.Info,
+                label = stringResource(R.string.file_browser_properties),
+                tint = MaterialTheme.colorScheme.onSurface,
+                onClick = onProps
+            )
             onRemoveLocalFolder?.let { action ->
                 SheetActionRow(
                     icon = FeatherIcons.X,
@@ -2024,6 +2133,142 @@ private fun SheetActionRow(
         }
     }
 }
+
+/** 文件「属性」抽屉：类型 / 大小 / 位置 / 修改时间 / 权限。文件夹大小在 IO 后台递归统计后回填。 */
+@Composable
+@OptIn(ExperimentalMaterial3Api::class)
+internal fun FilePropertiesSheet(
+    entry: FileEntry,
+    path: String,
+    displayName: String,
+    onDismiss: () -> Unit,
+    onLoadDirectoryInfo: (String, (DirectoryInfo?) -> Unit) -> Unit
+) {
+    var dirInfo by remember(path) { mutableStateOf<DirectoryInfo?>(null) }
+    var dirLoaded by remember(path) { mutableStateOf(false) }
+    LaunchedEffect(path) {
+        if (entry.isDirectory) {
+            onLoadDirectoryInfo(path) { info ->
+                dirInfo = info
+                dirLoaded = true
+            }
+        }
+    }
+    val sizeText = if (entry.isDirectory) {
+        val info = dirInfo
+        when {
+            info != null -> stringResource(
+                R.string.file_properties_folder_size,
+                info.fileCount,
+                formatFileSize(info.totalSize)
+            )
+            dirLoaded -> stringResource(R.string.file_properties_unknown)
+            else -> stringResource(R.string.file_properties_size_calculating)
+        }
+    } else {
+        formatFileSize(entry.size)
+    }
+    val typeText = if (entry.isDirectory) {
+        stringResource(R.string.file_properties_type_directory)
+    } else {
+        if (entry.name.substringAfterLast('.') in TEXT_EXTS) "text/plain"
+        else extToMimeType(entry.name) ?: "application/octet-stream"
+    }
+    AdaptiveModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(),
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = Spacing.xl)
+        ) {
+            Text(
+                text = displayName,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .padding(horizontal = Spacing.lg)
+                    .padding(bottom = Spacing.md)
+            )
+            PropertyRow(label = stringResource(R.string.file_properties_type), value = typeText)
+            PropertyRow(label = stringResource(R.string.file_properties_size), value = sizeText)
+            PropertyRow(label = stringResource(R.string.file_properties_location), value = path)
+            val modifiedPattern = stringResource(R.string.file_properties_modified_format)
+            val modifiedText = remember(entry.lastModified, modifiedPattern) {
+                SimpleDateFormat(modifiedPattern, Locale.getDefault()).format(Date(entry.lastModified))
+            }
+            PropertyRow(label = stringResource(R.string.file_properties_modified), value = modifiedText)
+            if (entry.permissions.isNotBlank()) {
+                PropertyRow(label = stringResource(R.string.file_properties_permissions), value = entry.permissions)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PropertyRow(label: String, value: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.width(96.dp)
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+private fun formatFileSize(bytes: Long): String {
+    val kb = 1024.0
+    val mb = kb * 1024.0
+    val gb = mb * 1024.0
+    return when {
+        bytes >= gb -> String.format(Locale.US, "%.1f GB", bytes / gb)
+        bytes >= mb -> String.format(Locale.US, "%.1f MB", bytes / mb)
+        bytes >= kb -> String.format(Locale.US, "%.1f KB", bytes / kb)
+        else -> "$bytes B"
+    }
+}
+
+/** 目录属性统计：总大小（字节）与文件个数。 */
+data class DirectoryInfo(val totalSize: Long, val fileCount: Int)
+
+/** 递归统计目录总大小与文件个数；调用方须在 IO 线程执行，失败返回 null。 */
+internal fun loadDirectoryInfoSync(fileAccess: FileAccessProvider, path: String): DirectoryInfo? =
+    runCatching {
+        var totalSize = 0L
+        var fileCount = 0
+        fun walk(dir: String, depth: Int) {
+            if (depth >= MAX_DIRECTORY_INFO_DEPTH) return
+            for (entry in fileAccess.listFiles(dir)) {
+                val child = if (dir.endsWith("/")) dir + entry.name else "$dir/${entry.name}"
+                if (entry.isDirectory) walk(child, depth + 1) else {
+                    totalSize += entry.size
+                    fileCount++
+                }
+            }
+        }
+        walk(path, 0)
+        DirectoryInfo(totalSize, fileCount)
+    }.getOrNull()
+
+private const val MAX_DIRECTORY_INFO_DEPTH = 64
 
 /** 侧边栏会话分组：同一时间组（今天 / 昨天 / 7天内 / 30天内 / 月份）内的会话，按最后回复时间降序。 */
 internal data class SessionGroup(

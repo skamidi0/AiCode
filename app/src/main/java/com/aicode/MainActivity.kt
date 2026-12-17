@@ -158,7 +158,11 @@ import com.aicode.feature.terminal.domain.TerminalKeepaliveService
 import com.aicode.feature.terminal.presentation.TerminalViewModel
 import com.aicode.feature.terminal.presentation.component.TerminalScreen
 import com.aicode.feature.workspace.presentation.WorkspaceViewModel
+import com.aicode.feature.workspace.domain.WorkspacePathMapper
 import com.aicode.feature.character.presentation.ActiveCharacterViewModel
+import com.aicode.core.ui.FileOpenExternal
+import com.aicode.core.util.extToMimeType
+import com.aicode.feature.agent.presentation.component.loadDirectoryInfoSync
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -950,6 +954,45 @@ fun AppNavigation(
             },
             onCutEntry = { path, name ->
                 agentViewModel.cutBrowseEntry(path, name)
+            },
+            onOpenWith = { path ->
+                scope.launch {
+                    val opened = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val file = agentViewModel.fileAccess.copyToLocal(path)
+                            FileOpenExternal.open(
+                                context,
+                                file,
+                                extToMimeType(file.name) ?: "",
+                                preferMtManager = true
+                            )
+                        }.getOrDefault(false)
+                    }
+                    if (!opened) {
+                        Toast.makeText(context, context.getString(R.string.chat_open_file_no_app), Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+            onShareEntries = { agentViewModel.shareEntries(it) },
+            onExportEntries = { paths, uri -> agentViewModel.exportEntries(paths, uri) },
+            onSendSelectionToChat = { paths ->
+                val text = paths.mapNotNull { WorkspacePathMapper.toChatReference(it) }
+                    .joinToString(" ") { "@$it" }
+                if (text.isNotEmpty()) {
+                    val existing = agentViewModel.inputDraft.value
+                    agentViewModel.updateInputDraft(
+                        if (existing.isBlank()) text else existing.trimEnd() + " $text"
+                    )
+                }
+                if (!permanentDrawer) scope.launch { drawerState.close() }
+            },
+            onLoadDirectoryInfo = { path, callback ->
+                scope.launch {
+                    val info = withContext(Dispatchers.IO) {
+                        runCatching { loadDirectoryInfoSync(agentViewModel.fileAccess, path) }.getOrNull()
+                    }
+                    callback(info)
+                }
             },
             onPasteEntry = { targetDir, onResult ->
                 agentViewModel.pasteBrowseEntry(targetDir, onResult)

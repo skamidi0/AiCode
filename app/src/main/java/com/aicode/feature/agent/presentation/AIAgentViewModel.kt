@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.PowerManager
 import android.provider.OpenableColumns
+import android.widget.Toast
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -15,8 +16,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aicode.MainActivity
 import com.aicode.R
+import androidx.core.content.FileProvider
 import com.aicode.core.util.FileLogger
 import com.aicode.core.util.GitIgnoreMatcher
+import com.aicode.core.util.extToMimeType
 import com.aicode.core.util.toUserMessage
 import com.aicode.feature.agent.data.local.dao.AgentMessageDao
 import com.aicode.feature.agent.domain.checkpoint.CheckpointManager
@@ -155,8 +158,11 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.io.BufferedOutputStream
 import java.io.File
 import java.io.OutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import java.nio.file.FileAlreadyExistsException
 import java.util.UUID
 import javax.inject.Inject
@@ -1257,6 +1263,120 @@ class AIAgentViewModel @Inject constructor(
     fun clearPasteConflict() {
         pendingUploadAction = null
         _pasteConflict.value = null
+    }
+
+    /** 把文件树选中的文件通过系统分享面板发出；单个目录先打包成临时 ZIP。 */
+    fun shareEntries(paths: Set<String>) {
+        viewModelScope.launch {
+            val uris = withContext(Dispatchers.IO) { buildShareUris(paths) }
+            if (uris.isEmpty()) {
+                Toast.makeText(context, context.getString(R.string.file_browser_share_failed), Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val mime = if (uris.size == 1) uris.first().second.let { extToMimeType(it) ?: "application/octet-stream" } else "application/zip"
+            val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                type = mime
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris.map { it.first }))
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            runCatching {
+                context.startActivity(Intent.createChooser(intent, context.getString(R.string.file_browser_share)))
+            }.onFailure {
+                Toast.makeText(context, context.getString(R.string.file_browser_share_failed), Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    /** 导出选中项到系统文件选择器返回的 URI；多文件打包为 ZIP，单个目录递归打包。 */
+    fun exportEntries(paths: Set<String>, destination: Uri) {
+        viewModelScope.launch {
+            val success = withContext(Dispatchers.IO) {
+                val directories = paths.mapNotNull { p ->
+                    if (!fileAccess.isDirectory(p)) null
+                    else runCatching { p to fileAccess.listFiles(p) }.getOrNull()
+                }
+                val files = paths.mapNotNull { p ->
+                    if (!fileAccess.isFile(p)) null
+                    else p to p.substringAfterLast('/')
+                }
+                when {
+                    directories.size == 1 && files.isEmpty() -> {
+                        val dirPath = directories.first().first
+                        val zip = File(context.cacheDir, "export-${System.currentTimeMillis()}.zip")
+                        addDirectoryToZip(dirPath, dirPath.substringAfterLast('/'), zip.outputStream().buffered())
+                        val out = context.contentResolver.openOutputStream(destination) ?: return@withContext false
+                        zip.inputStream().use { input -> out.use { output -> input.copyTo(output) } }
+                        true
+                    }
+                    files.isNotEmpty() -> {
+                        val out = context.contentResolver.openOutputStream(destination) ?: return@withContext false
+                        ZipOutputStream(BufferedOutputStream(out)).use { zip ->
+                            files.forEach { (path, name) ->
+                                zip.putNextEntry(ZipEntry(name))
+                                zip.write(fileAccess.readBytes(path))
+                                zip.closeEntry()
+                            }
+                        }
+                        true
+                    }
+                    else -> false
+                }
+            }
+            val message = if (success) R.string.file_browser_export else R.string.file_browser_export_failed
+            Toast.makeText(context, context.getString(message), Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private suspend fun buildShareUris(paths: Set<String>): List<Pair<Uri, String>> = withContext(Dispatchers.IO) {
+        val directories = paths.mapNotNull { p ->
+            if (!fileAccess.isDirectory(p)) null
+            else runCatching { p to fileAccess.listFiles(p) }.getOrNull()
+        }
+        val files = paths.mapNotNull { p ->
+            if (!fileAccess.isFile(p)) null
+            else p to p.substringAfterLast('/')
+        }
+        if (directories.size == 1 && files.isEmpty()) {
+            val dirPath = directories.first().first
+            val zip = File(context.cacheDir, "export-${System.currentTimeMillis()}.zip")
+            addDirectoryToZip(dirPath, dirPath.substringAfterLast('/'), zip.outputStream().buffered())
+            val uri = runCatching {
+                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", zip)
+            }.getOrNull() ?: return@withContext emptyList()
+            listOf(uri to zip.name)
+        } else {
+            files.mapNotNull { (path, name) ->
+                val local = runCatching { fileAccess.copyToLocal(path) }.getOrNull() ?: return@mapNotNull null
+                val uri = runCatching {
+                    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", local)
+                }.getOrNull() ?: return@mapNotNull null
+                uri to name
+            }
+        }
+    }
+
+    private fun addDirectoryToZip(
+        dirPath: String,
+        prefix: String,
+        output: java.io.OutputStream
+    ) {
+        ZipOutputStream(BufferedOutputStream(output)).use { zip ->
+            writeDirectoryToZip(dirPath, prefix, zip)
+        }
+    }
+
+    private fun writeDirectoryToZip(dirPath: String, prefix: String, zip: ZipOutputStream) {
+        fileAccess.listFiles(dirPath).forEach { entry ->
+            val childPath = "$dirPath/${entry.name}"
+            val entryName = if (prefix.isBlank()) entry.name else "$prefix/${entry.name}"
+            if (entry.isDirectory) {
+                writeDirectoryToZip(childPath, entryName, zip)
+            } else {
+                zip.putNextEntry(ZipEntry(entryName))
+                zip.write(fileAccess.readBytes(childPath))
+                zip.closeEntry()
+            }
+        }
     }
 
     private fun performPaste(clip: BrowseClipboard, target: String, overwrite: Boolean, onResult: (Boolean) -> Unit) {
