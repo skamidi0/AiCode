@@ -126,6 +126,26 @@ class MigrationTest {
     }
 
     @Test
+    fun migrate_71_to_72_disables_provider_stream_enabled_by_default() {
+        helper.createDatabase(dbName, 71).close()
+
+        val db = Room.databaseBuilder(context, AgentDatabase::class.java, dbName)
+            .addMigrations(*MigrationLoader.loadMigrations(context))
+            .build()
+        var streamDefault: String? = null
+        db.openHelper.writableDatabase
+            .query("PRAGMA table_info(`ai_providers`)")
+            .use { cursor ->
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(1) == "streamEnabled") streamDefault = cursor.getString(4)
+                }
+            }
+        db.close()
+
+        assertEquals("迁移 72 应把 streamEnabled 列默认值改为关闭", "0", streamDefault)
+    }
+
+    @Test
     fun migrate_58_to_59_adds_backup_targets() {
         helper.createDatabase(dbName, 58).close()
 
