@@ -214,7 +214,8 @@ class ModelApiService @Inject constructor(
             val (url, payload) = when (type) {
                 ProviderType.ANTHROPIC -> {
                     val u = if (useFullUrl) baseUrl else joinUrl(baseUrl, "v1/messages")
-                    u to """{"model":${model.jsonStr()},"max_tokens":1,"messages":[{"role":"user","content":"hi"}]}${streamField(streamEnabled)}"""
+                    val body = """{"model":${model.jsonStr()},"max_tokens":1,"messages":[{"role":"user","content":"hi"}]}"""
+                    u to withStream(body, streamEnabled)
                 }
                 ProviderType.GEMINI -> {
                     // Interactions 的请求体是 `input`（step 序列或纯字符串），必须同时切到
@@ -223,7 +224,8 @@ class ModelApiService @Inject constructor(
                     if (useResponseApi || model.endsWith("-image", ignoreCase = true)) {
                         val u = if (useFullUrl) baseUrl else joinUrl(baseUrl, "v1beta/interactions")
                         val streamUrl = if (streamEnabled) withQuery(u, "alt=sse") else u
-                        streamUrl to """{"model":${model.jsonStr()},"input":"hi","store":false}${streamField(streamEnabled)}"""
+                        val body = """{"model":${model.jsonStr()},"input":"hi","store":false}"""
+                        streamUrl to withStream(body, streamEnabled)
                     } else {
                         val operation = if (streamEnabled) ":streamGenerateContent?alt=sse" else ":generateContent"
                         val u = if (useFullUrl) {
@@ -244,11 +246,12 @@ class ModelApiService @Inject constructor(
                     // 仍打到 chat/completions 会被服务端以「missing field `messages`」拒绝。
                     val path = if (useResponseApi) "v1/responses" else "v1/chat/completions"
                     val u = if (useFullUrl) baseUrl else joinUrl(baseUrl, path)
-                    if (useResponseApi) {
-                        u to """{"model":${model.jsonStr()},"input":[{"role":"user","content":"hi"}]}${streamField(streamEnabled)}"""
+                    val body = if (useResponseApi) {
+                        """{"model":${model.jsonStr()},"input":[{"role":"user","content":"hi"}]}"""
                     } else {
-                        u to """{"model":${model.jsonStr()},"max_completion_tokens":1,"messages":[{"role":"user","content":"hi"}]}${streamField(streamEnabled)}"""
+                        """{"model":${model.jsonStr()},"max_completion_tokens":1,"messages":[{"role":"user","content":"hi"}]}"""
                     }
+                    u to withStream(body, streamEnabled)
                 }
             }
 
@@ -345,6 +348,14 @@ class ModelApiService @Inject constructor(
 
     /** 连通性测试请求体中的流式字段；关闭时保持旧的非流式探测行为。 */
     private fun streamField(enabled: Boolean): String = if (enabled) ""","stream":true""" else ""
+
+    /** 把流式字段插入 JSON 对象内部，避免拼到右花括号之外造成非法请求体。 */
+    private fun withStream(body: String, enabled: Boolean): String {
+        if (!enabled) return body
+        val closingBrace = body.lastIndexOf('}')
+        if (closingBrace < 0) return body
+        return body.substring(0, closingBrace) + streamField(enabled) + body.substring(closingBrace)
+    }
 
     /** 为端点追加 SSE 查询参数，兼容 URL 上已有查询串的情况。 */
     private fun withQuery(url: String, query: String): String =
