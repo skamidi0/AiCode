@@ -40,6 +40,9 @@ data class AIProviderEntity(
     val anthropicCacheBreakpoints: Boolean = true,
     /** Chat Completion 路径发送 prompt_cache_key（shard 路由）。仅 OPENAI 类型使用，默认关闭（官方 API 不接受该字段）。 */
     val openaiChatCacheKey: Boolean = false,
+    /** 连通性测试是否携带 `stream: true`；聊天会话仍由各适配器走现有流式链路。 */
+    @ColumnInfo(defaultValue = "1")
+    val streamEnabled: Boolean = true,
     /** 自定义面板脚本路径。列名沿用历史命名以兼容已发布数据库。 */
     @ColumnInfo(name = "balanceScriptPath")
     val dashboardScriptPath: String = "",

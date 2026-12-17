@@ -149,6 +149,8 @@ data class ProviderDto(
     /** 提供商级缓存开关；null 表示旧备份无此字段，导入时回退默认值。 */
     val anthropicCacheBreakpoints: Boolean? = null,
     val openaiChatCacheKey: Boolean? = null,
+    /** 连通性测试流式开关；null 表示旧备份无此字段，导入时回退默认开启。 */
+    val streamEnabled: Boolean? = null,
     /** 自定义面板脚本路径；null 表示旧备份无此字段，导入时回退默认值 ""。序列化名沿用历史命名以兼容旧备份。 */
     @SerialName("balanceScriptPath")
     val dashboardScriptPath: String? = null,

@@ -321,6 +321,8 @@
     <string name="provider_cache_openai_chat_subtitle">为请求携带 prompt_cache_key 缓存键</string>
     <string name="provider_response_websocket_title">Responses WebSocket</string>
     <string name="provider_response_websocket_subtitle">长任务复用连接并续传响应状态，减少重复上下文传输</string>
+    <string name="provider_stream_enabled_title">流式输出</string>
+    <string name="provider_stream_enabled_subtitle">连通性测试携带 stream=true；聊天会话仍使用现有流式链路</string>
     <string name="provider_section_dashboard">自定义面板</string>
     <string name="provider_dashboard_script">面板脚本</string>
     <string name="provider_dashboard_script_placeholder">例如 demo_balance.py</string>

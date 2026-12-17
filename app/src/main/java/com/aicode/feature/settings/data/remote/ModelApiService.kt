@@ -184,13 +184,14 @@ class ModelApiService @Inject constructor(
         useFullUrl: Boolean,
         useResponseApi: Boolean,
         model: String,
-        customHeaders: Map<String, String> = emptyMap()
+        customHeaders: Map<String, String> = emptyMap(),
+        streamEnabled: Boolean = true
     ): ModelTestResult {
-        val first = testModelAttempt(baseUrl, apiKey, type, useFullUrl, useResponseApi, model, customHeaders)
+        val first = testModelAttempt(baseUrl, apiKey, type, useFullUrl, useResponseApi, model, customHeaders, streamEnabled)
         if (!first.failure.isRetryableNetworkFailure()) return first.result
         // libcore 会缓存解析失败（约 2 秒），立即重试只会命中原样失败，故先退避再试一次
         delay(NETWORK_RETRY_BACKOFF_MS)
-        return testModelAttempt(baseUrl, apiKey, type, useFullUrl, useResponseApi, model, customHeaders).result
+        return testModelAttempt(baseUrl, apiKey, type, useFullUrl, useResponseApi, model, customHeaders, streamEnabled).result
     }
 
     private suspend fun testModelAttempt(
@@ -200,7 +201,8 @@ class ModelApiService @Inject constructor(
         useFullUrl: Boolean,
         useResponseApi: Boolean,
         model: String,
-        customHeaders: Map<String, String>
+        customHeaders: Map<String, String>,
+        streamEnabled: Boolean
     ): TestAttempt = withContext(Dispatchers.IO) {
         val start = System.nanoTime()
         var capturedUrl = ""
@@ -212,7 +214,7 @@ class ModelApiService @Inject constructor(
             val (url, payload) = when (type) {
                 ProviderType.ANTHROPIC -> {
                     val u = if (useFullUrl) baseUrl else joinUrl(baseUrl, "v1/messages")
-                    u to """{"model":${model.jsonStr()},"max_tokens":1,"messages":[{"role":"user","content":"hi"}]}"""
+                    u to """{"model":${model.jsonStr()},"max_tokens":1,"messages":[{"role":"user","content":"hi"}]}${streamField(streamEnabled)}"""
                 }
                 ProviderType.GEMINI -> {
                     // Interactions 的请求体是 `input`（step 序列或纯字符串），必须同时切到
@@ -220,15 +222,17 @@ class ModelApiService @Inject constructor(
                     // 图像模型（Nano Banana 系）只支持 Interactions，无论开关是否开启都强制切。
                     if (useResponseApi || model.endsWith("-image", ignoreCase = true)) {
                         val u = if (useFullUrl) baseUrl else joinUrl(baseUrl, "v1beta/interactions")
-                        u to """{"model":${model.jsonStr()},"input":"hi","store":false}"""
+                        val streamUrl = if (streamEnabled) withQuery(u, "alt=sse") else u
+                        streamUrl to """{"model":${model.jsonStr()},"input":"hi","store":false}${streamField(streamEnabled)}"""
                     } else {
+                        val operation = if (streamEnabled) ":streamGenerateContent?alt=sse" else ":generateContent"
                         val u = if (useFullUrl) {
                             baseUrl
                         } else {
                             val path = if (baseUrl.trimEnd('/').endsWith(model)) {
-                                baseUrl.trimEnd('/') + ":generateContent"
+                                baseUrl.trimEnd('/') + operation
                             } else {
-                                joinUrl(baseUrl, "v1beta/models/$model:generateContent")
+                                joinUrl(baseUrl, "v1beta/models/$model$operation")
                             }
                             path
                         }
@@ -241,9 +245,9 @@ class ModelApiService @Inject constructor(
                     val path = if (useResponseApi) "v1/responses" else "v1/chat/completions"
                     val u = if (useFullUrl) baseUrl else joinUrl(baseUrl, path)
                     if (useResponseApi) {
-                        u to """{"model":${model.jsonStr()},"input":[{"role":"user","content":"hi"}]}"""
+                        u to """{"model":${model.jsonStr()},"input":[{"role":"user","content":"hi"}]}${streamField(streamEnabled)}"""
                     } else {
-                        u to """{"model":${model.jsonStr()},"max_completion_tokens":1,"messages":[{"role":"user","content":"hi"}]}"""
+                        u to """{"model":${model.jsonStr()},"max_completion_tokens":1,"messages":[{"role":"user","content":"hi"}]}${streamField(streamEnabled)}"""
                     }
                 }
             }
@@ -338,4 +342,11 @@ class ModelApiService @Inject constructor(
 
     /** 转成安全的 JSON 字符串字面量（含引号、正确转义）。 */
     private fun String.jsonStr(): String = JsonPrimitive(this).toString()
+
+    /** 连通性测试请求体中的流式字段；关闭时保持旧的非流式探测行为。 */
+    private fun streamField(enabled: Boolean): String = if (enabled) ""","stream":true""" else ""
+
+    /** 为端点追加 SSE 查询参数，兼容 URL 上已有查询串的情况。 */
+    private fun withQuery(url: String, query: String): String =
+        if (url.contains("?")) "$url&$query" else "$url?$query"
 }

@@ -328,6 +328,8 @@
     <string name="provider_cache_openai_chat_subtitle">Send prompt_cache_key with requests</string>
     <string name="provider_response_websocket_title">Responses WebSocket</string>
     <string name="provider_response_websocket_subtitle">Reuse a connection and continue response state in long runs to reduce repeated context transfer</string>
+    <string name="provider_stream_enabled_title">Streaming output</string>
+    <string name="provider_stream_enabled_subtitle">Connectivity tests send stream=true; chat sessions keep using the existing streaming pipeline</string>
     <string name="provider_section_dashboard">Custom Dashboard</string>
     <string name="provider_dashboard_script">Dashboard Script</string>
     <string name="provider_dashboard_script_placeholder">e.g. demo_balance.py</string>

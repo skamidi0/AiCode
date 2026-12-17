@@ -3494,7 +3494,7 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             _testing.update { it + model }
             val result = requestConcurrencyLimiter.withPermit(provider.id, provider.maxConcurrentRequests) {
-                modelApiService.testModel(provider.effectiveBaseUrl(), provider.firstUsableApiKey, provider.type, provider.useFullUrl, provider.useResponseApi, model, provider.customHeaders)
+                modelApiService.testModel(provider.effectiveBaseUrl(), provider.firstUsableApiKey, provider.type, provider.useFullUrl, provider.useResponseApi, model, provider.customHeaders, provider.streamEnabled)
             }
             _testResults.update { it + (model to result) }
             _testing.update { it - model }
@@ -3508,7 +3508,7 @@ class SettingsViewModel @Inject constructor(
      */
     suspend fun runModelTest(provider: AIProviderConfig, model: String): ModelTestResult =
         requestConcurrencyLimiter.withPermit(provider.id, provider.maxConcurrentRequests) {
-            modelApiService.testModel(provider.effectiveBaseUrl(), provider.firstUsableApiKey, provider.type, provider.useFullUrl, provider.useResponseApi, model, provider.customHeaders)
+            modelApiService.testModel(provider.effectiveBaseUrl(), provider.firstUsableApiKey, provider.type, provider.useFullUrl, provider.useResponseApi, model, provider.customHeaders, provider.streamEnabled)
         }
 
     fun clearTestResults() {

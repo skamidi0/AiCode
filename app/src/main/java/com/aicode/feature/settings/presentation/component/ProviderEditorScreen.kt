@@ -224,6 +224,7 @@ fun ProviderEditorScreen(
     var useResponseWebSocket by remember { mutableStateOf(initialProvider?.useResponseWebSocket ?: false) }
     var anthropicCacheBreakpoints by remember { mutableStateOf(initialProvider?.anthropicCacheBreakpoints ?: true) }
     var openaiChatCacheKey by remember { mutableStateOf(initialProvider?.openaiChatCacheKey ?: false) }
+    var streamEnabled by remember { mutableStateOf(initialProvider?.streamEnabled ?: true) }
     var dashboardScriptPath by remember { mutableStateOf(initialProvider?.dashboardScriptPath ?: "") }
     val scriptParams = remember {
         mutableStateListOf<Pair<String, String>>().apply {
@@ -340,6 +341,7 @@ fun ProviderEditorScreen(
         useResponseWebSocket = useResponseWebSocket,
         anthropicCacheBreakpoints = anthropicCacheBreakpoints,
         openaiChatCacheKey = openaiChatCacheKey,
+        streamEnabled = streamEnabled,
         dashboardScriptPath = dashboardScriptPath,
         dashboardRefreshInterval = initialProvider?.dashboardRefreshInterval ?: 5,
         customHeaders = customHeaders.filter { it.first.isNotBlank() }.toMap(),
@@ -603,6 +605,13 @@ fun ProviderEditorScreen(
                             subtitle = stringResource(R.string.provider_full_url_desc),
                             checked = useFullUrl,
                             onCheckedChange = { useFullUrl = it }
+                        )
+                        SettingsDivider()
+                        ProviderSwitchRow(
+                            title = stringResource(R.string.provider_stream_enabled_title),
+                            subtitle = stringResource(R.string.provider_stream_enabled_subtitle),
+                            checked = streamEnabled,
+                            onCheckedChange = { streamEnabled = it }
                         )
                         // 新版端点开关：OpenAI 是 Responses API，Gemini 是 Interactions API，
                         // 共用 useResponseApi 一个字段（语义一致：切到该家的新版统一端点）。

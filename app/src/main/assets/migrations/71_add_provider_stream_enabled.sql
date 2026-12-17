@@ -1,0 +1,1 @@
+ALTER TABLE ai_providers ADD COLUMN streamEnabled INTEGER NOT NULL DEFAULT 1;
