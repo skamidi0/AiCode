@@ -1018,6 +1018,14 @@
     <string name="chat_turn_completed">已完成 %1$s</string>
     <string name="chat_turn_completed_plain">已完成</string>
     <string name="chat_context_usage">上下文已用 %1$d%%</string>
+    <string name="chat_context_usage_percent_decimal">%1$s%%</string>
+    <string name="chat_context_used_over_budget">%1$s / %2$s</string>
+    <string name="chat_context_file_tokens">文件/图片</string>
+    <string name="chat_context_mcp_tokens">MCP/工具</string>
+    <string name="chat_context_thinking_tokens">思考</string>
+    <string name="chat_context_other_tokens">其它</string>
+    <string name="chat_context_auto_compact">达到 %1$d%% 时自动压缩</string>
+    <string name="chat_context_compact_now">立即压缩</string>
     <string name="chat_bg_command_done">后台命令已完成</string>
     <string name="chat_bg_commands_done">%1$d 个后台任务已完成</string>
     <string name="chat_bg_commands_partial_failed">%1$d 个后台任务结束，%2$d 个失败</string>

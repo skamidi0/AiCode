@@ -4,10 +4,12 @@ import android.os.Build
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,6 +27,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -91,6 +109,11 @@ internal fun ChatHeader(
     onOpenSkillSettings: () -> Unit = {},
     onOpenUsage: () -> Unit = {},
     onOpenPluginSettings: () -> Unit = {},
+    tokenProgress: Float = 0f,
+    tokenEstimated: Boolean = false,
+    contextUsageDetail: ContextUsageDetail? = null,
+    compactionThresholdPercent: Int = 85,
+    onCompactContext: () -> Unit = {},
     currentMode: AgentMode,
     onToggleMode: (AgentMode) -> Unit,
     connectionState: com.aicode.feature.agent.domain.container.ConnectionState? = null,
@@ -171,6 +194,14 @@ internal fun ChatHeader(
                         )
                     }
                 }
+                HeaderContextUsageButton(
+                    progress = tokenProgress,
+                    tokenEstimated = tokenEstimated,
+                    detail = contextUsageDetail,
+                    thresholdPercent = compactionThresholdPercent,
+                    onCompact = onCompactContext,
+                    modelName = modelName
+                )
                 WorkbenchMenuButton(
                     onNewChat = onNewChat,
                     terminalActive = terminalActive,
@@ -314,6 +345,154 @@ private fun WorkbenchMenuButton(
             }
         }
     }
+}
+
+/** 顶栏上下文用量圆环（··· 左边，固定显示）：点击从圆环下方弹出用量明细。 */
+@Composable
+private fun HeaderContextUsageButton(
+    progress: Float,
+    tokenEstimated: Boolean,
+    detail: ContextUsageDetail?,
+    thresholdPercent: Int,
+    onCompact: () -> Unit,
+    modelName: String? = null
+) {
+    var expanded by remember { mutableStateOf(false) }
+    var ringCenterX by remember { mutableStateOf(0f) }
+    val density = LocalDensity.current
+    val screenWidthPx = with(density) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
+    var bubbleWidthPx by remember { mutableStateOf(with(density) { 340.dp.roundToPx() }) }
+    val effectiveDetail = detail ?: ContextUsageDetail(
+        usedTokens = 0,
+        budgetTokens = 0,
+        fileTokens = 0,
+        mcpTokens = 0,
+        thinkingTokens = 0,
+        otherTokens = 0,
+        estimated = tokenEstimated
+    )
+
+    Box(
+        modifier = Modifier.onGloballyPositioned { coords ->
+            ringCenterX = coords.positionInRoot().x + coords.size.width / 2f
+        }
+    ) {
+        ContextUsageRing(
+            progress = progress,
+            tokenEstimated = tokenEstimated,
+            onToggle = { expanded = !expanded }
+        )
+        if (expanded) {
+            val dropOffset = with(density) { 32.dp.roundToPx() }
+            val horizontalOffset = run {
+                val bubbleWidth = bubbleWidthPx
+                val screenCenterX = screenWidthPx / 2
+                val centeredLeft = screenCenterX - bubbleWidth / 2
+                val clampedLeft = centeredLeft.coerceIn(0, (screenWidthPx - bubbleWidth).coerceAtLeast(0))
+                val ringCenter = ringCenterX.roundToInt()
+                clampedLeft - (ringCenter - bubbleWidth / 2)
+            }
+            Popup(
+                alignment = Alignment.TopCenter,
+                offset = IntOffset(horizontalOffset, dropOffset),
+                onDismissRequest = { expanded = false },
+                properties = PopupProperties(focusable = true)
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .widthIn(max = 340.dp)
+                        .onGloballyPositioned { bubbleWidthPx = it.size.width },
+                    shape = RoundedCornerShape(Radius.lg),
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 6.dp,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    ContextUsageDetailCard(
+                        detail = effectiveDetail,
+                        onCompact = onCompact,
+                        onClose = { expanded = false },
+                        thresholdPercent = thresholdPercent,
+                        modelName = modelName.orEmpty()
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 上下文用量环（顶栏常驻）：26dp 迷你仪表盘，270° 弧从左下顺时针到右下、底部留 90° 缺口；
+ * 颜色按占用程度：无占用白色、≤50% 绿色、≤75% 黄色、>75% 红色。
+ */
+@Composable
+private fun ContextUsageRing(
+    progress: Float,
+    tokenEstimated: Boolean,
+    onToggle: () -> Unit
+) {
+    val trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+    val usageLabel = stringResource(
+        if (tokenEstimated) R.string.chat_context_usage_estimated else R.string.chat_context_usage,
+        (progress * 100).toInt()
+    )
+    Box(
+        modifier = Modifier
+            .size(32.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onToggle)
+            .semantics { contentDescription = usageLabel },
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.size(26.dp)) {
+            val stroke = 3.dp.toPx()
+            val arcSize = size.minDimension - stroke
+            val topLeft = Offset(stroke / 2f, stroke / 2f)
+            val arcStyle = Stroke(width = stroke, cap = StrokeCap.Round)
+            val capCenter = Offset(size.width / 2f, size.height / 2f)
+            val radius = arcSize / 2f
+            drawArc(
+                color = trackColor,
+                startAngle = 135f,
+                sweepAngle = 270f,
+                useCenter = false,
+                topLeft = topLeft,
+                size = Size(arcSize, arcSize),
+                style = arcStyle
+            )
+            if (progress > 0f) {
+                val ringColor = contextRingColor(progress)
+                val sweep = 270f * progress.coerceIn(0f, 1f)
+                drawArc(
+                    color = ringColor,
+                    startAngle = 135f,
+                    sweepAngle = sweep,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = Size(arcSize, arcSize),
+                    style = arcStyle
+                )
+                listOf(135f, 135f + sweep).forEach { angle ->
+                    val rad = Math.toRadians(angle.toDouble())
+                    drawCircle(
+                        color = ringColor,
+                        radius = stroke / 2f,
+                        center = Offset(
+                            capCenter.x + radius * cos(rad).toFloat(),
+                            capCenter.y + radius * sin(rad).toFloat()
+                        )
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 上下文用量环颜色：无占用白色、≤50% 绿色、≤75% 黄色、>75% 红色。 */
+internal fun contextRingColor(progress: Float): Color = when {
+    progress <= 0f -> Color.White
+    progress > 0.75f -> Color(0xFFE53935)
+    progress > 0.5f -> Color(0xFFF9A825)
+    else -> Color(0xFF43A047)
 }
 
 /** 顶栏紧凑图标按钮：32dp 点击区 + 18dp 图标，给标题和模型副行留出横向空间。 */

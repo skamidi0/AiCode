@@ -95,6 +95,8 @@ internal fun formatTokenCount(tokens: Long): String = when {
     else -> tokens.toString()
 }
 
+internal fun formatTokenCount(tokens: Int): String = formatTokenCount(tokens.toLong())
+
 @Composable
 internal fun MarkdownContent(
     text: String,

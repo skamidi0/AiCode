@@ -795,6 +795,7 @@ fun AIChatPanel(
         sessionUsageFlow?.collect { summary -> sessionUsageSummary = summary }
     }
     val contextUsages by viewModel.contextUsages.collectAsStateWithLifecycle()
+    val compactionThresholdPercent by viewModel.compactionThresholdPercent.collectAsStateWithLifecycle()
     val messagesReady = messagesState.loaded && messagesState.sessionId == currentSessionId
     val runningTool by viewModel.runningTool.collectAsStateWithLifecycle()
     val isCompacting by viewModel.isCompacting.collectAsStateWithLifecycle()
@@ -1027,6 +1028,47 @@ fun AIChatPanel(
     }
     val activeModel = activeProvider?.effectiveModel.orEmpty()
     val activeModelMetadata = activeProvider?.let { modelMetadata[modelMetadataKey(it.id, activeModel)] }
+    // 上下文用量明细：点击顶栏圆环弹出；分类按当前会话消息快照估算。
+    val contextUsageDetail = remember(currentSessionId, activeModelMetadata, contextUsages, messages, sessionInputTokens, sessionLastInputTokens) {
+        val contextLimit = activeModelMetadata?.let {
+            com.aicode.feature.settings.domain.model.ModelContextPolicy.effectiveInputBudget(it)
+        } ?: 0
+        val usage = contextUsages[currentSessionId]
+        val used = usage?.inputTokens?.takeIf { it > 0 }
+            ?: sessionLastInputTokens.takeIf { it > 0 }
+            ?: 0
+        val estimated = usage?.estimated ?: (currentSessionId != null && used == 0)
+        if (contextLimit > 0 && currentSessionId != null) {
+            if (used > 0 || messages.isNotEmpty()) {
+                ContextUsageEstimator.estimate(messages, used, contextLimit, estimated)
+            } else {
+                ContextUsageDetail(
+                    usedTokens = 0,
+                    budgetTokens = contextLimit,
+                    fileTokens = 0,
+                    mcpTokens = 0,
+                    thinkingTokens = 0,
+                    otherTokens = 0,
+                    estimated = true
+                )
+            }
+        } else null
+    }
+    val contextTokenEstimated = contextUsages[currentSessionId]?.estimated
+        ?: (currentSessionId != null &&
+            (contextUsages[currentSessionId]?.inputTokens?.takeIf { it > 0 }
+                ?: sessionLastInputTokens.takeIf { it > 0 } ?: 0) == 0)
+    val contextTokenProgress = run {
+        val contextLimit = activeModelMetadata?.let {
+            com.aicode.feature.settings.domain.model.ModelContextPolicy.effectiveInputBudget(it)
+        } ?: 0
+        val usedTokens = contextUsages[currentSessionId]?.inputTokens?.takeIf { it > 0 }
+            ?: sessionLastInputTokens.takeIf { it > 0 }
+            ?: 0
+        val effectiveUsed = if (usedTokens > 0) usedTokens
+        else if (messages.isNotEmpty()) ContextUsageEstimator.estimateTotal(messages) else 0
+        if (contextLimit > 0) (effectiveUsed.toFloat() / contextLimit).coerceIn(0f, 1f) else 0f
+    }
     // 上传门控放开：入口不再因「未开工作区」或「模型不支持工具」置灰（无工作区时选完文件会提示先开工作区）。
     val canUploadFiles = true
     val canUploadImages = true
@@ -1812,7 +1854,12 @@ fun AIChatPanel(
                 pluginLanguageTag = pluginLanguageTag,
                 onPluginEntry = onPluginEntry,
                 onOpenModelPicker = { headerModelSheetOpen = true },
-                onLongOpenModelSettings = onOpenModelSettings
+                onLongOpenModelSettings = onOpenModelSettings,
+                tokenProgress = contextTokenProgress,
+                tokenEstimated = contextTokenEstimated,
+                contextUsageDetail = contextUsageDetail,
+                compactionThresholdPercent = compactionThresholdPercent,
+                onCompactContext = { viewModel.compactCurrentSession() }
             )
         }
     ) { padding ->

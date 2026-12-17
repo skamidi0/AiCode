@@ -79,6 +79,14 @@
     <string name="tool_output_unsaved_hint">Saving the full output failed. Only the beginning and end are available; try again with a smaller output range.</string>
     <string name="tool_output_omitted">\n\n[Omitted %1$d characters from the middle. %2$s]\n\n</string>
     <string name="chat_context_usage_estimated">Estimated input budget usage: %1$d%%</string>
+    <string name="chat_context_usage_percent_decimal">%1$s%%</string>
+    <string name="chat_context_used_over_budget">%1$s / %2$s</string>
+    <string name="chat_context_file_tokens">Files/Images</string>
+    <string name="chat_context_mcp_tokens">MCP/Tools</string>
+    <string name="chat_context_thinking_tokens">Thinking</string>
+    <string name="chat_context_other_tokens">Other</string>
+    <string name="chat_context_auto_compact">Auto-compact at %1$d%%</string>
+    <string name="chat_context_compact_now">Compact now</string>
     <string name="agent_input_budget_exceeded">Context exceeds the model input budget. Shorten the input or reduce tool definitions.</string>
 
     <!-- Settings menu titles -->

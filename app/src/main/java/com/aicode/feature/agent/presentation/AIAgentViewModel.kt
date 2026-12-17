@@ -1458,6 +1458,10 @@ class AIAgentViewModel @Inject constructor(
     val autoExpandReasoning: StateFlow<Boolean> = generalSettingsRepository.autoExpandReasoningFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
+    /** 上下文自动压缩触发阈值（上下文窗口百分比）。 */
+    val compactionThresholdPercent: StateFlow<Int> = generalSettingsRepository.compactionThresholdPercentFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 85)
+
     /** 当前会话绑定的 providerId/model（null 表示未绑定，回退全局 active provider）。 */
     val currentSessionProviderModel: StateFlow<Pair<String?, String?>> = currentSessionState
         .map { session ->
