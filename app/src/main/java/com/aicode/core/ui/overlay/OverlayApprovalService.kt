@@ -17,6 +17,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import com.aicode.R
@@ -128,7 +129,11 @@ class OverlayApprovalService : Service() {
         val summary = TextView(this).apply {
             textSize = 13f
             setTextColor(0xFF4B5563.toInt())
-            maxLines = 3
+            maxLines = Int.MAX_VALUE
+            setLineSpacing(dp(4).toFloat(), 1f)
+        }
+        val summaryScroll = ScrollView(this).apply {
+            addView(summary, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -144,9 +149,12 @@ class OverlayApprovalService : Service() {
 
         root.addView(title)
         root.addView(
-            summary,
+            summaryScroll,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                .apply { topMargin = dp(6) }
+                .apply {
+                    topMargin = dp(6)
+                    height = (resources.displayMetrics.heightPixels * 0.5f).toInt()
+                }
         )
         root.addView(buttons)
 

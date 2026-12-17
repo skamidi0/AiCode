@@ -2646,6 +2646,8 @@
     <string name="phone_overlay_failed_title">Operation failed</string>
     <string name="phone_overlay_finish">Finish</string>
     <string name="phone_overlay_idle_opacity">Idle opacity</string>
+    <string name="phone_overlay_ball_size">Floating ball size</string>
+    <string name="phone_overlay_size_dp">%1$d dp</string>
     <string name="phone_overlay_notification_text">Tap the Dynamic Island at the top to see the AI reasoning process</string>
     <string name="phone_overlay_notification_title">AI is operating your phone</string>
     <string name="phone_overlay_recent_action">Recent action</string>

@@ -69,6 +69,7 @@ class OverlayBarService : Service() {
     private var subscribed = false
 
     private var idleOpacity = OverlayPrefs.DEFAULT_IDLE_OPACITY
+    private var ballSizeDp = OverlayPrefs.DEFAULT_BALL_SIZE_DP
     private var autoCollapse = true
     private var returnAfterDone = false
     private var folded = false
@@ -128,6 +129,8 @@ class OverlayBarService : Service() {
             val prefs = settings.settingsFlow.first().overlay
             idleOpacity = (prefs.idleOpacity)
                 .coerceIn(OverlayPrefs.MIN_OPACITY, OverlayPrefs.MAX_OPACITY)
+            ballSizeDp = prefs.ballSizeDp
+                .coerceIn(OverlayPrefs.MIN_BALL_SIZE_DP, OverlayPrefs.MAX_BALL_SIZE_DP)
             autoCollapse = prefs.autoCollapse
             returnAfterDone = prefs.returnAfterDone
             showBar()
@@ -217,7 +220,7 @@ class OverlayBarService : Service() {
         (view as? BallView)?.stopPulse()
         runCatching { wm.removeView(view) }
 
-        val ball = BallView(this)
+        val ball = BallView(this, ballSizeDp)
         ball.update(status.state.value)
         val ballParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -300,15 +303,23 @@ class OverlayBarService : Service() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     /** 折叠球：进行中显示当前动作首字并脉冲，结束后变绿显示对勾，点按展开。 */
-    private inner class BallView(context: Context) : TextView(context) {
+    private inner class BallView(context: Context, sizeDp: Int) : TextView(context) {
 
         private var pulse: ObjectAnimator? = null
+        private val ballSizePx = dp(
+            sizeDp.coerceIn(OverlayPrefs.MIN_BALL_SIZE_DP, OverlayPrefs.MAX_BALL_SIZE_DP)
+        )
 
         init {
-            textSize = 16f
-            setPadding(dp(12), dp(6), dp(12), dp(6))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, ballSizePx)
+            minWidth = ballSizePx
+            minHeight = ballSizePx
+            gravity = Gravity.CENTER
+            val horizontalPadding = dp((sizeDp / 3f).coerceIn(4f, 12f).toInt())
+            setPadding(horizontalPadding, 0, horizontalPadding, 0)
+            textSize = 16f * (sizeDp / OverlayPrefs.DEFAULT_BALL_SIZE_DP.toFloat()).coerceIn(0.55f, 1.1f)
             background = GradientDrawable().apply {
-                cornerRadius = dp(24).toFloat()
+                cornerRadius = ballSizePx / 2f
                 setColor(0xF2111111.toInt())
             }
             alpha = 0.95f

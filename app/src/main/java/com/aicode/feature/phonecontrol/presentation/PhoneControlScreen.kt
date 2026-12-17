@@ -230,6 +230,34 @@ fun PhoneControlScreen(
                 }
             )
             SettingsDivider()
+            Column(modifier = Modifier.fillMaxWidth()) {
+                SettingsRow(
+                    icon = FeatherIcons.Circle,
+                    title = stringResource(R.string.phone_overlay_ball_size),
+                    trailing = {
+                        Text(
+                            text = stringResource(
+                                R.string.phone_overlay_size_dp,
+                                state.settings.overlay.ballSizeDp
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.semanticColors.subtleText
+                        )
+                    }
+                )
+                Slider(
+                    value = state.settings.overlay.ballSizeDp.toFloat(),
+                    onValueChange = { size ->
+                        viewModel.setOverlayPrefs(
+                            state.settings.overlay.copy(ballSizeDp = size.roundToInt())
+                        )
+                    },
+                    valueRange = OverlayPrefs.MIN_BALL_SIZE_DP.toFloat()..OverlayPrefs.MAX_BALL_SIZE_DP.toFloat(),
+                    steps = OverlayPrefs.MAX_BALL_SIZE_DP - OverlayPrefs.MIN_BALL_SIZE_DP - 1,
+                    modifier = Modifier.padding(horizontal = Spacing.lg)
+                )
+            }
+            SettingsDivider()
             SettingsRow(
                 icon = FeatherIcons.Circle,
                 title = stringResource(R.string.phone_overlay_auto_collapse),
