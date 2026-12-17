@@ -34,8 +34,8 @@ data class AIProviderConfig(
     val anthropicCacheBreakpoints: Boolean = true,
     /** Chat Completion 路径发送 prompt_cache_key（shard 路由）。仅 OPENAI 类型生效，默认关闭。 */
     val openaiChatCacheKey: Boolean = false,
-    /** 连通性测试是否携带 `stream: true`；聊天会话仍由各适配器走现有流式链路。 */
-    val streamEnabled: Boolean = true,
+    /** 连通性测试是否携带 `stream: true`；聊天会话仍由各适配器走现有流式链路。默认关闭，需手动开启。 */
+    val streamEnabled: Boolean = false,
     /** 自定义面板脚本路径（位于 ~/.aicode/scripts/，或绝对路径/自定义命令）。 */
     val dashboardScriptPath: String = "",
     /** 自定义面板自动刷新间隔（分钟），0 表示仅进入时/手动刷新，支持 1, 3, 5, 10 等。默认 5 分钟。 */

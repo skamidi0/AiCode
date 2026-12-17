@@ -224,7 +224,7 @@ fun ProviderEditorScreen(
     var useResponseWebSocket by remember { mutableStateOf(initialProvider?.useResponseWebSocket ?: false) }
     var anthropicCacheBreakpoints by remember { mutableStateOf(initialProvider?.anthropicCacheBreakpoints ?: true) }
     var openaiChatCacheKey by remember { mutableStateOf(initialProvider?.openaiChatCacheKey ?: false) }
-    var streamEnabled by remember { mutableStateOf(initialProvider?.streamEnabled ?: true) }
+    var streamEnabled by remember { mutableStateOf(initialProvider?.streamEnabled ?: false) }
     var dashboardScriptPath by remember { mutableStateOf(initialProvider?.dashboardScriptPath ?: "") }
     val scriptParams = remember {
         mutableStateListOf<Pair<String, String>>().apply {

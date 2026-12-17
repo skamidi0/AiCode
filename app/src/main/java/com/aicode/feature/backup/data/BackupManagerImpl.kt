@@ -894,7 +894,7 @@ class BackupManagerImpl @Inject constructor(
         useResponseWebSocket = useResponseWebSocket ?: false,
         anthropicCacheBreakpoints = anthropicCacheBreakpoints ?: true,
         openaiChatCacheKey = openaiChatCacheKey ?: false,
-        streamEnabled = streamEnabled ?: true,
+        streamEnabled = streamEnabled ?: false,
         dashboardScriptPath = dashboardScriptPath ?: "",
         dashboardRefreshInterval = dashboardRefreshInterval ?: 5,
         sortOrder = sortOrder ?: 0,

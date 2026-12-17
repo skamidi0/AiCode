@@ -185,7 +185,7 @@ class ModelApiService @Inject constructor(
         useResponseApi: Boolean,
         model: String,
         customHeaders: Map<String, String> = emptyMap(),
-        streamEnabled: Boolean = true
+        streamEnabled: Boolean = false
     ): ModelTestResult {
         val first = testModelAttempt(baseUrl, apiKey, type, useFullUrl, useResponseApi, model, customHeaders, streamEnabled)
         if (!first.failure.isRetryableNetworkFailure()) return first.result
