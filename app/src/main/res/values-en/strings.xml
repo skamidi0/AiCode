@@ -439,7 +439,7 @@
     <string name="settings_category_general">General</string>
     <string name="settings_category_data">Data &amp; Diagnostics</string>
     <string name="settings_category_help">Help &amp; About</string>
-    <string name="settings_category_background">Background Phone Control</string>
+    <string name="settings_category_background">Background Run</string>
     <string name="settings_category_system_permissions">System permissions</string>
     <string name="settings_user_guide">User Guide</string>
 

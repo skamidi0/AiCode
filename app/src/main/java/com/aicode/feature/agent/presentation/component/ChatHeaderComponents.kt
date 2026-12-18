@@ -230,29 +230,30 @@ private fun WorkbenchMenuButton(
     onPluginEntry: (PluginUiEntry) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
-    Box {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         CompactHeaderIconButton(
-            icon = FeatherIcons.MoreHorizontal,
-            contentDescription = stringResource(R.string.common_more),
-            tint = if (terminalActive || gitActive) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            onClick = { expanded = true }
+            icon = FeatherIcons.Plus,
+            contentDescription = stringResource(R.string.chat_new_session),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            onClick = onNewChat
         )
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            CompactHeaderMenuItem(
-                icon = FeatherIcons.Plus,
-                label = stringResource(R.string.chat_new_session),
-                active = false,
-                onClick = {
-                    expanded = false
-                    onNewChat()
-                }
+        Box {
+            CompactHeaderIconButton(
+                icon = FeatherIcons.MoreHorizontal,
+                contentDescription = stringResource(R.string.common_more),
+                tint = if (terminalActive || gitActive) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                onClick = { expanded = true }
             )
-            CompactHeaderMenuItem(
-                icon = FeatherIcons.Terminal,
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                CompactHeaderMenuItem(
+                    icon = FeatherIcons.Terminal,
                 label = stringResource(R.string.terminal_title),
                 active = terminalActive,
                 onClick = {
@@ -305,18 +306,19 @@ private fun WorkbenchMenuButton(
                     onOpenPluginSettings()
                 }
             )
-            if (pluginEntries.isNotEmpty()) {
-                HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
-                pluginEntries.forEach { entry ->
-                    CompactHeaderMenuItem(
-                        label = entry.title.resolve(pluginLanguageTag),
-                        icon = pluginPageIcon(entry.icon),
-                        active = false,
-                        onClick = {
-                            expanded = false
-                            onPluginEntry(entry)
-                        }
-                    )
+                if (pluginEntries.isNotEmpty()) {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                    pluginEntries.forEach { entry ->
+                        CompactHeaderMenuItem(
+                            label = entry.title.resolve(pluginLanguageTag),
+                            icon = pluginPageIcon(entry.icon),
+                            active = false,
+                            onClick = {
+                                expanded = false
+                                onPluginEntry(entry)
+                            }
+                        )
+                    }
                 }
             }
         }
