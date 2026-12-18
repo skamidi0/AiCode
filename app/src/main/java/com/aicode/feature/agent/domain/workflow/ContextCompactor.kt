@@ -212,8 +212,29 @@ class ContextCompactor @Inject constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            FileLogger.e(TAG, "压缩上下文失败，保留原历史", e)
-            onEvent(AgentEvent.CompactionFailed(e.message ?: e.javaClass.simpleName))
+            FileLogger.e(TAG, "压缩上下文失败，尝试裁剪最早历史兜底", e)
+            val reason = e.message ?: e.javaClass.simpleName
+            onEvent(AgentEvent.CompactionFailed(reason))
+            val fallback = runCatching {
+                val head = messages.take(splitIndex)
+                val tail = messages.drop(splitIndex)
+                val headIds = head.map { it.id }.filter { it.isNotBlank() }.distinct()
+                trimHeadWithoutSummary(
+                    head = head,
+                    tail = tail,
+                    headIds = headIds,
+                    sessionId = sessionId,
+                    systemPrompt = systemPrompt,
+                    tools = tools,
+                    inputBudget = inputBudget,
+                    markerTimestamp = markerTimestamp,
+                    summaryTimestamp = summaryTimestamp,
+                    persistence = persistence,
+                    reason = reason
+                )
+            }.getOrNull()
+            if (fallback != null) return fallback
+            FileLogger.e(TAG, "裁剪兜底也不可用，保留原历史", e)
             return unchanged
         } finally {
             aiProvider.maxOutputTokens = originalOutputLimit
@@ -222,6 +243,69 @@ class ContextCompactor @Inject constructor(
             aiProvider.maxNetworkRetries = savedNetworkRetries
             onEvent(AgentEvent.CompactionFinished)
         }
+    }
+
+    private suspend fun trimHeadWithoutSummary(
+        head: List<AgentMessage>,
+        tail: List<AgentMessage>,
+        headIds: List<String>,
+        sessionId: String?,
+        systemPrompt: String,
+        tools: List<AgentTool>,
+        inputBudget: Int,
+        markerTimestamp: Long?,
+        summaryTimestamp: Long?,
+        persistence: TurnPersistence?,
+        reason: String
+    ): CompactionResult? {
+        if (head.isEmpty() || tail.isEmpty()) return null
+        if (sessionId != null && persistence == null) {
+            if (headIds.isEmpty() || head.any { it.id.isBlank() }) return null
+            val persistedIds = agentMessageDao.getMessagesBySessionOnce(sessionId)
+                .mapTo(HashSet()) { it.id }
+            if (!headIds.all { it in persistedIds }) return null
+        }
+
+        val markerId = UUID.randomUUID().toString()
+        val summaryId = UUID.randomUUID().toString()
+        val note = "上下文摘要失败（${reason.take(180)}）；已移除最早历史以继续对话。"
+        val compacted = listOf(
+            AgentMessage.UserMessage(id = markerId, content = CONTEXT_COMPACTION_MARKER),
+            AgentMessage.AssistantMessage(id = summaryId, content = note)
+        ) + tail
+        val compactedTokens = ContextTokenEstimator.estimate(systemPrompt, compacted, tools)
+        if (compactedTokens >= inputBudget) return null
+
+        if (sessionId != null && persistence == null) {
+            agentMessageDao.commitHistoryTrim(
+                sessionId = sessionId,
+                headIds = headIds,
+                messages = listOf(
+                    AgentMessageEntity(
+                        id = markerId,
+                        sessionId = sessionId,
+                        role = MessageRole.USER.name,
+                        content = CONTEXT_COMPACTION_MARKER,
+                        timestamp = requireNotNull(markerTimestamp),
+                        isCompactionMarker = true
+                    ),
+                    AgentMessageEntity(
+                        id = summaryId,
+                        sessionId = sessionId,
+                        role = MessageRole.ASSISTANT.name,
+                        content = note,
+                        timestamp = requireNotNull(summaryTimestamp),
+                        isContextSummary = true
+                    )
+                )
+            )
+            messagePersistenceUseCase.invalidateHistory(sessionId)
+        }
+        if (persistence != null) {
+            persistence.publishTransientInstruction(summaryId, note)
+        }
+        FileLogger.i(TAG, "摘要失败后降级裁剪最早历史：${head.size} 条，剩余 ${tail.size} 条，$compactedTokens tokens")
+        return CompactionResult(compacted, compacted = true)
     }
 
     private suspend fun summarize(

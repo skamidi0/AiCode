@@ -61,6 +61,9 @@ interface AgentMessageDao {
     @Query("UPDATE agent_messages SET isCompacted = 1, compactedBySummaryId = :summaryId WHERE sessionId = :sessionId AND id IN (:headIds) AND isContextExcluded = 0")
     suspend fun markMessagesCompactedByIds(sessionId: String, headIds: List<String>, summaryId: String)
 
+    @Query("UPDATE agent_messages SET isContextExcluded = 1 WHERE sessionId = :sessionId AND id IN (:headIds) AND isContextExcluded = 0")
+    suspend fun excludeMessagesByIds(sessionId: String, headIds: List<String>)
+
     @Query("UPDATE chat_sessions SET lastInputTokens = 0 WHERE id = :sessionId")
     suspend fun resetLastInputTokens(sessionId: String)
 
@@ -73,6 +76,22 @@ interface AgentMessageDao {
     ) {
         headIds.chunked(900).forEach { ids ->
             markMessagesCompactedByIds(sessionId, ids, summaryId)
+        }
+        insertAll(messages)
+        resetLastInputTokens(sessionId)
+    }
+
+    /**
+     * 摘要模型不可用时的降级：不生成摘要，直接把最早历史排除出回放，只保留最近上下文。
+     */
+    @Transaction
+    suspend fun commitHistoryTrim(
+        sessionId: String,
+        headIds: List<String>,
+        messages: List<AgentMessageEntity>
+    ) {
+        headIds.chunked(900).forEach { ids ->
+            excludeMessagesByIds(sessionId, ids)
         }
         insertAll(messages)
         resetLastInputTokens(sessionId)
