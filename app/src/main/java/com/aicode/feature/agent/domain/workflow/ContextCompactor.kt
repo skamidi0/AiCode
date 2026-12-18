@@ -269,17 +269,23 @@ class ContextCompactor @Inject constructor(
         val markerId = UUID.randomUUID().toString()
         val summaryId = UUID.randomUUID().toString()
         val note = "上下文摘要失败（${reason.take(180)}）；已移除最早历史以继续对话。"
-        val compacted = listOf(
+        val working = mutableListOf(
             AgentMessage.UserMessage(id = markerId, content = CONTEXT_COMPACTION_MARKER),
             AgentMessage.AssistantMessage(id = summaryId, content = note)
-        ) + tail
-        val compactedTokens = ContextTokenEstimator.estimate(systemPrompt, compacted, tools)
+        ).apply { addAll(tail) }
+        val removedTailIds = mutableListOf<String>()
+        var compactedTokens = ContextTokenEstimator.estimate(systemPrompt, working, tools)
+        while (compactedTokens >= inputBudget && working.size > 3) {
+            val removed = working.removeAt(2)
+            if (removed.id.isNotBlank()) removedTailIds.add(removed.id)
+            compactedTokens = ContextTokenEstimator.estimate(systemPrompt, working, tools)
+        }
         if (compactedTokens >= inputBudget) return null
 
         if (sessionId != null && persistence == null) {
             agentMessageDao.commitHistoryTrim(
                 sessionId = sessionId,
-                headIds = headIds,
+                headIds = headIds + removedTailIds,
                 messages = listOf(
                     AgentMessageEntity(
                         id = markerId,
@@ -304,8 +310,8 @@ class ContextCompactor @Inject constructor(
         if (persistence != null) {
             persistence.publishTransientInstruction(summaryId, note)
         }
-        FileLogger.i(TAG, "摘要失败后降级裁剪最早历史：${head.size} 条，剩余 ${tail.size} 条，$compactedTokens tokens")
-        return CompactionResult(compacted, compacted = true)
+        FileLogger.i(TAG, "摘要失败后降级裁剪历史：移除 ${head.size} 条，保留 ${working.size - 2} 条，$compactedTokens tokens")
+        return CompactionResult(working, compacted = true)
     }
 
     private suspend fun summarize(
