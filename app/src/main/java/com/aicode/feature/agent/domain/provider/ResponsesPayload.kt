@@ -90,13 +90,12 @@ internal fun buildResponsesInput(
                 // 思考模式的服务要求上一轮的思考内容原样回传，缺了报 400：
                 // The `reasoning_text` in the thinking mode must be passed back to the API。
                 val hasBody = message.content.isNotBlank() || paired.isNotEmpty()
-                val shouldIncludeReasoning = includeReasoningItems && paired.isNotEmpty()
                 val encryptedReasoning = decodeResponsesEncryptedReasoning(message.thinkingBlocksJson)
                 if (hasBody) {
                     if (encryptedReasoning != null) {
                         // 优先回传 OpenAI 官方/通用 Responses 加密快照（含 summary 与 encrypted_content）
                         items.add(encryptedReasoning)
-                    } else if (shouldIncludeReasoning) {
+                    } else if (includeReasoningItems) {
                         // DeepSeek 思考模式：回传明文 reasoning_text
                         items.add(
                             mapOf(

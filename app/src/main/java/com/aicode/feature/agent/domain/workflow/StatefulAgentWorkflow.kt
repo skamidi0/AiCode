@@ -827,7 +827,7 @@ class StatefulAgentWorkflow @Inject constructor(
             currentBaselineEstimate,
             currentBaselineUsage
         )
-        val inputBudget = ModelContextPolicy.safeInputBudget(modelMetadata)
+        val inputBudget = ModelContextPolicy.effectiveInputBudget(modelMetadata)
         sendEvent(AgentEvent.ContextUsage(predictedInput, inputBudget, true))
         if (predictedInput >= inputBudget) {
             return LlmCallResult(
@@ -1436,8 +1436,7 @@ class StatefulAgentWorkflow @Inject constructor(
         if (error is StreamApiException && error.code == "context_window_exceeded") return true
         val text = error.message.orEmpty().lowercase()
         return listOf("context_length_exceeded", "context_window_exceeded", "maximum context length",
-            "prompt is too long", "input token limit", "prompt is longer", "free tier",
-            "free-tier", "free_prompt_cap", "err_free_prompt_cap").any { it in text }
+            "prompt is too long", "input token limit").any { it in text }
     }
 
     /**

@@ -976,15 +976,13 @@ class OpenAIAdapter @Inject constructor(
                     val toolCalls = if (message.toolCalls.isNotEmpty()) {
                         message.toolCalls.map { convertToOpenAIToolCall(it) }
                     } else null
-                    // 工具调用轮保留思考快照；普通历史轮不再回传旧 reasoning，避免免费额度网关
-                    // 把已完成轮次的思考全文重复计入请求体积。
-                    val reasoningContent = if (message.toolCalls.isNotEmpty()) {
-                        if (model.contains("deepseek", ignoreCase = true)) {
-                            message.reasoning
-                        } else {
-                            message.reasoning.ifEmpty { null }
-                        }
-                    } else null
+                    // DeepSeek 思考模式要求 assistant 消息的 reasoning_content 字段必须存在
+                    // （即使是空串也要带上），否则工具调用轮回传时 API 报 400。
+                    val reasoningContent = if (model.contains("deepseek", ignoreCase = true)) {
+                        message.reasoning
+                    } else {
+                        message.reasoning.ifEmpty { null }
+                    }
                     OpenAIChatMessage(
                         role = "assistant",
                         content = message.content,

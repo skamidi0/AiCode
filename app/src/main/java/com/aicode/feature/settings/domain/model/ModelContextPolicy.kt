@@ -10,7 +10,6 @@ object ModelContextPolicy {
     // 4 字符/token 会低估，改用 3 并叠加 COMPACTION_BUDGET_RATIO，避免摘要请求超上游窗口。
     const val COMPACTION_CHARS_PER_TOKEN = 3
     const val COMPACTION_BUDGET_RATIO = 0.8
-    private const val INPUT_BUDGET_SAFETY_RATIO = 0.88
 
     // 压缩时原样保留的最近上下文按窗口大小取（1/8），上下限兜底，避免大窗口只留固定 20K。
     fun preserveRecentTokens(usableTokens: Int): Int =
@@ -37,8 +36,4 @@ object ModelContextPolicy {
         val shared = (context - outputReserveTokens(metadata)).coerceAtLeast(1)
         return metadata.inputTokens?.takeIf { it > 0 }?.coerceAtMost(shared) ?: shared
     }
-
-    /** 网关会按图片、工具定义和历史结构加权估算，给保留窗口预留安全余量，避免本地估算压线仍被拒绝。 */
-    fun safeInputBudget(metadata: ModelMetadata): Int =
-        (effectiveInputBudget(metadata) * INPUT_BUDGET_SAFETY_RATIO).toInt().coerceAtLeast(1)
 }
