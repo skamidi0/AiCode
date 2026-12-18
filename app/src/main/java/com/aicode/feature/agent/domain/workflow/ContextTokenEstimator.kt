@@ -7,6 +7,7 @@ import com.aicode.feature.settings.domain.model.ModelContextPolicy
 import com.google.gson.Gson
 
 object ContextTokenEstimator {
+    private const val IMAGE_TOKEN_ESTIMATE = 512
     private val gson = Gson()
 
     fun estimate(
@@ -31,7 +32,8 @@ object ContextTokenEstimator {
                 images = message.images.size
             }
             is AgentMessage.AssistantMessage -> {
-                text = message.content + message.reasoning + message.toolCalls.joinToString { it.name + gson.toJson(it.arguments) }
+                val retainedReasoning = if (message.toolCalls.isNotEmpty()) message.reasoning else ""
+                text = message.content + retainedReasoning + message.toolCalls.joinToString { it.name + gson.toJson(it.arguments) }
                 images = message.images.size
             }
             is AgentMessage.ToolResultMessage -> {
@@ -39,7 +41,7 @@ object ContextTokenEstimator {
                 images = message.images.size
             }
         }
-        return (ModelContextPolicy.estimateTextTokens(text, charsPerToken).toLong() + images * 4_096L + 12)
+        return (ModelContextPolicy.estimateTextTokens(text, charsPerToken).toLong() + images * IMAGE_TOKEN_ESTIMATE + 12)
             .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     }
 

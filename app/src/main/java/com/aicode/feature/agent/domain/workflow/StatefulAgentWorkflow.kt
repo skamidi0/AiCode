@@ -827,7 +827,7 @@ class StatefulAgentWorkflow @Inject constructor(
             currentBaselineEstimate,
             currentBaselineUsage
         )
-        val inputBudget = ModelContextPolicy.effectiveInputBudget(modelMetadata)
+        val inputBudget = ModelContextPolicy.safeInputBudget(modelMetadata)
         sendEvent(AgentEvent.ContextUsage(predictedInput, inputBudget, true))
         if (predictedInput >= inputBudget) {
             return LlmCallResult(

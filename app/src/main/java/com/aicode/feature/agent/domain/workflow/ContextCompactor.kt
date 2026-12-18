@@ -96,7 +96,7 @@ class ContextCompactor @Inject constructor(
         val unchanged = CompactionResult(messages, compacted = false)
         val windowModel = windowProvider ?: aiProvider
         val metadata = modelMetadataService.resolve(windowModel.providerId, inferProviderType(windowModel), windowModel.model)
-        val inputBudget = ModelContextPolicy.effectiveInputBudget(metadata)
+        val inputBudget = ModelContextPolicy.safeInputBudget(metadata)
         val estimatedTokens = ContextTokenEstimator.estimate(systemPrompt, messages, tools)
         val currentTokens = currentInputTokens.takeIf { it > 0 } ?: estimatedTokens
         val threshold = (inputBudget * generalSettingsRepository.compactionThresholdPercent() / 100.0).toInt()
@@ -259,7 +259,7 @@ class ContextCompactor @Inject constructor(
         reason: String
     ): CompactionResult? {
         if (head.isEmpty() || tail.isEmpty()) return null
-        if (sessionId != null && persistence == null) {
+        if (sessionId != null) {
             if (headIds.isEmpty() || head.any { it.id.isBlank() }) return null
             val persistedIds = agentMessageDao.getMessagesBySessionOnce(sessionId)
                 .mapTo(HashSet()) { it.id }
@@ -278,11 +278,20 @@ class ContextCompactor @Inject constructor(
         while (compactedTokens >= inputBudget && working.size > 3) {
             val removed = working.removeAt(2)
             if (removed.id.isNotBlank()) removedTailIds.add(removed.id)
+            if (removed is AgentMessage.AssistantMessage && removed.toolCalls.isNotEmpty()) {
+                val callIds = removed.toolCalls.map { it.id }.toSet()
+                while (working.size > 2 && working[2] is AgentMessage.ToolResultMessage &&
+                    (working[2] as AgentMessage.ToolResultMessage).id in callIds
+                ) {
+                    val paired = working.removeAt(2)
+                    if (paired.id.isNotBlank()) removedTailIds.add(paired.id)
+                }
+            }
             compactedTokens = ContextTokenEstimator.estimate(systemPrompt, working, tools)
         }
         if (compactedTokens >= inputBudget) return null
 
-        if (sessionId != null && persistence == null) {
+        if (sessionId != null) {
             agentMessageDao.commitHistoryTrim(
                 sessionId = sessionId,
                 headIds = headIds + removedTailIds,
