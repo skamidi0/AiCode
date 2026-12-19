@@ -17,6 +17,7 @@ import com.aicode.core.ui.overlay.OverlayApprovalService
 import com.aicode.core.ui.ThumbnailCache
 import com.aicode.core.util.AILogger
 import com.aicode.core.util.FileLogger
+import com.aicode.core.util.MainThreadLagMonitor
 import com.aicode.core.util.TombstoneParser
 import com.aicode.feature.agent.presentation.component.CodeHighlightCache
 import com.aicode.feature.agent.presentation.component.MarkdownPreprocessor
@@ -369,6 +370,7 @@ class AIEditorApp : Application(), Configuration.Provider {
             return
         }
         super.onCreate()
+        MainThreadLagMonitor.start(appScope)
         agentRunManager.start()
         logDeviceInfo()
         // 补记 Java 未捕获异常处理器覆盖不到的异常退出（native 崩溃 / ANR / 低内存被杀 / 被信号杀死）。
