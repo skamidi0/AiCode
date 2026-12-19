@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -37,14 +38,16 @@ class ProjectToolsViewModel @Inject constructor(
         MutableStateFlow(Unit)
     ) { _, _ ->
         pluginManager.activeWorkspaceTools()
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /** 所有插件贡献的全部工具列表（用于全部工具库展示添加） */
     val allPluginTools: StateFlow<List<PluginWorkspaceTool>> = pluginManager.plugins.combine(
         MutableStateFlow(Unit)
     ) { _, _ ->
         pluginManager.allWorkspaceTools()
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /** 当前正在查看的工具 */
     private val _selectedTool = MutableStateFlow<PluginWorkspaceTool?>(null)
