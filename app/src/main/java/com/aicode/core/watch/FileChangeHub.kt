@@ -139,6 +139,10 @@ class FileChangeHub internal constructor(
     // 嵌套取锁只允许 lifecycleLock → dirLock；观察器向订阅回调前必须释放 dirLock。
     private val dirLock = Any()
 
+    /** inotify 句柄达到上限后只记录一次汇总告警，避免启动阶段逐目录刷日志与继续递归扫描。 */
+    @Volatile
+    private var capacityWarningLogged = false
+
     /** 两个根都订阅，递归。 */
     fun watchAll(
         filter: WatchFilter = WatchFilter.DEFAULT,
@@ -386,17 +390,24 @@ class FileChangeHub internal constructor(
             job.start()
         }
 
+        private fun atCapacity(): Boolean = synchronized(dirLock) {
+            dirWatches.size >= MAX_WATCHED_DIRS
+        }
+
         /** 递归注册目录；剪枝只针对父路径段，故先判后注册。[reportNew] 为真时对新挂上的目录补报其存量直接子项。 */
         private fun registerTree(dir: File, reportNew: Boolean) {
             subscriptionJob.ensureActive()
             val parts = relativePartsOf(rootDir, dir)
             if (parts.isNotEmpty() && rules.isIgnoredDir(parts)) return
             register(dir, reportNew)
-            if (!recursive) return
+            if (!recursive || atCapacity()) return
             subscriptionJob.ensureActive()
             dir.listFiles()?.forEach { child ->
                 subscriptionJob.ensureActive()
-                if (child.isDirectory) registerTree(child, reportNew)
+                if (child.isDirectory) {
+                    registerTree(child, reportNew)
+                    if (atCapacity()) return
+                }
             }
         }
 
@@ -410,7 +421,10 @@ class FileChangeHub internal constructor(
                 }
                 synchronized(dirLock) {
                     if (dirWatches.size >= MAX_WATCHED_DIRS && !dirWatches.containsKey(path)) {
-                        FileLogger.w(TAG, "监听目录数达上限 $MAX_WATCHED_DIRS，停止扩展: $path")
+                        if (!capacityWarningLogged) {
+                            capacityWarningLogged = true
+                            FileLogger.w(TAG, "监听目录数达上限 $MAX_WATCHED_DIRS，停止后续目录扩展: $path")
+                        }
                         return
                     }
                     // 新出现目录的存量子项只能在 startWatching 后补报，初始注册不补报。

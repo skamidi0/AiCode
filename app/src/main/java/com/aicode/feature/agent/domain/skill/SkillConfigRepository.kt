@@ -85,9 +85,9 @@ class SkillConfigRepository @Inject constructor(
      * [FileChangeHub] 监听技能目录与两个 skills.json，无人订阅时零开销。
      */
     val changes: SharedFlow<Unit> = merge(
-        fileChangeHub.watchAicode(SKILLS_DIR, recursive = true),
+        fileChangeHub.watchAicode(SKILLS_DIR, recursive = false),
         fileChangeHub.watchAicode(),
-        fileChangeHub.watchWorkspace("${FileChangeHub.CONTAINER_ROOT}/$AICODE_DIR/$SKILLS_DIR", recursive = true),
+        fileChangeHub.watchWorkspace("${FileChangeHub.CONTAINER_ROOT}/$AICODE_DIR/$SKILLS_DIR", recursive = false),
         fileChangeHub.watchWorkspace("${FileChangeHub.CONTAINER_ROOT}/$AICODE_DIR")
     ).mapNotNull { batch ->
         if (!batch.changes.any(::isSkillChange)) return@mapNotNull null
@@ -95,7 +95,7 @@ class SkillConfigRepository @Inject constructor(
         Unit
     }.shareIn(watchScope, SharingStarted.WhileSubscribed(), replay = 0)
 
-    /** 技能相关变更：两个 skills.json，或全局/项目技能目录自身及其下的任何文件。 */
+    /** 技能相关变更：两个 skills.json，或全局/项目技能目录自身及其顶层技能目录。 */
     private fun isSkillChange(change: FileChange): Boolean {
         val path = change.hostPath
         if (path == globalFile().absolutePath) return true

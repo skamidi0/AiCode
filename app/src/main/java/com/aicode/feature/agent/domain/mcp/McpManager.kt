@@ -15,6 +15,7 @@ import com.aicode.feature.workspace.data.repository.WorkspaceRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -59,10 +60,15 @@ class McpManager @Inject constructor(
 ) {
     private companion object {
         const val TAG = "McpManager"
+
+        /** 冷启动首帧后再连接 MCP，避免未运行的本地 server 与首屏争抢 IO/CPU。 */
+        const val STARTUP_DELAY_MS = 1_000L
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val reloadMutex = Mutex()
+    private var startupDeferred = true
+    private var startupReloadJob: Job? = null
 
     /** 一次 reload 的完整依赖；自动触发时据此判断是否需要真正重建连接。 */
     private data class ReloadTarget(
@@ -130,8 +136,25 @@ class McpManager @Inject constructor(
     /**
      * 状态驱动（工作区/插件/配置变化）的重载：目标工作区、执行后端与生效 server
      * 配置都没变且上次连接全部正常时直接跳过，避免同一状态反复 teardown/握手/注册。
+     * 冷启动首轮延后到首帧之后，避免本地未启动的 MCP server 在启动阶段争抢资源。
      */
-    private suspend fun reloadIfChanged() = reloadMutex.withLock { reloadLocked(force = false) }
+    private suspend fun reloadIfChanged() = reloadMutex.withLock {
+        if (startupDeferred) {
+            if (startupReloadJob == null) {
+                startupReloadJob = scope.launch {
+                    try {
+                        delay(STARTUP_DELAY_MS)
+                        startupDeferred = false
+                        reload()
+                    } finally {
+                        startupReloadJob = null
+                    }
+                }
+            }
+            return@withLock
+        }
+        reloadLocked(force = false)
+    }
 
     private suspend fun reloadLocked(force: Boolean) {
         val servers = effectiveServers()

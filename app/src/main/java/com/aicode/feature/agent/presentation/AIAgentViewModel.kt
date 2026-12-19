@@ -1884,50 +1884,52 @@ class AIAgentViewModel @Inject constructor(
 
         viewModelScope.launch {
             _currentWorkspace.collectLatest { path ->
-                if (path.isBlank()) return@collectLatest
-                _activeExternalSession.value = null
-                externalLoadJob?.cancel()
-                val pending = pendingFollowSession?.takeIf { it.first == path }
-                if (pending != null) {
-                    pendingFollowSession = null
-                }
-                val recent = sessionUseCase.getMostRecentSessionOfWorkspace(path)
-                // Activity 被回收重建时，若原会话仍在运行，优先回到它，而不是跳去新会话。
-                val saved = sessionSelectionStore.load()
-                val savedId = saved.first?.takeIf { saved.second == path }?.takeIf {
-                    sessionUseCase.getSessionById(it) != null
-                }
-                val pendingSessionId = pending?.second?.takeIf {
-                    sessionUseCase.getSessionById(it)?.workspacePath == path
-                }
-                val restoreSavedSession = restoreSavedSessionOnInitialWorkspace
-                restoreSavedSessionOnInitialWorkspace = false
-                val savedSessionRunning = savedId?.let(agentRunManager::isSessionRunning) == true
-                val startupSessionMode = if (
-                    pendingSessionId == null && !(restoreSavedSession && savedId != null) && !savedSessionRunning
-                ) {
-                    generalSettingsRepository.startupSessionMode()
-                } else {
-                    null
-                }
-                val emptyRecentSessionId = recent?.id?.takeIf {
-                    startupSessionMode == StartupSessionMode.NEW_SESSION && sessionUseCase.isSessionEmpty(it)
-                }
-                val targetId = resolveStartupSessionId(
-                    pendingSessionId = pendingSessionId,
-                    savedSessionId = savedId,
-                    restoreSavedSession = restoreSavedSession,
-                    savedSessionRunning = savedSessionRunning,
-                    recentSessionId = recent?.id,
-                    emptyRecentSessionId = emptyRecentSessionId,
-                    startupSessionMode = startupSessionMode
-                ) ?: createAndUpsertSession(path)
-                updateSelectedSessionId(targetId)
+                withContext(Dispatchers.IO) {
+                    if (path.isBlank()) return@withContext
+                    _activeExternalSession.value = null
+                    externalLoadJob?.cancel()
+                    val pending = pendingFollowSession?.takeIf { it.first == path }
+                    if (pending != null) {
+                        pendingFollowSession = null
+                    }
+                    val recent = sessionUseCase.getMostRecentSessionOfWorkspace(path)
+                    // Activity 被回收重建时，若原会话仍在运行，优先回到它，而不是跳去新会话。
+                    val saved = sessionSelectionStore.load()
+                    val savedId = saved.first?.takeIf { saved.second == path }?.takeIf {
+                        sessionUseCase.getSessionById(it) != null
+                    }
+                    val pendingSessionId = pending?.second?.takeIf {
+                        sessionUseCase.getSessionById(it)?.workspacePath == path
+                    }
+                    val restoreSavedSession = restoreSavedSessionOnInitialWorkspace
+                    restoreSavedSessionOnInitialWorkspace = false
+                    val savedSessionRunning = savedId?.let(agentRunManager::isSessionRunning) == true
+                    val startupSessionMode = if (
+                        pendingSessionId == null && !(restoreSavedSession && savedId != null) && !savedSessionRunning
+                    ) {
+                        generalSettingsRepository.startupSessionMode()
+                    } else {
+                        null
+                    }
+                    val emptyRecentSessionId = recent?.id?.takeIf {
+                        startupSessionMode == StartupSessionMode.NEW_SESSION && sessionUseCase.isSessionEmpty(it)
+                    }
+                    val targetId = resolveStartupSessionId(
+                        pendingSessionId = pendingSessionId,
+                        savedSessionId = savedId,
+                        restoreSavedSession = restoreSavedSession,
+                        savedSessionRunning = savedSessionRunning,
+                        recentSessionId = recent?.id,
+                        emptyRecentSessionId = emptyRecentSessionId,
+                        startupSessionMode = startupSessionMode
+                    ) ?: createAndUpsertSession(path)
+                    updateSelectedSessionId(targetId)
 
-                // 异步回收多余的空会话（保留当前 targetId），在后台执行，不卡主线程与首帧渲染。
-                if (recent != null) {
-                    launch(Dispatchers.IO) {
-                        sessionUseCase.recycleEmptySessions(path, keepId = targetId)
+                    // 异步回收多余的空会话（保留当前 targetId），在后台执行，不卡主线程与首帧渲染。
+                    if (recent != null) {
+                        launch(Dispatchers.IO) {
+                            sessionUseCase.recycleEmptySessions(path, keepId = targetId)
+                        }
                     }
                 }
             }
