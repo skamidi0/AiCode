@@ -12,9 +12,10 @@
 # 多镜像候选（按优先级排序，换源时自动探测跳过不可用；阿里云对服务器访问全量 403 放最后，探测会跳过）
 MIRRORS="mirrors.huaweicloud.com mirrors.tuna.tsinghua.edu.cn mirrors.ustc.edu.cn mirrors.cloud.tencent.com mirrors.aliyun.com"
 MIRROR=""
-# Ubuntu 22.04 apt 源自带 nodejs 是 Node 12，无法运行使用 ??、?.、node: 前缀的现代插件；
-# 这里在 apt 安装后补装官方静态 Node 18 LTS，/usr/local/bin 优先于 /usr/bin。
-NODE_LTS_VERSION="18.20.8"
+# Ubuntu 24.04 apt 源自带 nodejs 是 Node 18，部分技能包 engines.node 要求 >= 22；
+# 这里在 apt 安装后补装官方静态 Node 22 LTS，/usr/local/bin 优先于 /usr/bin。
+NODE_MIN_MAJOR="22"
+NODE_LTS_VERSION="22.24.0"
 # 基础工具（不参与自定义勾选，始终安装）：git/ripgrep 是 AI 工作流与版本管理基础，bash/curl 是通用依赖
 BASE_PKGS="bash curl ripgrep git"
 
@@ -111,13 +112,13 @@ node_tarball_arch() {
     esac
 }
 
-# ── Ubuntu apt 自带 Node 12，插件 SDK 要求现代语法；下载官方静态 Node 18 LTS 并放到 PATH 优先目录。
+# ── Ubuntu apt 自带 Node 18，部分技能包要求 Node >= 22；下载官方静态 Node 22 LTS 并放到 PATH 优先目录。
 #    其它包管理器（Alpine/Arch/Fedora 等）自带 Node 通常已满足要求，不覆盖系统 Node。──
 install_modern_node() {
     [ "$PMGR" = "apt" ] || return 0
 
     major=$(node_runtime_major)
-    if [ "$major" -ge 18 ] 2>/dev/null; then
+    if [ "$major" -ge "$NODE_MIN_MAJOR" ] 2>/dev/null; then
         plog "Node 已是现代版本（major=$major），跳过 Node LTS 静态安装"
         return 0
     fi
@@ -181,7 +182,7 @@ install_modern_node() {
     rm -rf "$tmpdir"
 
     new_major=$(node_runtime_major)
-    if [ "$new_major" -ge 18 ] 2>/dev/null; then
+    if [ "$new_major" -ge "$NODE_MIN_MAJOR" ] 2>/dev/null; then
         plog "Node LTS 安装完成：$(node -v 2>/dev/null)"
         return 0
     fi
