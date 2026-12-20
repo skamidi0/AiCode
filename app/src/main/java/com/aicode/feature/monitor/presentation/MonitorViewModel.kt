@@ -1,22 +1,26 @@
 package com.aicode.feature.monitor.presentation
 
 import android.content.Context
+import android.util.Base64
 import com.aicode.core.util.FileLogger
 import com.aicode.feature.agent.domain.shizuku.ShizukuManager
 import com.aicode.feature.agent.domain.tool.ToolRegistry
+import com.aicode.feature.agent.domain.model.AgentImage
+import com.aicode.feature.agent.domain.tool.browser.BrowserManager
 import com.aicode.feature.agent.presentation.AgentUIState
 import com.aicode.feature.agent.presentation.RunningToolOutput
 import com.aicode.feature.agent.presentation.run.AgentRunManager
 import com.aicode.feature.loghunter.data.Env
+import com.aicode.feature.loghunter.data.RootShell as LogHunterRootShell
 import com.aicode.feature.loghunter.data.StatusStore
 import com.aicode.feature.phonecontrol.data.PhoneControlSettingsRepository
 import com.aicode.feature.phonecontrol.domain.A11yKeeper
 import com.aicode.feature.phonecontrol.domain.PhoneControlStatus
 import com.aicode.feature.phonecontrol.domain.PhoneScreenSnapshot
-import com.aicode.feature.root.domain.RootShell
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +32,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import java.io.File
 import javax.inject.Inject
 
 /**
@@ -37,11 +42,12 @@ import javax.inject.Inject
  * - [AgentRunManager]：Agent 会话状态、正在运行 / 准备中的工具；
  * - [PhoneControlStatus]：无障碍手机控制的当前动作与最近步骤；
  * - [PhoneControlSettingsRepository]：最近操作记录；
- * - [PhoneScreenSnapshot]：目标应用界面节点快照（包名、节点数、更新时间）；
- * - [ShizukuManager] / [RootShell] / [StatusStore]：Shell、Root、Hook 环境状态；
+ * - [BrowserManager]：内置浏览器 WebView 截图（后台浏览器任务的真实画面预览）；
+ * - [LogHunterRootShell] / [Env] / [StatusStore]：Root 与 Hook 通道的实际连接状态；
  * - [ToolRegistry]：内置工具静态目录（二级页）。
  *
- * 后端未上报的字段保持 null / 空列表，UI 据此显示占位提示，不伪造不可用的截图或操作记录。
+ * 后端未上报的字段保持 null / 空列表，UI 据此显示占位提示；无可用截图时预览区显示
+ * 「暂无画面」，不用无障碍节点文本树填充。
  */
 @HiltViewModel
 class MonitorViewModel @Inject constructor(
@@ -50,11 +56,16 @@ class MonitorViewModel @Inject constructor(
     private val phoneStatus: PhoneControlStatus,
     private val phoneSettings: PhoneControlSettingsRepository,
     private val shizukuManager: ShizukuManager,
-    private val toolRegistry: ToolRegistry
+    private val toolRegistry: ToolRegistry,
+    private val browserManager: BrowserManager
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(MonitorUiState())
     val uiState: StateFlow<MonitorUiState> = _uiState.asStateFlow()
+
+    /** 画面截图快照（浏览器 WebView 截图；无截图时 file 为 null）。 */
+    private val _snapshot = MutableStateFlow(MonitorSnapshot())
+    val snapshot: StateFlow<MonitorSnapshot> = _snapshot.asStateFlow()
 
     /** 内置工具静态目录（二级页）。 */
     val catalogTools: StateFlow<List<MonitorToolCatalogItem>> = flow {
@@ -85,8 +96,24 @@ class MonitorViewModel @Inject constructor(
     private val stepEntryIds = LinkedHashMap<String, String>()
     private val toolEntryIds = LinkedHashMap<String, String>()
 
+    /** 截图刷新节流时间戳，避免每次 ticker 都重绘 WebView。 */
+    private var lastSnapshotAt = 0L
+
     init {
-        shizukuManager.refreshState()
+        // 后台探测 Root 与 Hook 通道；RootShell 内部起线程执行 su，Env.refresh 在 IO 枚举环境。
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { Env.refresh(context) }
+            LogHunterRootShell.check()
+        }
+        // 周期性复测：用户授权 su / 模块被框架加载后，下一轮即可反映到监控台。
+        viewModelScope.launch(Dispatchers.IO) {
+            while (true) {
+                delay(REFRESH_INTERVAL_MS)
+                runCatching { Env.refresh(context) }
+                LogHunterRootShell.check()
+            }
+        }
+        startSnapshotCollector()
         collectState()
     }
 
@@ -94,7 +121,7 @@ class MonitorViewModel @Inject constructor(
         val ticker = flow {
             while (true) {
                 emit(Unit)
-                kotlinx.coroutines.delay(1_000L)
+                delay(1_000L)
             }
         }
         viewModelScope.launch {
@@ -179,6 +206,7 @@ class MonitorViewModel @Inject constructor(
             flow = flow.take(40),
             toolCalls = toolCalls,
             env = env,
+            snapshot = _snapshot.value,
             logFiles = logFiles
         )
     }
@@ -278,22 +306,83 @@ class MonitorViewModel @Inject constructor(
 
     private fun buildEnv(): MonitorEnvState {
         val a11yEnabled = A11yKeeper.isServiceEnabled(context)
-        val rootStatus = RootShell.lastKnownStatus()
+
+        val rootChecked = LogHunterRootShell.checked
+        val rootAvailable = LogHunterRootShell.available
+        val rootDetail = when {
+            !rootChecked -> "正在检测 Root 状态…"
+            rootAvailable -> ""
+            LogHunterRootShell.isRootedLikely() -> "疑似已 Root，但尚未授权本应用 su"
+            else -> LogHunterRootShell.lastOutput.ifBlank { "未发现 su，或未获取 Root 权限" }
+        }
+
         val envInfo = Env.peek()
-        val hookAlive = StatusStore.all(context).count { (_, json) -> StatusStore.alive(json) }
+        val aliveCount = StatusStore.all(context).count { (_, json) -> StatusStore.alive(json) }
+        val hookState = when {
+            aliveCount > 0 -> "alive"
+            envInfo?.state == "alive" -> "alive"
+            envInfo?.state == "unknown" -> "unknown"
+            else -> "none"
+        }
+        val hookDetail = buildString {
+            envInfo?.detail?.takeIf { it.isNotBlank() }?.let { append(it) }
+            if (aliveCount > 0) {
+                if (isNotEmpty()) append("\n")
+                append("已连接 $aliveCount 个目标进程")
+            }
+        }
+
         val packageName = PhoneScreenSnapshot.packageName
         val appLabel = packageName?.let { resolveAppLabel(it) }
         return MonitorEnvState(
             accessibilityEnabled = a11yEnabled,
             shizukuState = shizukuManager.state.value,
-            rootAvailable = rootStatus?.ready == true,
-            hookAvailable = envInfo?.canHook == true || hookAlive > 0,
-            hookAliveCount = hookAlive,
+            rootChecked = rootChecked,
+            rootAvailable = rootAvailable,
+            rootDetail = rootDetail,
+            hookState = hookState,
+            hookDetail = hookDetail,
+            hookAliveCount = aliveCount,
             targetPackage = packageName,
             targetAppLabel = appLabel,
             snapshotNodeCount = PhoneScreenSnapshot.nodes().size,
             snapshotUpdatedAt = PhoneScreenSnapshot.updatedAt
         )
+    }
+
+    /** 后台浏览器 WebView 截图：有标签页时节流抓取，写入缓存文件供预览区展示。 */
+    private fun startSnapshotCollector() {
+        viewModelScope.launch {
+            browserManager.state.collect { browserState ->
+                val now = System.currentTimeMillis()
+                if (browserState.tabs.isEmpty()) {
+                    _snapshot.value = MonitorSnapshot()
+                    return@collect
+                }
+                if (now - lastSnapshotAt < SNAPSHOT_THROTTLE_MS) return@collect
+                lastSnapshotAt = now
+
+                val image: AgentImage? = runCatching { browserManager.screenshot() }.getOrNull()
+                val bytes = image?.base64Data?.takeIf { it.isNotBlank() }?.let {
+                    runCatching { Base64.decode(it, Base64.NO_WRAP) }.getOrNull()
+                }
+                if (bytes == null || bytes.isEmpty()) {
+                    _snapshot.value = MonitorSnapshot()
+                    return@collect
+                }
+                val shot = runCatching {
+                    val dir = File(context.cacheDir, "monitor").apply { mkdirs() }
+                    File(dir, "latest-shot.jpg").also { file ->
+                        file.outputStream().use { it.write(bytes) }
+                    }
+                }.getOrNull()
+                _snapshot.value = if (shot != null) {
+                    MonitorSnapshot(file = shot, updatedAt = now, source = "browser")
+                } else {
+                    MonitorSnapshot()
+                }
+            }
+        }
     }
 
     private fun resolveAppLabel(packageName: String): String? = runCatching {
@@ -339,5 +428,10 @@ class MonitorViewModel @Inject constructor(
         val intent = pm.getLaunchIntentForPackage(pkg) ?: return false
         intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
         return runCatching { context.startActivity(intent); true }.getOrDefault(false)
+    }
+
+    companion object {
+        private const val REFRESH_INTERVAL_MS = 20_000L
+        private const val SNAPSHOT_THROTTLE_MS = 2_500L
     }
 }

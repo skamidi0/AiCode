@@ -2769,7 +2769,13 @@
     <string name="monitor_flow_title">实时动作流</string>
     <string name="monitor_called_tools">已调用工具</string>
     <string name="monitor_preview_title">界面状态预览</string>
-    <string name="monitor_preview_empty">无障碍服务未开启或暂无界面快照</string>
+    <string name="monitor_preview_empty">暂无画面</string>
+    <string name="monitor_preview_hint">后台浏览器或目标应用的真实画面将显示在这里；当前没有可捕获的画面</string>
+    <string name="monitor_screenshot_time">截图时间</string>
+    <string name="monitor_source_browser">内置浏览器</string>
+    <string name="monitor_root_checking">检测中</string>
+    <string name="monitor_hook_pending">待确认</string>
+    <string name="monitor_open_diagnostics">查看诊断</string>
     <string name="monitor_nodes">界面节点</string>
     <string name="monitor_snapshot_time">快照时间</string>
     <string name="monitor_env_title">运行环境</string>
@@ -2801,4 +2807,5 @@
     <string name="monitor_paused_note">已暂停</string>
     <string name="monitor_open_foreground_failed">无法拉起目标应用</string>
     <string name="monitor_group_general">通用</string>
+    <string name="monitor_preview_native">目标应用画面（需屏幕截图权限）</string>
 </resources>

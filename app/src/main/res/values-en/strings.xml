@@ -2729,7 +2729,13 @@
     <string name="monitor_flow_title">Live action flow</string>
     <string name="monitor_called_tools">Called tools</string>
     <string name="monitor_preview_title">Screen state preview</string>
-    <string name="monitor_preview_empty">Accessibility service off or no screen snapshot yet</string>
+    <string name="monitor_preview_empty">No screen available</string>
+    <string name="monitor_preview_hint">The real screen of the background browser or target app appears here; nothing capturable right now</string>
+    <string name="monitor_screenshot_time">Screenshot time</string>
+    <string name="monitor_source_browser">Built-in browser</string>
+    <string name="monitor_root_checking">Checking</string>
+    <string name="monitor_hook_pending">Pending</string>
+    <string name="monitor_open_diagnostics">Open diagnostics</string>
     <string name="monitor_nodes">Nodes</string>
     <string name="monitor_snapshot_time">Snapshot time</string>
     <string name="monitor_env_title">Environment</string>
@@ -2761,4 +2767,5 @@
     <string name="monitor_paused_note">Paused</string>
     <string name="monitor_open_foreground_failed">Unable to bring target app to foreground</string>
     <string name="monitor_group_general">General</string>
+    <string name="monitor_preview_native">Target app screen (requires screen capture permission)</string>
 </resources>

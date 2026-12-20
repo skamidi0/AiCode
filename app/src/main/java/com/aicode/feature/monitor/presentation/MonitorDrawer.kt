@@ -1,6 +1,9 @@
 package com.aicode.feature.monitor.presentation
 
+import android.content.Intent
+import android.graphics.BitmapFactory
 import android.widget.Toast
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -12,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,6 +39,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -48,9 +54,10 @@ import com.aicode.core.theme.semanticColors
 import com.aicode.core.ui.AdaptiveModalBottomSheet
 import com.aicode.core.ui.FileOpenExternal
 import com.aicode.feature.agent.domain.shizuku.ShizukuState
-import com.aicode.feature.phonecontrol.domain.PhoneScreenSnapshot
+import com.aicode.feature.loghunter.ui.MainActivity as LogHunterMainActivity
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Activity
+import compose.icons.feathericons.Image
 import compose.icons.feathericons.AlertCircle
 import compose.icons.feathericons.ChevronLeft
 import compose.icons.feathericons.Clock
@@ -79,6 +86,7 @@ fun MonitorDrawer(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
     val catalog by viewModel.catalogTools.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
@@ -115,8 +123,12 @@ fun MonitorDrawer(
                     verticalArrangement = Arrangement.spacedBy(Spacing.sm)
                 ) {
                     item { StatusCard(state) }
-                    item { EnvCard(state.env) }
-                    item { PreviewCard(state.env) }
+                    item { EnvCard(state.env, onOpenDiagnostics = {
+                        runCatching {
+                            context.startActivity(Intent(context, LogHunterMainActivity::class.java))
+                        }
+                    }) }
+                    item { PreviewCard(snapshot) }
                     item {
                         SectionTitle(stringResource(R.string.monitor_flow_title))
                     }
@@ -364,8 +376,21 @@ private fun InfoRow(label: String, value: String, muted: Boolean = false) {
     }
 }
 
+private enum class ChipStatus { ON, CHECKING, PENDING, OFF }
+
 @Composable
-private fun EnvCard(env: MonitorEnvState?) {
+private fun EnvCard(env: MonitorEnvState?, onOpenDiagnostics: () -> Unit) {
+    val rootStatus = when {
+        env == null -> ChipStatus.OFF
+        !env.rootChecked -> ChipStatus.CHECKING
+        env.rootAvailable -> ChipStatus.ON
+        else -> ChipStatus.OFF
+    }
+    val hookStatus = when (env?.hookState) {
+        "alive" -> ChipStatus.ON
+        "unknown" -> ChipStatus.PENDING
+        else -> ChipStatus.OFF
+    }
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(Radius.mdLarge),
@@ -378,28 +403,47 @@ private fun EnvCard(env: MonitorEnvState?) {
         ) {
             SectionTitle(stringResource(R.string.monitor_env_title))
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                EnvChip(
+                StatusChip(
                     modifier = Modifier.weight(1f),
                     label = stringResource(R.string.monitor_env_a11y),
-                    enabled = env?.accessibilityEnabled == true
+                    status = if (env?.accessibilityEnabled == true) ChipStatus.ON else ChipStatus.OFF
                 )
-                EnvChip(
+                StatusChip(
                     modifier = Modifier.weight(1f),
                     label = stringResource(R.string.monitor_env_shizuku),
-                    enabled = env?.shizukuState == ShizukuState.READY
+                    status = if (env?.shizukuState == ShizukuState.READY) ChipStatus.ON else ChipStatus.OFF
                 )
-                EnvChip(
+                StatusChip(
                     modifier = Modifier.weight(1f),
                     label = stringResource(R.string.monitor_env_root),
-                    enabled = env?.rootAvailable == true
+                    status = rootStatus,
+                    onClick = onOpenDiagnostics
                 )
-                EnvChip(
+                StatusChip(
                     modifier = Modifier.weight(1f),
                     label = stringResource(R.string.monitor_env_hook),
-                    enabled = env?.hookAvailable == true,
+                    status = hookStatus,
                     suffix = env?.hookAliveCount?.takeIf { it > 0 }?.let {
                         stringResource(R.string.monitor_env_hook_alive, it)
-                    }
+                    },
+                    onClick = onOpenDiagnostics
+                )
+            }
+            env?.rootDetail?.takeIf { it.isNotBlank() }?.let { detail ->
+                StatusDetailLine(detail)
+            }
+            env?.hookDetail?.takeIf { it.isNotBlank() }?.let { detail ->
+                StatusDetailLine(detail)
+            }
+            if (env?.rootDetail?.isNotBlank() == true || env?.hookDetail?.isNotBlank() == true) {
+                Text(
+                    text = stringResource(R.string.monitor_open_diagnostics),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(Radius.md))
+                        .clickable(onClick = onOpenDiagnostics)
+                        .padding(vertical = 2.dp)
                 )
             }
         }
@@ -407,17 +451,29 @@ private fun EnvCard(env: MonitorEnvState?) {
 }
 
 @Composable
-private fun EnvChip(
+private fun StatusChip(
     label: String,
-    enabled: Boolean,
+    status: ChipStatus,
     modifier: Modifier = Modifier,
-    suffix: String? = null
+    suffix: String? = null,
+    onClick: (() -> Unit)? = null
 ) {
-    val color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    val color = when (status) {
+        ChipStatus.ON -> MaterialTheme.colorScheme.primary
+        ChipStatus.CHECKING, ChipStatus.PENDING -> MaterialTheme.colorScheme.onSurfaceVariant
+        ChipStatus.OFF -> MaterialTheme.colorScheme.error
+    }
+    val statusLabel = when (status) {
+        ChipStatus.ON -> stringResource(R.string.monitor_env_on)
+        ChipStatus.CHECKING -> stringResource(R.string.monitor_root_checking)
+        ChipStatus.PENDING -> stringResource(R.string.monitor_hook_pending)
+        ChipStatus.OFF -> stringResource(R.string.monitor_env_off)
+    }
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(Radius.md))
             .background(color.copy(alpha = 0.08f))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(Spacing.sm),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -429,7 +485,7 @@ private fun EnvChip(
             overflow = TextOverflow.Ellipsis
         )
         Text(
-            text = suffix ?: stringResource(if (enabled) R.string.monitor_env_on else R.string.monitor_env_off),
+            text = suffix ?: statusLabel,
             style = MaterialTheme.typography.labelMedium,
             color = color,
             maxLines = 1,
@@ -439,7 +495,21 @@ private fun EnvChip(
 }
 
 @Composable
-private fun PreviewCard(env: MonitorEnvState?) {
+private fun StatusDetailLine(detail: String) {
+    Text(
+        text = detail,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis
+    )
+}
+
+@Composable
+private fun PreviewCard(snapshot: MonitorSnapshot) {
+    val bitmap = remember(snapshot.file) {
+        snapshot.file?.let { runCatching { BitmapFactory.decodeFile(it.absolutePath) }.getOrNull() }
+    }
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(Radius.mdLarge),
@@ -451,36 +521,66 @@ private fun PreviewCard(env: MonitorEnvState?) {
             verticalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {
             SectionTitle(stringResource(R.string.monitor_preview_title))
-            if (env == null || env.snapshotNodeCount == 0 || !env.accessibilityEnabled) {
-                EmptyHint(stringResource(R.string.monitor_preview_empty))
-            } else {
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = stringResource(R.string.monitor_preview_title),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 180.dp)
+                        .clip(RoundedCornerShape(Radius.md))
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = stringResource(R.string.monitor_nodes) + ": ${env.snapshotNodeCount}",
+                        text = if (snapshot.source == "browser") {
+                            stringResource(R.string.monitor_source_browser)
+                        } else {
+                            stringResource(R.string.monitor_preview_native)
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = stringResource(R.string.monitor_snapshot_time) + ": " + formatTime(env.snapshotUpdatedAt),
+                        text = stringResource(R.string.monitor_screenshot_time) + ": " + formatTime(snapshot.updatedAt),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                val nodes = remember(env.snapshotUpdatedAt) { PhoneScreenSnapshot.nodes().take(8) }
-                nodes.forEach { node ->
-                    val text = node.text ?: node.contentDescription ?: node.className.orEmpty()
-                    if (text.isNotBlank()) {
-                        Text(
-                            text = "• $text",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 180.dp)
+                        .clip(RoundedCornerShape(Radius.md))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+                        .padding(Spacing.md),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        imageVector = FeatherIcons.Image,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(28.dp)
+                    )
+                    Spacer(Modifier.height(Spacing.sm))
+                    Text(
+                        text = stringResource(R.string.monitor_preview_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(Modifier.height(Spacing.xs))
+                    Text(
+                        text = stringResource(R.string.monitor_preview_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

@@ -77,20 +77,42 @@ data class MonitorToolCall(
         get() = if (finishedAt != null) finishedAt - startedAt else null
 }
 
-/** 目标应用与运行环境（无障碍 / Shell / Root / Hook）的实时快照。 */
+/**
+ * 目标应用与运行环境（无障碍 / Shell / Root / Hook）的实时快照。
+ *
+ * Root 与 Hook 区分「检测中 / 可用 / 待确认 / 不可用」三态，[rootDetail]、[hookDetail]
+ * 携带具体原因；不用未初始化或旧缓存状态直接填「不可用」。
+ */
 @Immutable
 data class MonitorEnvState(
     val accessibilityEnabled: Boolean,
     val shizukuState: ShizukuState,
+    /** Root 是否已完成探测。 */
+    val rootChecked: Boolean,
+    /** Root（su 返回 uid=0）实际可用。 */
     val rootAvailable: Boolean,
-    val hookAvailable: Boolean,
+    /** Root 不可用 / 待确认时的具体原因（su 未授权、未发现 su 等）。 */
+    val rootDetail: String = "",
+    /** Hook 通道状态：alive / unknown / none。 */
+    val hookState: String,
+    /** Hook 通道说明或未连通原因。 */
+    val hookDetail: String = "",
     /** 当前仍在上报 Hook 状态的目标进程数量。 */
     val hookAliveCount: Int,
     val targetPackage: String?,
     val targetAppLabel: String?,
-    /** 界面快照（无障碍节点）数量；无快照时为 0。 */
+    /** 界面快照（无障碍节点）数量；仅作环境参考，预览区不展示节点文本树。 */
     val snapshotNodeCount: Int,
     val snapshotUpdatedAt: Long
+)
+
+/** 被操控画面的截图快照；无可用截图时 [file] 为 null，UI 显示「暂无画面」。 */
+@Immutable
+data class MonitorSnapshot(
+    val file: File? = null,
+    val updatedAt: Long = 0L,
+    /** 截图来源：browser（内置浏览器 WebView）/ native（目标应用）/ 空表示无截图。 */
+    val source: String = ""
 )
 
 /** 内置工具目录的静态条目（二级页展示用，来自 ToolRegistry 元数据）。 */
@@ -116,5 +138,6 @@ data class MonitorUiState(
     val flow: List<MonitorFlowEntry> = emptyList(),
     val toolCalls: List<MonitorToolCall> = emptyList(),
     val env: MonitorEnvState? = null,
+    val snapshot: MonitorSnapshot = MonitorSnapshot(),
     val logFiles: List<File> = emptyList()
 )
