@@ -125,7 +125,6 @@ import com.aicode.feature.plugin.presentation.PluginPageHost
 import com.aicode.feature.plugin.presentation.currentLanguageTag
 import com.aicode.feature.plugin.presentation.displayName
 import com.aicode.feature.plugin.presentation.drawer.AllToolsScreen
-import com.aicode.feature.plugin.presentation.drawer.ProjectToolsDrawer
 import com.aicode.feature.plugin.presentation.drawer.ProjectToolsViewModel
 import com.aicode.feature.plugin.presentation.drawer.ToolDetailScreen
 import com.aicode.feature.plugin.presentation.drawer.ToolUnavailableScreen
@@ -539,6 +538,7 @@ fun AppNavigation(
     val characterHeader by characterViewModel.state.collectAsStateWithLifecycle()
     var showRoleSheet by remember { mutableStateOf(false) }
     val projectToolsViewModel: ProjectToolsViewModel = hiltViewModel()
+    val monitorViewModel: com.aicode.feature.monitor.presentation.MonitorViewModel = hiltViewModel()
     val pluginsViewModel: PluginsViewModel = hiltViewModel()
     val installedPlugins by pluginsViewModel.plugins.collectAsStateWithLifecycle()
     val pluginLanguageTag = currentLanguageTag()
@@ -1143,6 +1143,9 @@ fun AppNavigation(
                                         settingsDirectBack = true
                                         navController.navigate("settings")
                                     },
+                                    onOpenMonitor = {
+                                        scope.launch { rightDrawerState.open() }
+                                    },
                                     onOpenSkillSettings = {
                                         settingsEntryTarget = "skills"
                                         settingsDirectBack = true
@@ -1415,8 +1418,6 @@ fun AppNavigation(
         }
     }
 
-    val projectToolsListState = rememberLazyListState()
-
     val rightDrawerSheet: @Composable () -> Unit = {
         ModalDrawerSheet(
             drawerShape = RectangleShape,
@@ -1424,22 +1425,9 @@ fun AppNavigation(
             drawerTonalElevation = 0.dp,
             modifier = Modifier.width(drawerWidth())
         ) {
-            val tools by projectToolsViewModel.projectTools.collectAsStateWithLifecycle()
-            val activeTools by projectToolsViewModel.activePluginTools.collectAsStateWithLifecycle()
-            val toolsMap = remember(activeTools) { activeTools.associateBy { it.key } }
-
-            ProjectToolsDrawer(
-                workspacePath = projectToolsViewModel.currentWorkspacePath,
-                tools = tools,
-                pluginToolsMap = toolsMap,
-                listState = projectToolsListState,
-                onOpenToolDetail = { tool, item ->
-                    reopenRightDrawerOnDetailBack = true
-                    scope.launch { rightDrawerState.close() }
-                    projectToolsViewModel.selectTool(tool)
-                    navController.navigate("plugin_tool_detail/${tool.key}")
-                },
-                onOpenAllTools = {
+            com.aicode.feature.monitor.presentation.MonitorDrawer(
+                viewModel = monitorViewModel,
+                onOpenProjectTools = {
                     scope.launch { rightDrawerState.close() }
                     navController.navigate("plugin_all_tools")
                 }

@@ -70,6 +70,7 @@ import compose.icons.feathericons.Book
 import compose.icons.feathericons.Check
 import compose.icons.feathericons.GitBranch
 import compose.icons.feathericons.Menu
+import compose.icons.feathericons.Monitor
 import compose.icons.feathericons.MoreHorizontal
 import compose.icons.feathericons.Package
 import compose.icons.feathericons.PieChart
@@ -93,6 +94,7 @@ internal fun ChatHeader(
     onOpenSkillSettings: () -> Unit = {},
     onOpenUsage: () -> Unit = {},
     onOpenPluginSettings: () -> Unit = {},
+    onOpenMonitor: () -> Unit = {},
     tokenProgress: Float = 0f,
     tokenEstimated: Boolean = false,
     contextUsageDetail: ContextUsageDetail? = null,
@@ -188,6 +190,7 @@ internal fun ChatHeader(
                     onOpenSkillSettings = onOpenSkillSettings,
                     onOpenUsage = onOpenUsage,
                     onOpenPluginSettings = onOpenPluginSettings,
+                    onOpenMonitor = onOpenMonitor,
                     pluginEntries = pluginEntries,
                     pluginLanguageTag = pluginLanguageTag,
                     onPluginEntry = onPluginEntry
@@ -225,6 +228,7 @@ private fun WorkbenchMenuButton(
     onOpenSkillSettings: () -> Unit,
     onOpenUsage: () -> Unit,
     onOpenPluginSettings: () -> Unit,
+    onOpenMonitor: () -> Unit,
     pluginEntries: List<PluginUiEntry>,
     pluginLanguageTag: String,
     onPluginEntry: (PluginUiEntry) -> Unit
@@ -304,6 +308,15 @@ private fun WorkbenchMenuButton(
                 onClick = {
                     expanded = false
                     onOpenPluginSettings()
+                }
+            )
+            CompactHeaderMenuItem(
+                icon = FeatherIcons.Monitor,
+                label = stringResource(R.string.monitor_title),
+                active = false,
+                onClick = {
+                    expanded = false
+                    onOpenMonitor()
                 }
             )
                 if (pluginEntries.isNotEmpty()) {
