@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  底部导航图标/文字着色：选中=品牌蓝，未选=深灰。
+  不能依赖框架默认 tint：默认未选色取自平台 textColorSecondary，
+  深色模式下会变成浅灰，画在本应用恒为白色的底板上等于不可见。
+-->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_checked="true" android:color="@color/brand" />
+    <item android:state_selected="true" android:color="@color/brand" />
+    <item android:state_enabled="false" android:color="@color/divider" />
+    <item android:color="@color/text_sub" />
+</selector>

@@ -10,7 +10,8 @@ class ToolCatalogMetadataContractTest {
     fun registeredReverseAndPrivilegedToolsHaveCompleteCatalogMetadata() {
         val expected = listOf(
             "Root", "Shizuku", "UnpackApk", "UnpackDiagnose", "ReverseTriage", "RuntimeTrace",
-            "R2", "DexSql", "Ddc", "Dae", "DexFinder", "DexForgeDump", "DexForgeControl"
+            "R2", "DexSql", "Ddc", "Dae", "DexFinder", "DexForgeDump", "DexForgeControl",
+            "LogHunterControl", "LogHunterLogs"
         )
 
         assertEquals(expected.size, ToolCatalogMetadata.registry.size)

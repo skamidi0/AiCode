@@ -63,6 +63,28 @@ object ToolCatalogMetadata {
             outputFields = listOf("rootReady", "ebpf", "frida", "settings", "pagination"),
             relatedTools = listOf("DexForgeDump", "UnpackDiagnose", "ReverseTriage", "RuntimeTrace", "Root", "Shizuku")
         ),
+        "LogHunterControl" to ToolMetadata(
+            group = "reverse-unpacking",
+            summary = "日志猎手控制面：Hook 配置与作用域、应用枚举、框架/桥接自检、Root 注入部署、Root shell 辅助、离线 APK 注入与 DEX 方法扫描。",
+            prerequisites = listOf(
+                "配置读写、应用枚举与环境检测可免 Root；Root 注入部署、shell 命令与重启目标应用需要 Root。",
+                "日志记录的读取、导出与分析使用 LogHunterLogs；本工具不返回日志记录列表。"
+            ),
+            exampleInput = mapOf("action" to "status"),
+            outputFields = listOf("rootLikely", "bridge", "framework", "env", "deployDir", "scopes", "apps", "ok", "log"),
+            relatedTools = listOf("LogHunterLogs", "Root", "Shizuku", "DexForgeControl")
+        ),
+        "LogHunterLogs" to ToolMetadata(
+            group = "reverse-analysis",
+            summary = "日志猎手日志读取与分析：包/日期枚举、记录读取、清空、明文/ZIP/加密导出、调用树、热点方法、两次日志集差异与进程状态。",
+            prerequisites = listOf(
+                "日志来自已被 Hook 或注入的目标应用；读取本应用私有目录内的日志文件，无需 Root。",
+                "配置 Hook 作用域与注入部署使用 LogHunterControl。"
+            ),
+            exampleInput = mapOf("action" to "packages"),
+            outputFields = listOf("packages", "dates", "count", "records", "file", "tree", "hotspots", "summary", "statuses"),
+            relatedTools = listOf("LogHunterControl", "Root", "UnpackApk")
+        ),
         "UnpackDiagnose" to ToolMetadata(
             group = "reverse-unpacking",
             summary = "脱壳前预检 Root、安装状态、进程、内存可读性、eBPF 资产、DEX 产物和可用观察通道。",

@@ -84,6 +84,7 @@ import com.aicode.core.ui.pageEnter
 import com.aicode.core.ui.pageExit
 import com.aicode.core.util.LogLevel
 import com.aicode.feature.dexforge.presentation.DexForgeSection
+import com.aicode.feature.loghunter.presentation.LogHunterSection
 import com.aicode.R
 import com.aicode.feature.agent.domain.mcp.McpScope
 import com.aicode.feature.agent.domain.mcp.McpServerEntry
@@ -246,6 +247,7 @@ internal enum class SettingsSection(@param:StringRes val titleRes: Int) {
     Unpack(R.string.settings_unpack),
     Reverse(R.string.settings_reverse),
     DexForge(R.string.settings_dexforge),
+    LogHunter(R.string.settings_loghunter),
     SessionManagement(R.string.settings_session_management),
     SessionDetail(R.string.settings_session_detail),
     Storage(R.string.settings_storage),
@@ -1913,6 +1915,7 @@ fun SettingsScreen(
                 SettingsSection.Unpack -> UnpackSection()
                 SettingsSection.Reverse -> ReverseToolsSection()
                 SettingsSection.DexForge -> DexForgeSection()
+                SettingsSection.LogHunter -> LogHunterSection()
                 SettingsSection.TokenStats -> TokenStatsSection(
                     state = tokenStats,
                     onSelectPeriod = { viewModel.setTokenStatsPeriod(it) },
@@ -2816,6 +2819,13 @@ internal fun SettingsMenu(
                 title = stringResource(SettingsSection.DexForge.titleRes),
                 subtitle = "DEXFORGE 内存 DEX 脱壳，AI 可调用",
                 onClick = { onOpen(SettingsSection.DexForge) }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Cpu,
+                title = stringResource(SettingsSection.LogHunter.titleRes),
+                subtitle = "方法调用 Hook / 日志采集分析，AI 可调用",
+                onClick = { onOpen(SettingsSection.LogHunter) }
             )
             PluginSettingsRows(pluginPages, PluginUiSlots.SETTINGS_ENVIRONMENT, pluginLanguageTag, onOpenPluginPage)
         }

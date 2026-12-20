@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+
+    <style name="Theme.LogHunter" parent="Theme.Material3.DayNight.NoActionBar">
+        <!--
+            本应用配色写死浅色（surface 恒为白），但 DayNight 父主题在系统深色模式下
+            会把平台 textColorPrimary/textColorSecondary 解析成浅色——底部导航默认 tint、
+            各种平台控件拿到浅色画在白底上直接不可见。这里显式覆写回深色，
+            无论系统深浅色，控件取到的文字色都恒定可见。
+        -->
+        <item name="android:textColorPrimary">@color/text_main</item>
+        <item name="android:textColorSecondary">@color/text_sub</item>
+        <item name="android:textColorTertiary">@color/text_sub</item>
+        <item name="colorPrimary">@color/brand</item>
+        <item name="colorOnPrimary">#FFFFFFFF</item>
+        <item name="colorPrimaryContainer">@color/brand_soft</item>
+        <item name="colorOnPrimaryContainer">@color/brand_dark</item>
+        <item name="colorSecondary">@color/brand</item>
+        <item name="colorOnSecondary">#FFFFFFFF</item>
+        <item name="colorSecondaryContainer">@color/brand_soft</item>
+        <item name="colorOnSecondaryContainer">@color/brand_dark</item>
+        <item name="colorTertiary">@color/ok</item>
+        <item name="colorOnTertiary">#FFFFFFFF</item>
+        <item name="colorTertiaryContainer">#FFD8F3E2</item>
+        <item name="colorOnTertiaryContainer">#FF0F5E33</item>
+        <item name="colorError">@color/danger</item>
+        <item name="colorOnError">#FFFFFFFF</item>
+        <item name="colorErrorContainer">#FFFBE0DC</item>
+        <item name="colorOnErrorContainer">#FF8A1F10</item>
+        <item name="colorSurface">@color/surface</item>
+        <item name="colorOnSurface">@color/text_main</item>
+        <item name="colorSurfaceVariant">@color/surface_soft</item>
+        <item name="colorOnSurfaceVariant">@color/text_sub</item>
+        <item name="colorOutline">@color/divider</item>
+        <item name="android:colorBackground">@color/surface_soft</item>
+        <item name="colorOnBackground">@color/text_main</item>
+        <item name="android:statusBarColor" tools:targetApi="l">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar" tools:targetApi="m">true</item>
+        <item name="android:navigationBarColor" tools:targetApi="l">@color/surface</item>
+    </style>
+
+    <style name="Text.Home.Title" parent="android:Widget.TextView">
+        <item name="android:textSize">17sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/text_main</item>
+    </style>
+
+    <style name="Text.Home.Sub" parent="android:Widget.TextView">
+        <item name="android:textSize">12.5sp</item>
+        <item name="android:textColor">@color/text_sub</item>
+    </style>
+
+    <style name="Text.Log" parent="android:Widget.TextView">
+        <item name="android:textSize">12sp</item>
+        <item name="android:fontFamily">monospace</item>
+        <item name="android:textColor">@color/log_text</item>
+    </style>
+</resources>

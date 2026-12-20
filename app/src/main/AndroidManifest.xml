@@ -21,6 +21,52 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
+    <!-- 日志猎手：枚举分身 / 免 Root 框架包名，供框架检测与作用域引导（Android 11+ 包可见性） -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <package android:name="io.github.lsposed.manager" />
+        <package android:name="org.lsposed.manager" />
+        <package android:name="de.robv.android.xposed.installer" />
+        <package android:name="com.lbe.parallel.intl" />
+        <package android:name="com.lbe.parallel" />
+        <package android:name="com.lbe.doubleagent" />
+        <package android:name="com.excelliance.dualaid" />
+        <package android:name="com.excelliance.kxqp" />
+        <package android:name="com.dualspace.dualspace" />
+        <package android:name="com.parallel.space.pro" />
+        <package android:name="com.cloneapp.clone" />
+        <package android:name="com.multiple.space" />
+        <package android:name="com.anyclone.anyclone" />
+        <package android:name="com.vmos.glb" />
+        <package android:name="com.vmos.virtual" />
+        <package android:name="com.vmos.glbROM" />
+        <package android:name="com.xdja.virtualapp" />
+        <package android:name="io.va.exposed" />
+        <package android:name="com.va.exposed" />
+        <package android:name="com.pdk.virtual" />
+        <package android:name="com.dual.clone.parallel" />
+        <package android:name="com.appcloner.appcloner" />
+        <package android:name="com.island.mobile" />
+        <package android:name="com.oem.clone" />
+        <package android:name="com.sandbox.virtual" />
+        <package android:name="com.virtual.master" />
+        <package android:name="com.mgyun.shua.virtual" />
+        <package android:name="com.waxmoon.dual" />
+        <package android:name="com.qihoo.magic" />
+        <package android:name="com.tianya.virtual" />
+        <package android:name="com.feng.dual" />
+        <package android:name="com.itoo.bbox" />
+        <package android:name="com.itoo.box" />
+        <package android:name="com.lianou.bbox" />
+        <package android:name="com.lianou.virtual" />
+        <package android:name="com.lianou.magic" />
+        <package android:name="com.bbox.bbox" />
+        <package android:name="top.lianou.bbox" />
+    </queries>
+
     <application
         android:name=".AIEditorApp"
         android:allowBackup="false"
@@ -89,6 +135,65 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <!-- 日志猎手：Hook 进程与主程序之间的配置/日志/命令/状态桥（代码内做令牌校验） -->
+        <provider
+            android:name=".feature.loghunter.data.BridgeProvider"
+            android:authorities="${applicationId}.loghunter.bridge"
+            android:exported="true"
+            android:grantUriPermissions="true" />
+
+        <!-- 日志猎手：导出日志 / 加密包分享用 FileProvider -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.loghunter.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+        <!-- ===== 日志猎手：传统 View 工作台 Activity（由 Compose 设置页跳转） ===== -->
+        <activity
+            android:name=".feature.loghunter.ui.MainActivity"
+            android:exported="false"
+            android:theme="@style/Theme.LogHunter"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".feature.loghunter.ui.ConfigActivity"
+            android:exported="false"
+            android:theme="@style/Theme.LogHunter"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".feature.loghunter.ui.LogViewerActivity"
+            android:exported="false"
+            android:theme="@style/Theme.LogHunter"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".feature.loghunter.ui.MethodPickerActivity"
+            android:exported="false"
+            android:theme="@style/Theme.LogHunter"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".feature.loghunter.ui.PrintRuleActivity"
+            android:exported="false"
+            android:theme="@style/Theme.LogHunter"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".feature.loghunter.ui.RootInjectActivity"
+            android:exported="false"
+            android:theme="@style/Theme.LogHunter"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".feature.loghunter.ui.InjectActivity"
+            android:exported="false"
+            android:theme="@style/Theme.LogHunter"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".feature.loghunter.ui.TextActivity"
+            android:exported="false"
+            android:theme="@style/Theme.LogHunter" />
 
         <service
             android:name=".feature.terminal.domain.TerminalKeepaliveService"

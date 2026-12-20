@@ -129,3 +129,16 @@
 # MacroInfo.macro 保持 null，渲染时 Method.invoke NPE——release 包上所有带 \begin / 自定义宏的
 # 公式空白，debug 不混淆故正常。整包保留类名与方法名，避免再被 interface 去虚化等优化破坏。
 -keep class org.scilab.forge.jlatexmath.** { *; }
+
+# ---- 日志猎手（Hook / 桥接 / 配置模型，反射与框架入口不可混淆）----
+# HookEntry 由 LSPosed 按类名加载；hook/common/data 模型被 Hook 进程与桥接反射读取。
+-keep class com.aicode.feature.loghunter.hook.HookEntry { *; }
+-keep class com.aicode.feature.loghunter.hook.** { *; }
+-keep class com.aicode.feature.loghunter.common.** { *; }
+-keep class com.aicode.feature.loghunter.data.BridgeProvider { *; }
+-keep class com.aicode.feature.loghunter.root.** { *; }
+-keep class com.aicode.feature.loghunter.inject.** { *; }
+# Pine / dexlib2 / apksig 反射与 JNI 调用，忽略缺失类告警
+-dontwarn top.canyie.pine.**
+-dontwarn org.smali.dexlib2.**
+-dontwarn com.android.apksig.**

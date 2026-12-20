@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lh_app_name">日志猎手</string>
+    <string name="xposed_description">日志猎手 · 免 Root 方法调用日志 Hook 模块（支持悬浮窗与三连音量键唤出）</string>
+
+    <string name="tab_home">首页</string>
+    <string name="tab_scope">作用域</string>
+    <string name="tab_logs">日志</string>
+    <string name="tab_float">悬浮窗</string>
+    <string name="tab_settings">设置</string>
+
+    <string name="title_config">注入配置</string>
+    <string name="title_log_viewer">日志查看</string>
+    <string name="title_help">使用说明</string>
+    <string name="title_diagnose">自检诊断</string>
+
+    <string name="module_active">模块已激活</string>
+    <string name="module_inactive">模块未激活</string>
+    <string name="module_active_hint">框架已加载本模块，配置会自动下发到目标应用</string>
+    <string name="module_inactive_hint">请在 LSPosed / 免 Root 框架中勾选本模块并重启目标应用</string>
+
+    <string name="total_switch">总开关</string>
+    <string name="total_switch_hint">关闭后所有目标应用都会停止记录</string>
+
+    <string name="stat_scope">已选应用</string>
+    <string name="stat_mode">当前方案</string>
+    <string name="stat_logs">累计日志</string>
+    <string name="stat_files">日志文件</string>
+
+    <string name="btn_save">保存</string>
+    <string name="btn_reset">恢复默认</string>
+    <string name="btn_copy">复制</string>
+    <string name="btn_share">分享</string>
+    <string name="btn_export">导出</string>
+    <string name="btn_clear">清空</string>
+    <string name="btn_delete">删除</string>
+    <string name="btn_help">查看说明</string>
+    <string name="btn_diagnose">自检诊断</string>
+    <string name="btn_grant_overlay">申请悬浮窗权限</string>
+
+    <string name="hint_search_app">搜索应用名称或包名</string>
+    <string name="hint_search_log">过滤类名 / 方法名 / 内容</string>
+
+    <string name="empty_scope">还没有选择任何应用，去「作用域」添加吧</string>
+    <string name="empty_logs">暂无日志，先勾选目标应用并让其重新运行</string>
+
+    <string name="copied">已复制到剪贴板</string>
+    <string name="saved">已保存</string>
+
+    <string name="level_all">全部</string>
+    <string name="not_granted">未授权</string>
+    <string name="granted">已授权</string>
+</resources>

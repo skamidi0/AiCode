@@ -133,6 +133,19 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
+        // 日志猎手 Root 注入器 native 库（liblh_inject.so），ABI 由各 flavor 的 abiFilters 决定。
+        externalNativeBuild {
+            cmake {
+                arguments += "-DANDROID_STL=none"
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     // 按容器镜像拆包：universal 同时含 arm + x86 两套 Alpine rootfs/proot（兼容所有设备但体积大），
@@ -247,6 +260,11 @@ android {
         compose = true
         // UserService 走 AIDL 跨进程接口（app/src/main/aidl），显式开启以免依赖 AGP 默认值。
         aidl = true
+        // 日志猎手模块需要 BuildConfig.APPLICATION_ID / VERSION_NAME / VERSION_CODE
+        // （桥接 authority、XSharedPreferences 名称、崩溃快照与关于页版本展示）。
+        buildConfig = true
+        // 日志猎手保留传统 View 体系工作台（Activity/Fragment + ViewBinding）。
+        viewBinding = true
     }
 
 
@@ -442,6 +460,23 @@ dependencies {
 
     // Core Android（1.17.0 起提供 NotificationCompat 的实时通知推广接口 setRequestPromotedOngoing）
     implementation("androidx.core:core:1.17.0")
+
+    // ===== 日志猎手（LogHunter）模块：传统 View 工作台 + Hook 引擎 + 离线 APK 注入 =====
+    // AppCompat / Fragment / RecyclerView / ViewPager2 / ConstraintLayout / Material View 组件，
+    // 供迁移过来的 Activity/Fragment 与代码搭建的设置页控件使用。
+    implementation("androidx.appcompat:appcompat:1.6.1")
+    implementation("androidx.fragment:fragment-ktx:1.6.2")
+    implementation("androidx.activity:activity-ktx:1.8.2")
+    implementation("androidx.recyclerview:recyclerview:1.3.2")
+    implementation("androidx.viewpager2:viewpager2:1.1.0")
+    implementation("androidx.constraintlayout:constraintlayout:2.1.4")
+    implementation("androidx.documentfile:documentfile:1.0.1")
+    implementation("com.google.android.material:material:1.11.0")
+    // 进程内 ART Hook 引擎（Root 注入模式 PineHooker / RootBoot 使用）。
+    implementation("top.canyie.pine:core:0.3.0")
+    // 离线 APK 注入：dex 改写（dexlib2）与重新签名（apksig）。
+    implementation("org.smali:dexlib2:2.5.2")
+    implementation("com.android.tools.build:apksig:8.2.2")
 
     // 插件运行时在容器内以子进程执行，不再依赖设备 WebView 的 JS 沙箱。
 

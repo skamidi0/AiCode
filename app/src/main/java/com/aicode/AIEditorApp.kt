@@ -371,6 +371,10 @@ class AIEditorApp : Application(), Configuration.Provider {
         }
         super.onCreate()
         MainThreadLagMonitor.start(appScope)
+        // 日志猎手：初始化运行日志与全局配置存储（原 LogHunterApp 引导职责并入此处）。
+        // 放在主线程轻量初始化，不触碰既有卡顿采集、崩溃 handler 与通知渠道逻辑。
+        com.aicode.feature.loghunter.common.AppLog.init(this)
+        com.aicode.feature.loghunter.data.ConfigStore.init(this)
         agentRunManager.start()
         logDeviceInfo()
         // 补记 Java 未捕获异常处理器覆盖不到的异常退出（native 崩溃 / ANR / 低内存被杀 / 被信号杀死）。

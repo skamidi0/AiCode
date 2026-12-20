@@ -47,6 +47,8 @@ import com.aicode.feature.agent.domain.tool.reverse.ReverseTriageTool
 import com.aicode.feature.agent.domain.tool.unpack.RuntimeTraceTool
 import com.aicode.feature.dexforge.tool.DexForgeControlTool
 import com.aicode.feature.dexforge.tool.DexForgeTool
+import com.aicode.feature.loghunter.tool.LogHunterControlTool
+import com.aicode.feature.loghunter.tool.LogHunterLogsTool
 import com.aicode.feature.agent.domain.tool.unpack.UnpackApkTool
 import com.aicode.feature.agent.domain.tool.unpack.UnpackDiagnoseTool
 import com.aicode.feature.agent.domain.tool.shizuku.PhoneControlTool
@@ -392,6 +394,8 @@ object AgentModule {
         unpackApkTool: UnpackApkTool,
         dexForgeTool: DexForgeTool,
         dexForgeControlTool: DexForgeControlTool,
+        logHunterControlTool: LogHunterControlTool,
+        logHunterLogsTool: LogHunterLogsTool,
         r2Tool: R2Tool,
         dexSqlTool: DexSqlTool,
         daeTool: DaeTool,
@@ -429,6 +433,8 @@ object AgentModule {
             register("UnpackApk", unpackApkTool)
             register("DexForgeDump", dexForgeTool)
             register("DexForgeControl", dexForgeControlTool)
+            register("LogHunterControl", logHunterControlTool)
+            register("LogHunterLogs", logHunterLogsTool)
             register("R2", r2Tool)
             register("DexSql", dexSqlTool)
             register("Dae", daeTool)
