@@ -37,6 +37,15 @@
 -keep class org.bouncycastle.crypto.paddings.** { *; }
 -dontwarn org.bouncycastle.**
 
+# ---- 可选传递依赖：当前 App 流程不使用 Zstandard/Brotli、SSHJ GSSAPI、FTP Spring XML 配置、pack200/ASM ----
+-dontwarn com.github.luben.zstd.**
+-dontwarn org.brotli.dec.**
+-dontwarn org.ietf.jgss.**
+-dontwarn org.objectweb.asm.**
+-dontwarn org.springframework.beans.factory.**
+-dontwarn javax.security.auth.login.**
+-dontwarn javax.security.sasl.**
+
 # ---- Gson（Retrofit converter + AILogger 用 GsonBuilder 反射序列化）----
 # Retrofit/Gson 通过反射读写 data class 字段，类名与字段名不可混淆/裁剪。
 #
