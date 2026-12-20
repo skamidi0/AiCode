@@ -132,7 +132,7 @@ class MonitorViewModel @Inject constructor(
         val stage = resolveStage(agentStates, phone)
         val agentError = agentStates.values.firstOrNull { it is AgentUIState.Error } as? AgentUIState.Error
 
-        val activeToolName = runningTools.values.flatten().firstOrNull()?.toolName
+        val activeToolName = runningTools.values.flatMap { it.values }.firstOrNull()?.toolName
             ?: preparingTools.values.firstOrNull()
         val taskTitle = phone.currentAction?.takeIf { it.isNotBlank() }
             ?: activeToolName?.takeIf { it.isNotBlank() }
@@ -142,7 +142,7 @@ class MonitorViewModel @Inject constructor(
         val toolEntries = buildToolEntries(runningTools, preparingTools, now)
         val flow = (stepEntries + toolEntries).sortedBy { it.startedAt }
 
-        val activeCalls = runningTools.values.flatten().map { output ->
+        val activeCalls = runningTools.values.flatMap { it.values }.map { output ->
             MonitorToolCall(
                 id = output.messageId,
                 toolName = output.toolName.ifBlank { "tool" },
@@ -236,7 +236,7 @@ class MonitorViewModel @Inject constructor(
         preparingTools: Map<String, String>,
         now: Long
     ): List<MonitorFlowEntry> {
-        runningTools.values.flatten().forEach { output ->
+        runningTools.values.flatMap { it.values }.forEach { output ->
             val existing = finishedToolCalls[output.messageId]
             if (existing == null) {
                 finishedToolCalls[output.messageId] = MonitorToolCall(
@@ -251,7 +251,7 @@ class MonitorViewModel @Inject constructor(
             finishedToolCalls.remove(finishedToolCalls.keys.first())
         }
 
-        val active = runningTools.values.flatten().map { output ->
+        val active = runningTools.values.flatMap { it.values }.map { output ->
             val started = stepStartedAt.getOrPut(output.messageId) { now }
             val id = toolEntryIds.getOrPut(output.messageId) { "tool-${output.messageId}" }
             MonitorFlowEntry(
