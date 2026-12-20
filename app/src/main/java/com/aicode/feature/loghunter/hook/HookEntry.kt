@@ -23,16 +23,18 @@ class HookEntry : IXposedHookZygoteInit, IXposedHookLoadPackage {
 
     override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
         try {
-            val pkg = lpparam.packageName
+            val pkg = lpparam.packageName ?: return
             if (pkg == "android" || pkg == "com.android.systemui") return
             Hookers.use("xposed")
+            val proc = lpparam.processName ?: pkg
+            val cl = lpparam.classLoader ?: return
             val appInfo = lpparam.appInfo as? ApplicationInfo
             val dirs = ArrayList<String>()
             appInfo?.sourceDir?.let { dirs.add(it) }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 appInfo?.splitSourceDirs?.let { dirs.addAll(it) }
             }
-            HookLauncher.install(TargetEnv(pkg, lpparam.processName, lpparam.classLoader, dirs))
+            HookLauncher.install(TargetEnv(pkg, proc, cl, dirs))
         } catch (t: Throwable) {
             HookLauncher.say("装载失败：$t")
         }

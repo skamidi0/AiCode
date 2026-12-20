@@ -437,12 +437,12 @@ class FloatPanel(val activity: Activity, private val cfg: GlobalConfig) {
     }
 
     private fun match(r: LogRecord, text: String): Boolean {
-        val lower = text.toLowerCase(Locale.CHINA)
-        return r.className.toLowerCase(Locale.CHINA).contains(lower) ||
-                r.methodName.toLowerCase(Locale.CHINA).contains(lower) ||
-                r.params.toLowerCase(Locale.CHINA).contains(lower) ||
-                r.result.toLowerCase(Locale.CHINA).contains(lower) ||
-                r.throwable.toLowerCase(Locale.CHINA).contains(lower)
+        val lower = text.lowercase()
+        return r.className.lowercase().contains(lower) ||
+                r.methodName.lowercase().contains(lower) ||
+                r.params.lowercase().contains(lower) ||
+                r.result.lowercase().contains(lower) ||
+                r.throwable.lowercase().contains(lower)
     }
 
     private fun focusToggle() {

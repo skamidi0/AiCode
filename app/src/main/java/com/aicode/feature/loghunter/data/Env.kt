@@ -78,9 +78,10 @@ object Env {
         try {
             val list = pm.getInstalledPackages(0)
             list.forEach { info ->
+                val appInfo = info.applicationInfo ?: return@forEach
                 val name = info.packageName.lowercase()
                 val label = try {
-                    pm.getApplicationLabel(info.applicationInfo).toString()
+                    pm.getApplicationLabel(appInfo).toString()
                 } catch (_: Throwable) {
                     ""
                 }

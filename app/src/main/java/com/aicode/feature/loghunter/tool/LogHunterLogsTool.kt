@@ -53,6 +53,7 @@ class LogHunterLogsTool @Inject constructor(
             "secureEncrypt", "secureDecrypt",
             "callGraph", "hotspots", "diff", "engineStatus", "statuses", "pending"
         )
+        const val LOG_RECORD_TIME_FMT = "yyyy-MM-dd HH:mm:ss.SSS"
     }
 
     override val parameters: Map<String, ToolParameter> = mapOf(
@@ -278,7 +279,7 @@ class LogHunterLogsTool @Inject constructor(
         val records = loadRecords(args)
         val roots = CallGraph.build(records)
         val tree = CallGraph.render(roots) { r ->
-            "${r.time(LogRecordTimeFmt)} ${r.className}#${r.methodName}${if (r.costMs >= 0) " (${r.costMs}ms)" else ""}"
+            "${r.time(LOG_RECORD_TIME_FMT)} ${r.className}#${r.methodName}${if (r.costMs >= 0) " (${r.costMs}ms)" else ""}"
         }
         return JsonObject(
             mapOf(
@@ -371,7 +372,4 @@ class LogHunterLogsTool @Inject constructor(
         )
     }
 
-    private companion object {
-        private const val LogRecordTimeFmt = "yyyy-MM-dd HH:mm:ss.SSS"
-    }
 }
