@@ -74,7 +74,7 @@ fun gitCommitCount(): Int = try {
 // 覆盖安装下限：设备上已装 debug 包 versionCode 为 1682；短提交链下 git commit count 可能
 // 低于该值，部分机型（Vivo 等）会按 versionCode 拦截降级、拒绝覆盖安装。取 commit count
 // 与下限的最大值，保证新 Debug 包始终高于已装包；下限只抬升不回退，不破坏 release 单调校验。
-const val MIN_DEBUG_VERSION_CODE = 1690
+val MIN_DEBUG_VERSION_CODE = 1690
 
 // AI 内置文档（~/.aicode/docs）的源在仓库根的 docs-site/docs：同一份 Markdown 既构建 VitePress
 // 文档站，也在这里复制进 assets/docs 打进 APK，保证「站上看到的」与「AI 读到的」永远一致。
