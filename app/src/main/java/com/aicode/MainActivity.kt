@@ -102,6 +102,7 @@ import com.aicode.feature.agent.presentation.AgentAttachment
 import com.aicode.feature.agent.presentation.component.AIChatPanel
 import com.aicode.feature.agent.presentation.component.ChatDrawerContent
 import com.aicode.feature.agent.presentation.component.LocalChatAnimationsEnabled
+import com.aicode.feature.agent.presentation.component.SettingsShortcutDrawer
 import com.aicode.feature.agent.presentation.component.chatImageLoader
 import com.aicode.feature.agent.presentation.component.openSentAttachment
 import com.aicode.feature.agreement.presentation.AgreementGate
@@ -1085,6 +1086,14 @@ fun AppNavigation(
         navController.popBackStack()
     }
 
+    // 右侧抽屉设置快捷入口：直达指定设置分区，返回直接退出设置页回聊天，不先回设置首页菜单。
+    val onOpenSettingsSection: (String) -> Unit = { sectionKey ->
+        settingsEntryTarget = sectionKey
+        settingsDirectBack = true
+        navController.navigate("settings")
+        scope.launch { rightDrawerState.close() }
+    }
+
     // 页面主体（NavHost）：大屏放进 Row 的右侧，窄窗放进 modal 抽屉容器里。
     val navBody: @Composable () -> Unit = {
         NavHost(
@@ -1242,6 +1251,7 @@ fun AppNavigation(
                     openPluginsInitially = settingsEntryTarget == "plugins",
                     openSkillsInitially = settingsEntryTarget == "skills",
                     directSectionBack = settingsDirectBack,
+                    initialSectionKey = settingsEntryTarget,
                     onNavigateBack = {
                         settingsEntryTarget = null
                         settingsDirectBack = false
@@ -1425,12 +1435,9 @@ fun AppNavigation(
             drawerTonalElevation = 0.dp,
             modifier = Modifier.width(drawerWidth())
         ) {
-            com.aicode.feature.monitor.presentation.MonitorDrawer(
-                viewModel = monitorViewModel,
-                onOpenProjectTools = {
-                    scope.launch { rightDrawerState.close() }
-                    navController.navigate("plugin_all_tools")
-                }
+            SettingsShortcutDrawer(
+                onOpenSettingsSection = onOpenSettingsSection,
+                modifier = Modifier
             )
         }
     }

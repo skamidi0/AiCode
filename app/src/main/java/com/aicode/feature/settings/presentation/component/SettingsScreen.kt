@@ -254,7 +254,23 @@ internal enum class SettingsSection(@param:StringRes val titleRes: Int) {
     TokenStats(R.string.settings_token_stats_title),
     Backup(R.string.settings_backup),
     Sponsor(R.string.settings_sponsor),
-    About(R.string.settings_about)
+    About(R.string.settings_about);
+
+    companion object {
+        /** 侧边栏抽屉直达分区 key；与 [SettingsScreen] 的 initialSectionKey 对应。 */
+        fun fromKey(key: String?): SettingsSection? = when (key) {
+            "unpack" -> Unpack
+            "reverse" -> Reverse
+            "dexforge" -> DexForge
+            "loghunter" -> LogHunter
+            "permissions" -> Permissions
+            "app_permissions" -> AppPermissions
+            "background_run" -> BackgroundRun
+            "phone_control" -> PhoneControl
+            "session_management" -> SessionManagement
+            else -> null
+        }
+    }
 }
 
 /**
@@ -311,7 +327,9 @@ fun SettingsScreen(
     /** 进入时直接落在「技能」分区：聊天页菜单跳转用。 */
     openSkillsInitially: Boolean = false,
     /** 从聊天页直达一级分区时，返回直接退出设置页，不先回到设置首页菜单。 */
-    directSectionBack: Boolean = false
+    directSectionBack: Boolean = false,
+    /** 侧边栏抽屉直达分区 key（见 [SettingsSection.fromKey]）；优先级低于上面的 open*Initially 标志。 */
+    initialSectionKey: String? = null
 ) {
     val providers by viewModel.providers.collectAsStateWithLifecycle()
     val logLevel by viewModel.logLevel.collectAsStateWithLifecycle()
@@ -415,7 +433,7 @@ fun SettingsScreen(
                 openSkillsInitially -> SettingsSection.Skills
                 openProvidersInitially -> SettingsSection.Providers
                 openCharactersInitially -> SettingsSection.Characters
-                else -> SettingsSection.Menu
+                else -> SettingsSection.fromKey(initialSectionKey) ?: SettingsSection.Menu
             }
         )
     }
@@ -664,7 +682,12 @@ fun SettingsScreen(
     val directTopLevelSection = directSectionBack &&
         (section == SettingsSection.Providers || section == SettingsSection.Characters ||
             section == SettingsSection.Mcp || section == SettingsSection.Plugins ||
-            section == SettingsSection.Skills)
+            section == SettingsSection.Skills ||
+            section == SettingsSection.Unpack || section == SettingsSection.Reverse ||
+            section == SettingsSection.DexForge || section == SettingsSection.LogHunter ||
+            section == SettingsSection.Permissions || section == SettingsSection.AppPermissions ||
+            section == SettingsSection.BackgroundRun || section == SettingsSection.PhoneControl ||
+            section == SettingsSection.SessionManagement)
 
     // 返回目标：null 表示没有上一层，返回动作交还上层导航（退出设置页）。
     // 大屏左菜单常驻，一级分区页没有「上一层」——回菜单只会得到一个空占位。
