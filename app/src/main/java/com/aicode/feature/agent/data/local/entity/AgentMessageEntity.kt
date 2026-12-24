@@ -56,7 +56,13 @@ data class AgentMessageEntity(
     val isContextExcluded: Boolean = false,
     val compactedBySummaryId: String? = null,
     val ttfbMillis: Int? = null,
-    val generationWindowMillis: Int? = null
+    val generationWindowMillis: Int? = null,
+    /** 续段原因 code（见 [com.aicode.feature.agent.domain.audit.ContinuationReason]）；普通消息为 null。 */
+    val continuationReason: String? = null,
+    /** 所属循环迭代号（从 0 起），审计回放使用。 */
+    val iteration: Int = 0,
+    /** 终止原因码（如 NO_PROGRESS / BUDGET_EXCEEDED）；非终止消息为 null。 */
+    val terminalReasonCode: String? = null
 ) {
     fun toUIMessage(): AgentUIMessage {
         val roleEnum = MessageRole.valueOf(role)

@@ -103,7 +103,10 @@ class MessagePersistenceUseCase @Inject constructor(
         ttfbMillis: Int? = null,
         generationWindowMillis: Int? = null,
         isCompacted: Boolean = false,
-        isContextExcluded: Boolean = false
+        isContextExcluded: Boolean = false,
+        continuationReason: String? = null,
+        iteration: Int = 0,
+        terminalReasonCode: String? = null
     ) {
         agentMessageDao.insert(
             AgentMessageEntity(
@@ -127,7 +130,10 @@ class MessagePersistenceUseCase @Inject constructor(
                 ttfbMillis = ttfbMillis,
                 generationWindowMillis = generationWindowMillis,
                 isCompacted = isCompacted,
-                isContextExcluded = isContextExcluded
+                isContextExcluded = isContextExcluded,
+                continuationReason = continuationReason,
+                iteration = iteration,
+                terminalReasonCode = terminalReasonCode
             )
         )
     }

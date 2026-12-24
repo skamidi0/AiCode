@@ -103,5 +103,9 @@ data class ChatSession(
     val workflowId: String? = null,
     /** 会话绑定的工作流持久化状态；null 表示无状态。 */
     val workflowState: String? = null,
+    /** 最近一次运行终止原因码（见 `com.aicode.feature.agent.domain.audit.StopReason`）；未终止为 null。 */
+    val lastStopReasonCode: String? = null,
+    /** 最近一次运行终止的补充说明文案；无则 null。 */
+    val lastStopReasonDetail: String? = null,
     val workspaceRef: WorkspaceRef? = null
 )

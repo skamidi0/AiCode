@@ -51,7 +51,11 @@ data class ChatSessionEntity(
     val backendInstanceId: String? = null,
     val workspaceId: String? = null,
     /** 会话绑定的角色卡 id；null = 跟随全局角色，"" = 显式默认角色（不注入人设）。 */
-    val roleId: String? = null
+    val roleId: String? = null,
+    /** 最近一次运行终止原因码（见 [com.aicode.feature.agent.domain.audit.StopReason]）；未终止为 null。 */
+    val lastStopReasonCode: String? = null,
+    /** 最近一次运行终止的补充说明文案；无则 null。 */
+    val lastStopReasonDetail: String? = null
 ) {
     @get:Ignore
     val workspaceRef: WorkspaceRef?
@@ -83,7 +87,9 @@ data class ChatSessionEntity(
         subagentType = subagentType,
         workflowId = workflowId,
         workflowState = workflowState,
-        roleId = roleId
+        roleId = roleId,
+        lastStopReasonCode = lastStopReasonCode,
+        lastStopReasonDetail = lastStopReasonDetail
     )
 
     companion object {
@@ -114,7 +120,9 @@ data class ChatSessionEntity(
             subagentType = session.subagentType,
             workflowId = session.workflowId,
             workflowState = session.workflowState,
-            roleId = session.roleId
+            roleId = session.roleId,
+            lastStopReasonCode = session.lastStopReasonCode,
+            lastStopReasonDetail = session.lastStopReasonDetail
         )
     }
 }

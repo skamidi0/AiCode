@@ -5,11 +5,15 @@ import com.aicode.core.net.applyTcpKeepAlive
 import androidx.room.Room
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.aicode.feature.agent.data.local.dao.AgentContinuationDao
 import com.aicode.feature.agent.data.local.dao.AgentMessageDao
 import com.aicode.feature.agent.data.local.dao.ChatSessionDao
 import com.aicode.feature.agent.data.local.dao.CheckpointDao
 import com.aicode.feature.agent.data.local.dao.LlmCallRecordDao
 import com.aicode.feature.agent.data.local.dao.TodoItemDao
+import com.aicode.feature.agent.data.local.dao.ToolSideEffectLedgerDao
+import com.aicode.feature.agent.data.local.ledger.RoomSideEffectLedger
+import com.aicode.feature.agent.domain.audit.SideEffectLedger
 import com.aicode.feature.backup.data.local.dao.BackupTargetDao
 import com.aicode.feature.settings.data.local.dao.AIProviderDao
 import com.aicode.feature.settings.domain.repository.AIProviderRepository
@@ -181,6 +185,24 @@ object AgentModule {
     @Singleton
     fun provideBackupTargetDao(database: AgentDatabase): BackupTargetDao {
         return database.backupTargetDao()
+    }
+
+    @Provides
+    @Singleton
+    fun provideAgentContinuationDao(database: AgentDatabase): AgentContinuationDao {
+        return database.agentContinuationDao()
+    }
+
+    @Provides
+    @Singleton
+    fun provideToolSideEffectLedgerDao(database: AgentDatabase): ToolSideEffectLedgerDao {
+        return database.toolSideEffectLedgerDao()
+    }
+
+    @Provides
+    @Singleton
+    fun provideSideEffectLedger(impl: RoomSideEffectLedger): SideEffectLedger {
+        return impl
     }
 
     @Provides
@@ -490,6 +512,8 @@ object AgentModule {
         fileAccess: FileAccessProvider,
         pluginHookDispatcher: com.aicode.feature.plugin.runtime.PluginHookDispatcher,
         activeCharacterRepository: ActiveCharacterRepository,
+        sideEffectLedger: com.aicode.feature.agent.domain.audit.SideEffectLedger,
+        auditPersistence: com.aicode.feature.agent.domain.session.AgentAuditPersistenceUseCase,
         @ApplicationContext context: Context
     ): AgentWorkflow {
         return StatefulAgentWorkflow(
@@ -515,6 +539,8 @@ object AgentModule {
             fileAccess,
             pluginHookDispatcher,
             activeCharacterRepository,
+            sideEffectLedger,
+            auditPersistence,
             context
         )
     }

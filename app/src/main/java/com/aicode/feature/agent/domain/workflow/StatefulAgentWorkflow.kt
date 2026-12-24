@@ -21,7 +21,23 @@ import com.aicode.feature.agent.domain.notification.AgentNotificationKind
 import com.aicode.feature.agent.domain.notification.PendingNotification
 import com.aicode.feature.agent.domain.session.SessionUseCase
 import com.aicode.feature.agent.domain.session.MessagePersistenceUseCase
+import com.aicode.feature.agent.domain.session.AgentAuditPersistenceUseCase
 import com.aicode.feature.agent.domain.checkpoint.CheckpointManager
+import com.aicode.feature.agent.data.local.entity.AgentContinuationRecordEntity
+import com.aicode.feature.agent.domain.audit.AgentStatePackage
+import com.aicode.feature.agent.domain.audit.AgentStatePackageBuilder
+import com.aicode.feature.agent.domain.audit.ContinuationReason
+import com.aicode.feature.agent.domain.audit.ExternalObservationGuard
+import com.aicode.feature.agent.domain.audit.ReplayDecision
+import com.aicode.feature.agent.domain.audit.SideEffectHasher
+import com.aicode.feature.agent.domain.audit.SideEffectLedger
+import com.aicode.feature.agent.domain.audit.SideEffectNatureClassifier
+import com.aicode.feature.agent.domain.audit.SideEffectRecord
+import com.aicode.feature.agent.domain.audit.SideEffectStatus
+import com.aicode.feature.agent.domain.audit.StopReason
+import com.aicode.feature.agent.domain.audit.ToolNature
+import com.aicode.feature.agent.domain.model.GoalStatus
+import com.aicode.feature.agent.domain.tool.ToolDependencyScheduler
 import com.aicode.feature.character.domain.ActiveCharacterRepository
 import com.aicode.feature.agent.domain.permission.PermissionChoice
 import com.aicode.feature.agent.domain.permission.PermissionScope
@@ -74,6 +90,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.onCompletion
@@ -120,6 +137,8 @@ class StatefulAgentWorkflow @Inject constructor(
     private val fileAccess: FileAccessProvider,
     private val pluginHookDispatcher: PluginHookDispatcher,
     private val activeCharacterRepository: ActiveCharacterRepository,
+    private val sideEffectLedger: SideEffectLedger,
+    private val auditPersistence: AgentAuditPersistenceUseCase,
     @param:ApplicationContext private val appContext: Context
 ) : AgentWorkflow {
 
@@ -133,6 +152,20 @@ class StatefulAgentWorkflow @Inject constructor(
         /** 单次运行内允许的最大「模型回复 → 工具调用」轮次；超过即视为循环失控，终止流程。 */
         const val MAX_WORKFLOW_TURNS = 60
         const val MAX_TURNS_CODE = "MAX_TURNS"
+
+        // ---- G3 无进展空转守卫（与 MAX_WORKFLOW_TURNS 轮次上限相互独立） ----
+        /** 连续多少轮没有新事实 / 新动作 / 新证据即终止；达到后终止码为 NO_PROGRESS。 */
+        const val MAX_NO_PROGRESS_TURNS = 3
+
+        // ---- G7 预算护栏（既有 token / 上下文压缩阈值与 Goal 预算之外，只补时间、状态大小、副作用风险口径） ----
+        /** 单次运行最大时长（毫秒）：默认 10 分钟。 */
+        const val MAX_RUN_DURATION_MS = 10L * 60L * 1_000L
+        /** 累计输入 + 输出 token 上限（保守默认，防止失控循环耗尽额度）。 */
+        const val MAX_CUMULATIVE_TOKENS = 2_000_000
+        /** 状态大小上限：历史消息文本估算字符数。 */
+        const val MAX_STATE_CHARS = 200_000
+        /** 在途不可逆副作用数量上限。 */
+        const val MAX_PENDING_IRREVERSIBLE = 8
         const val TITLE_GENERATOR_FILE = "agent/title-generator.md"
         const val TITLE_MAX_CHARS = 50
         const val COMMIT_GENERATOR_FILE = "agent/commit-generator.md"
@@ -168,12 +201,23 @@ class StatefulAgentWorkflow @Inject constructor(
         /** 已批准、待并行执行的 toolCall */
         val approvedToolCalls: List<ToolCall> = emptyList(),
         /** 被策略/系统拒绝（非用户拒绝）的 tool 结果，key = toolCall.id */
-        val rejectedToolResults: Map<String, ToolBatchResult> = emptyMap()
+        val rejectedToolResults: Map<String, ToolBatchResult> = emptyMap(),
+        // ---- G3 无进展空转守卫状态 ----
+        /** 连续无新事实 / 新动作 / 新证据的轮次；出现进展即清零。 */
+        val noProgressStreak: Int = 0,
+        /** 最近一轮工具结果文本指纹；变化视为产生新事实。 */
+        val lastFactFingerprint: String? = null,
+        /** 最近一轮工具动作签名（工具名 + 参数哈希排序）；变化视为产生新动作。 */
+        val lastActionSignature: String? = null
     )
 
     /** 改变状态的动作 (Action) */
     sealed interface AgentAction {
-        data class InitRequest(val initialMessages: List<AgentMessage>) : AgentAction
+        data class InitRequest(
+            val initialMessages: List<AgentMessage>,
+            /** 恢复 / 压缩等可恢复路径复用时携带的续段原因；首轮为 null（纯续段）。 */
+            val continuationReason: ContinuationReason? = null
+        ) : AgentAction
         data class LlmResponse(val response: AIResponse, val messageId: String) : AgentAction
         data class LlmError(val error: String, val reasonCode: String? = null) : AgentAction
         data class PermissionEvaluated(
@@ -209,6 +253,8 @@ class StatefulAgentWorkflow @Inject constructor(
         val compactionAttemptFailed: Boolean,
         val overflowRecoveryAttempted: Boolean,
         val toolCalls: Int,
+        val inputTokens: Int,
+        val outputTokens: Int,
         val nextAction: AgentAction
     )
 
@@ -225,8 +271,13 @@ class StatefulAgentWorkflow @Inject constructor(
 
     /** 需要在外部环境中执行的副作用 (SideEffect) */
     sealed interface AgentSideEffect {
-        object CallLlm : AgentSideEffect
-        data class PersistUser(val message: AgentMessage.UserMessage) : AgentSideEffect
+        /** 进入下一次 LLM 调用；[reason] 为本轮续段的结构化原因（审计 G2）。 */
+        data class CallLlm(val reason: ContinuationReason, val callId: String? = null) : AgentSideEffect
+        data class PersistUser(
+            val message: AgentMessage.UserMessage,
+            val reason: ContinuationReason,
+            val iteration: Int
+        ) : AgentSideEffect
         data class RequestPermission(val toolCall: ToolCall) : AgentSideEffect
         /** 批量并行执行已批准的工具；传入空列表表示本批无工具可执行，直接进入收尾。 */
         data class ExecuteToolBatch(val toolCalls: List<ToolCall>) : AgentSideEffect
@@ -344,7 +395,9 @@ class StatefulAgentWorkflow @Inject constructor(
         when (action) {
             is AgentAction.InitRequest -> {
                 newState = state.copy(messages = action.initialMessages)
-                effects.add(AgentSideEffect.CallLlm)
+                effects.add(
+                    AgentSideEffect.CallLlm(action.continuationReason ?: ContinuationReason.PLAIN_CONTINUATION)
+                )
             }
             is AgentAction.LlmResponse -> {
                 val assistantMsg = AgentMessage.AssistantMessage(
@@ -374,8 +427,14 @@ class StatefulAgentWorkflow @Inject constructor(
                     } else if (action.response.isTruncated) {
                         val continuation = AgentMessage.UserMessage(content = "Your response was truncated. Continue from where it stopped.")
                         newState = newState.copy(messages = newState.messages + continuation)
-                        effects.add(AgentSideEffect.PersistUser(continuation))
-                        effects.add(AgentSideEffect.CallLlm)
+                        effects.add(
+                            AgentSideEffect.PersistUser(
+                                continuation,
+                                ContinuationReason.OUTPUT_TRUNCATED,
+                                nextIterations
+                            )
+                        )
+                        effects.add(AgentSideEffect.CallLlm(ContinuationReason.OUTPUT_TRUNCATED, assistantMsg.id))
                     } else {
                         newState = newState.copy(isFinished = true)
                     }
@@ -391,13 +450,23 @@ class StatefulAgentWorkflow @Inject constructor(
                     // 本批多个 tool_call：全部进入待权限队列，逐个弹窗收集批准；
                     // 全部批准后才进入并行执行阶段（见 PermissionEvaluated / ToolBatchFinished）。
                     val toolCalls = action.response.toolCalls.toList()
-                    newState = newState.copy(
+                    // G3：本轮模型产生了新工具动作；与上一轮动作签名比对，判定是否空转。
+                    val progressed = evaluateProgress(state, newState.messages, toolCalls)
+                    newState = progressed.copy(
                         batchToolCalls = toolCalls,
                         pendingPermissionCalls = toolCalls,
                         approvedToolCalls = emptyList(),
                         rejectedToolResults = emptyMap()
                     )
-                    effects.add(AgentSideEffect.RequestPermission(toolCalls.first()))
+                    if (noProgressFinished(newState)) {
+                        newState = newState.copy(
+                            isFinished = true,
+                            error = "连续 $MAX_NO_PROGRESS_TURNS 轮没有产生新的事实、工具动作或证据，流程已停止。",
+                            errorCode = StopReason.NO_PROGRESS_CODE
+                        )
+                    } else {
+                        effects.add(AgentSideEffect.RequestPermission(toolCalls.first()))
+                    }
                 }
             }
             is AgentAction.LlmError -> {
@@ -475,28 +544,229 @@ class StatefulAgentWorkflow @Inject constructor(
                 val appendedMessages = mutableListOf<AgentMessage>()
                 newState.batchToolCalls.forEach { call ->
                     val batchResult = newState.rejectedToolResults[call.id] ?: resultsById[call.id] ?: return@forEach
+                    // G6：外部观察进入模型历史前加数据分区标注头；工具意图仍只认 response.toolCalls。
+                    val guardedResult = ExternalObservationGuard.annotate(batchResult.result)
                     appendedMessages.add(
                         AgentMessage.ToolResultMessage(
                             id = batchResult.id,
                             toolName = batchResult.toolName,
-                            result = batchResult.result,
+                            result = guardedResult,
                             images = batchResult.images,
-                            modelResult = modelToolResultText(batchResult.toolName, batchResult.result)
+                            modelResult = modelToolResultText(batchResult.toolName, guardedResult)
                         )
                     )
                 }
-                newState = state.copy(
-                    messages = state.messages + appendedMessages,
+                val mergedMessages = state.messages + appendedMessages
+                // G3：比对本轮工具结果指纹与动作签名，判定是否产生新事实 / 新证据。
+                val progressed = evaluateProgress(state, mergedMessages, emptyList())
+                newState = progressed.copy(
+                    messages = mergedMessages,
                     batchToolCalls = emptyList(),
                     pendingPermissionCalls = emptyList(),
                     approvedToolCalls = emptyList(),
                     rejectedToolResults = emptyMap()
                 )
-                effects.add(AgentSideEffect.CallLlm)
+                if (noProgressFinished(newState)) {
+                    newState = newState.copy(
+                        isFinished = true,
+                        error = "连续 $MAX_NO_PROGRESS_TURNS 轮没有产生新的事实、工具动作或证据，流程已停止。",
+                        errorCode = StopReason.NO_PROGRESS_CODE
+                    )
+                } else {
+                    val lastCallId = state.batchToolCalls.lastOrNull()?.id
+                    effects.add(
+                        AgentSideEffect.CallLlm(ContinuationReason.TOOL_OBSERVATION_PENDING, lastCallId)
+                    )
+                }
             }
         }
         
         return Pair(newState, effects)
+    }
+
+    // ---- G3 无进展空转判定纯函数（与 MAX_WORKFLOW_TURNS 轮次上限相互独立） ----
+
+    /** 最近若干条工具结果文本指纹；结果文本内容变化视为产生新事实。 */
+    private fun factFingerprint(messages: List<AgentMessage>): String {
+        val results = messages.filterIsInstance<AgentMessage.ToolResultMessage>()
+        return results.takeLast(4).joinToString("|") { it.toolName + ":" + it.result.take(500) }
+    }
+
+    /** 本轮工具动作签名：工具名 + 参数哈希排序；动作或参数变化视为产生新动作。 */
+    private fun actionSignature(toolCalls: List<ToolCall>): String =
+        toolCalls.sortedBy { it.name }.joinToString("|") {
+            it.name + ":" + SideEffectHasher.argsHash(it.name, it.arguments)
+        }
+
+    /** 比对历史指纹 / 动作签名 / 证据强度；有进展清零 streak，否则 streak +1。 */
+    private fun evaluateProgress(
+        state: AgentSessionState,
+        messages: List<AgentMessage>,
+        toolCalls: List<ToolCall>
+    ): AgentSessionState {
+        val fact = factFingerprint(messages)
+        val action = actionSignature(toolCalls)
+        val previousResults = state.messages.filterIsInstance<AgentMessage.ToolResultMessage>()
+        val currentResults = messages.filterIsInstance<AgentMessage.ToolResultMessage>()
+        val previousLastLen = previousResults.lastOrNull()?.result?.length ?: 0
+        val currentLastLen = currentResults.lastOrNull()?.result?.length ?: 0
+        val evidenceGrew = currentResults.size > previousResults.size || currentLastLen > previousLastLen
+        val hasNew = fact != state.lastFactFingerprint || action != state.lastActionSignature || evidenceGrew
+        return if (hasNew) {
+            state.copy(lastFactFingerprint = fact, lastActionSignature = action, noProgressStreak = 0)
+        } else {
+            state.copy(noProgressStreak = state.noProgressStreak + 1)
+        }
+    }
+
+    private fun noProgressFinished(state: AgentSessionState): Boolean =
+        state.noProgressStreak >= MAX_NO_PROGRESS_TURNS
+
+    // ---- G7 预算快照与护栏纯函数 ----
+
+    /** 运行态预算快照：时长、累计 token、状态大小、在途不可逆副作用计数。 */
+    private data class BudgetSnapshot(
+        val elapsedMs: Long,
+        val inputTokens: Int,
+        val outputTokens: Int,
+        val stateChars: Int,
+        val pendingIrreversible: Int
+    )
+
+    /** 历史消息文本规模估算（字符数）；不做分词，只作为状态大小护栏口径。 */
+    private fun estimateStateChars(messages: List<AgentMessage>): Int = messages.sumOf { message ->
+        when (message) {
+            is AgentMessage.UserMessage -> message.content.length
+            is AgentMessage.AssistantMessage -> message.content.length + message.reasoning.length +
+                message.toolCalls.sumOf { it.name.length + it.arguments.toString().length }
+            is AgentMessage.ToolResultMessage -> message.result.length
+        }
+    }
+
+    /** 返回超限原因；未超限返回 null。阈值集中在 companion object，保守默认。 */
+    private fun budgetViolation(snapshot: BudgetSnapshot): String? = when {
+        snapshot.elapsedMs > MAX_RUN_DURATION_MS -> "运行时长超过上限"
+        snapshot.inputTokens + snapshot.outputTokens > MAX_CUMULATIVE_TOKENS -> "累计 token 超过上限"
+        snapshot.stateChars > MAX_STATE_CHARS -> "状态大小（历史消息字符数）超过上限"
+        snapshot.pendingIrreversible > MAX_PENDING_IRREVERSIBLE -> "在途不可逆副作用数量超过上限"
+        else -> null
+    }
+
+    // ---- G1 / G2 状态包摘要与续段记录落库 ----
+
+    /** 四层状态包压缩为一行审计摘要；各层缺失时降级空文本，不抛异常。 */
+    private fun statePackageSummary(pkg: AgentStatePackage): String {
+        val goal = pkg.goalLayer.goalText.orEmpty()
+        val evidence = pkg.progressLayer.keyEvidence.takeLast(3).joinToString(" | ")
+        val toolCount = pkg.capabilityLayer.availableTools.size
+        return listOf(
+            "goal=$goal",
+            "evidence=$evidence",
+            "tools=$toolCount"
+        ).joinToString(" || ")
+    }
+
+    /** 续段原因裁决：工具清单变化优先记 CAPABILITY_UPDATE；目标激活期工具结果续段记 GOAL_UNMET_NEXT_STEP。 */
+    private fun resolveContinuationReason(
+        base: ContinuationReason,
+        context: AgentContext,
+        tools: List<AgentTool>,
+        previousToolNames: List<String>
+    ): ContinuationReason {
+        val toolNames = tools.map { it.name }
+        if (previousToolNames.isNotEmpty() && toolNames != previousToolNames) {
+            return ContinuationReason.CAPABILITY_UPDATE
+        }
+        val goalActive = context.goal != null && context.goalStatus == GoalStatus.ACTIVE
+        if (goalActive && base == ContinuationReason.TOOL_OBSERVATION_PENDING) {
+            return ContinuationReason.GOAL_UNMET_NEXT_STEP
+        }
+        return base
+    }
+
+    /**
+     * 落库一条续段 / 终止审计记录。sessionId 不可得（无会话上下文）时跳过；
+     * [terminalReasonCode] 为 null 表示普通续段，非 null 表示运行终止行。
+     */
+    private suspend fun persistContinuationRecord(
+        state: AgentSessionState,
+        context: AgentContext,
+        tools: List<AgentTool>,
+        userRequest: String?,
+        runId: String,
+        reason: ContinuationReason,
+        callId: String?,
+        inputTokens: Int,
+        outputTokens: Int,
+        pendingIrreversible: Int,
+        runStartedAtMs: Long,
+        terminalReasonCode: String?
+    ) {
+        val sessionId = context.sessionId
+            ?: (context.turn?.sessionRef as? SessionRef.Room)?.opaqueId
+            ?: return
+        val statePackage = AgentStatePackageBuilder.build(
+            history = state.messages,
+            userRequest = userRequest,
+            availableTools = tools.map { it.name }
+        )
+        val elapsedMs = System.currentTimeMillis() - runStartedAtMs
+        val snapshot = BudgetSnapshot(
+            elapsedMs = elapsedMs,
+            inputTokens = inputTokens,
+            outputTokens = outputTokens,
+            stateChars = estimateStateChars(state.messages),
+            pendingIrreversible = pendingIrreversible
+        )
+        val budgetJson = kotlinx.serialization.json.JsonObject(
+            mapOf(
+                "elapsedMs" to kotlinx.serialization.json.JsonPrimitive(snapshot.elapsedMs),
+                "inputTokens" to kotlinx.serialization.json.JsonPrimitive(snapshot.inputTokens),
+                "outputTokens" to kotlinx.serialization.json.JsonPrimitive(snapshot.outputTokens),
+                "stateChars" to kotlinx.serialization.json.JsonPrimitive(snapshot.stateChars),
+                "pendingIrreversible" to kotlinx.serialization.json.JsonPrimitive(snapshot.pendingIrreversible)
+            )
+        ).toString()
+        auditPersistence.persistContinuationRecord(
+            AgentContinuationRecordEntity(
+                id = UUID.randomUUID().toString(),
+                sessionId = sessionId,
+                runId = runId,
+                iteration = state.iterations,
+                reasonCode = reason.code,
+                callId = callId,
+                latestStateSummary = statePackageSummary(statePackage),
+                inputTokens = inputTokens,
+                outputTokens = outputTokens,
+                elapsedMillis = elapsedMs,
+                budgetSnapshotJson = budgetJson,
+                terminalReasonCode = terminalReasonCode,
+                createdAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    /** 构造一条台账记录（G4）；sessionId 不可得时落到 `no-session` 占位，不抛异常。 */
+    private fun buildSideEffectRecord(
+        call: ToolCall,
+        sessionId: String?,
+        runId: String,
+        status: SideEffectStatus
+    ): SideEffectRecord {
+        val tool = toolRegistry.getTool(call.name)
+        val nature = SideEffectNatureClassifier.classify(tool, call.arguments)
+        return SideEffectRecord(
+            id = UUID.randomUUID().toString(),
+            sessionId = sessionId ?: "no-session",
+            runId = runId,
+            callId = call.id,
+            toolName = call.name,
+            argsHash = SideEffectHasher.argsHash(call.name, call.arguments),
+            resourceRefs = SideEffectNatureClassifier.resourceRefs(call),
+            nature = nature,
+            status = status,
+            createdAt = System.currentTimeMillis()
+        )
     }
 
     override fun executeEvents(
@@ -515,6 +785,16 @@ class StatefulAgentWorkflow @Inject constructor(
         var hookMode = context.mode.name
         val hookScope = if (context.agentDefinition != null) "subagent" else "main"
         val hookAgentName = context.agentDefinition?.name
+
+        // ---- G7 运行态预算快照（时间 / token / 状态大小 / 在途不可逆副作用计数） ----
+        val runStartedAtMs = System.currentTimeMillis()
+        var cumInputTokens = 0
+        var cumOutputTokens = 0
+        val pendingIrreversible = AtomicInteger(0)
+        var lastInputTokens = 0
+        var lastOutputTokens = 0
+        var lastToolNames: List<String> = emptyList()
+        var terminalRecordPersisted = false
 
         return channelFlow {
             val delegations = mutableMapOf<String, ToolDelegation>()
@@ -597,13 +877,69 @@ class StatefulAgentWorkflow @Inject constructor(
                             currentContext.turn.persistence.persistUserContinuation(effect.message)
                         } else {
                             currentContext.sessionId?.let { sessionId ->
-                                messagePersistenceUseCase.persist(sessionId, com.aicode.feature.agent.presentation.MessageRole.USER,
-                                    effect.message.content, id = effect.message.id)
+                                messagePersistenceUseCase.persist(
+                                    sessionId,
+                                    com.aicode.feature.agent.presentation.MessageRole.USER,
+                                    effect.message.content,
+                                    id = effect.message.id,
+                                    continuationReason = effect.reason.code,
+                                    iteration = effect.iteration
+                                )
                                 messagePersistenceUseCase.invalidateHistory(sessionId)
                             }
                         }
                     }
                     is AgentSideEffect.CallLlm -> {
+                        // G7：进入下一次 LLM 前检查运行预算；超限即终止，终止行落续段记录。
+                        val budgetSnapshot = BudgetSnapshot(
+                            elapsedMs = System.currentTimeMillis() - runStartedAtMs,
+                            inputTokens = cumInputTokens,
+                            outputTokens = cumOutputTokens,
+                            stateChars = estimateStateChars(state.messages),
+                            pendingIrreversible = pendingIrreversible.get()
+                        )
+                        val budgetExceeded = budgetViolation(budgetSnapshot)
+                        if (budgetExceeded != null) {
+                            state = state.copy(
+                                isFinished = true,
+                                error = "运行预算超限：$budgetExceeded，流程已停止。",
+                                errorCode = StopReason.BUDGET_EXCEEDED_CODE
+                            )
+                            persistContinuationRecord(
+                                state = state,
+                                context = currentContext,
+                                tools = currentTools,
+                                userRequest = userRequest,
+                                runId = hookRunId,
+                                reason = ContinuationReason.PLAIN_CONTINUATION,
+                                callId = effect.callId,
+                                inputTokens = lastInputTokens,
+                                outputTokens = lastOutputTokens,
+                                pendingIrreversible = pendingIrreversible.get(),
+                                runStartedAtMs = runStartedAtMs,
+                                terminalReasonCode = StopReason.BUDGET_EXCEEDED_CODE
+                            )
+                            terminalRecordPersisted = true
+                            break
+                        }
+                        // G2：裁决最终续段原因并落库续段记录（含 G1 状态包摘要、本轮 token、预算快照）。
+                        val finalReason = resolveContinuationReason(
+                            effect.reason, currentContext, currentTools, lastToolNames
+                        )
+                        persistContinuationRecord(
+                            state = state,
+                            context = currentContext,
+                            tools = currentTools,
+                            userRequest = userRequest,
+                            runId = hookRunId,
+                            reason = finalReason,
+                            callId = effect.callId,
+                            inputTokens = lastInputTokens,
+                            outputTokens = lastOutputTokens,
+                            pendingIrreversible = pendingIrreversible.get(),
+                            runStartedAtMs = runStartedAtMs,
+                            terminalReasonCode = null
+                        )
                         val result = executeLlmCall(
                             state = state,
                             context = currentContext,
@@ -626,6 +962,11 @@ class StatefulAgentWorkflow @Inject constructor(
                         compactionAttemptFailed = result.compactionAttemptFailed
                         overflowRecoveryAttempted = result.overflowRecoveryAttempted
                         hookToolCalls += result.toolCalls
+                        lastInputTokens = result.inputTokens
+                        lastOutputTokens = result.outputTokens
+                        cumInputTokens += result.inputTokens
+                        cumOutputTokens += result.outputTokens
+                        lastToolNames = currentTools.map { it.name }
                         actionQueue.addLast(result.nextAction)
                     }
                     is AgentSideEffect.RequestPermission -> {
@@ -686,6 +1027,12 @@ class StatefulAgentWorkflow @Inject constructor(
                             hookDecision?.delegation?.let { delegations[toolCall.id] = it }
                         }
                         if (!checkResult.approved) {
+                            // G4：策略 / 用户拒绝的调用回填台账 REJECTED，不留 PENDING 悬挂。
+                            val rejectedRecord = buildSideEffectRecord(
+                                toolCall, hookSessionId, hookRunId, SideEffectStatus.REJECTED
+                            )
+                            sideEffectLedger.begin(rejectedRecord)
+                            sideEffectLedger.markRejected(toolCall.id, checkResult.denyReason ?: "工具调用被拒绝")
                             val rawResult = ToolResult.Error(checkResult.denyReason, checkResult.errorCode).toTransportString()
                             send(AgentEvent.ToolCallFinished(toolCall.id, toolCall.name, rawResult, true, argsPreview))
                         } else {
@@ -697,6 +1044,12 @@ class StatefulAgentWorkflow @Inject constructor(
                         // 整批取消：已批准未执行的工具补发完成事件（内容为未执行），
                         // 让 ViewModel 清理 runningTool 并 REPLACE 掉「执行中」占位消息。
                         effect.toolCalls.forEach { toolCall ->
+                            // G4：用户拒绝整批，已登记调用回填 REJECTED，避免台账悬挂 PENDING。
+                            val rejectedRecord = buildSideEffectRecord(
+                                toolCall, hookSessionId, hookRunId, SideEffectStatus.REJECTED
+                            )
+                            sideEffectLedger.begin(rejectedRecord)
+                            sideEffectLedger.markRejected(toolCall.id, "用户拒绝了本轮工具调用")
                             delegations.remove(toolCall.id)
                             send(
                                 AgentEvent.ToolCallFinished(
@@ -719,7 +1072,8 @@ class StatefulAgentWorkflow @Inject constructor(
                             hookSessionId = hookSessionId,
                             hookRunId = hookRunId,
                             hookScope = hookScope,
-                            hookAgentName = hookAgentName
+                            hookAgentName = hookAgentName,
+                            pendingIrreversible = pendingIrreversible
                         ) { send(it) }
                         currentContext = updatedContext
                         actionQueue.addLast(AgentAction.ToolBatchFinished(batchResults))
@@ -727,7 +1081,25 @@ class StatefulAgentWorkflow @Inject constructor(
                 }
             }
         }
-        
+
+        // G7：运行终止时把终止原因码与说明落到续段记录（会话表无对应更新方法时，续段记录为审计落点；缺口见交付报告）。
+        if (state.errorCode != null && !terminalRecordPersisted) {
+            persistContinuationRecord(
+                state = state,
+                context = currentContext,
+                tools = currentTools,
+                userRequest = userRequest,
+                runId = hookRunId,
+                reason = ContinuationReason.PLAIN_CONTINUATION,
+                callId = null,
+                inputTokens = lastInputTokens,
+                outputTokens = lastOutputTokens,
+                pendingIrreversible = pendingIrreversible.get(),
+                runStartedAtMs = runStartedAtMs,
+                terminalReasonCode = state.errorCode
+            )
+        }
+
         state.error?.let {
             hookTerminalError = true
             hookErrorCode = state.errorCode
@@ -791,6 +1163,8 @@ class StatefulAgentWorkflow @Inject constructor(
         var didCompactionAttemptFail = compactionAttemptFailed
         var didAttemptOverflowRecovery = overflowRecoveryAttempted
         var compactedMessages = currentState.messages
+        var callInputTokens = 0
+        var callOutputTokens = 0
 
         if (!didCompactionAttemptFail) {
             val estimate = kotlinx.coroutines.withContext(Dispatchers.Default) {
@@ -849,6 +1223,8 @@ class StatefulAgentWorkflow @Inject constructor(
                 didCompactionAttemptFail,
                 didAttemptOverflowRecovery,
                 0,
+                callInputTokens,
+                callOutputTokens,
                 AgentAction.LlmError("", "input_budget_exceeded")
             )
         }
@@ -927,7 +1303,7 @@ class StatefulAgentWorkflow @Inject constructor(
                     currentState = currentState.copy(messages = recovery.messages)
                     currentBaselineUsage = 0
                     currentBaselineEstimate = 0
-                    nextAction = AgentAction.InitRequest(recovery.messages)
+                    nextAction = AgentAction.InitRequest(recovery.messages, ContinuationReason.RECOVERABLE_FAILURE)
                 }
             }
 
@@ -947,6 +1323,8 @@ class StatefulAgentWorkflow @Inject constructor(
                     aiResponse
                 }
 
+                callInputTokens = aiResponse.inputTokens
+                callOutputTokens = aiResponse.outputTokens
                 if (aiResponse.content.isNotBlank() || aiResponse.toolCalls.isNotEmpty() || attachments.isNotEmpty()) {
                     val persisted = kotlinx.coroutines.CompletableDeferred<Unit>()
                     sendEvent(
@@ -987,7 +1365,7 @@ class StatefulAgentWorkflow @Inject constructor(
                         runCatching { messagePersistenceUseCase.clearThinkingSnapshots(sessionId, changedIds) }
                     }
                     callError = error.message
-                    nextAction = AgentAction.InitRequest(stripped)
+                    nextAction = AgentAction.InitRequest(stripped, ContinuationReason.RECOVERABLE_FAILURE)
                 }
             }
             if (!didAttemptOverflowRecovery && stream.text.isEmpty() && stream.reasoning.isEmpty() && isContextOverflow(error)) {
@@ -1009,7 +1387,7 @@ class StatefulAgentWorkflow @Inject constructor(
                     currentBaselineUsage = 0
                     currentBaselineEstimate = 0
                     callError = error.message
-                    nextAction = AgentAction.InitRequest(recovery.messages)
+                    nextAction = AgentAction.InitRequest(recovery.messages, ContinuationReason.RECOVERABLE_FAILURE)
                 }
             }
             if (nextAction == null) {
@@ -1046,6 +1424,8 @@ class StatefulAgentWorkflow @Inject constructor(
             didCompactionAttemptFail,
             didAttemptOverflowRecovery,
             hookToolCalls,
+            callInputTokens,
+            callOutputTokens,
             checkNotNull(nextAction)
         )
     }
@@ -1147,6 +1527,7 @@ class StatefulAgentWorkflow @Inject constructor(
         hookRunId: String,
         hookScope: String,
         hookAgentName: String?,
+        pendingIrreversible: AtomicInteger,
         sendEvent: suspend (AgentEvent) -> Unit
     ): Pair<AgentContext, List<ToolBatchResult>> {
         var currentContext = context
@@ -1163,47 +1544,117 @@ class StatefulAgentWorkflow @Inject constructor(
             }
         }
 
-        val runResults = if (toolCalls.isEmpty()) {
-            emptyList()
-        } else {
+        // ---- G4 台账决策：复用成功结果 / 拦截未知记录 / 允许本次执行 ----
+        val ledgerRecords = mutableMapOf<String, SideEffectRecord>()
+        val prebuiltResults = mutableMapOf<String, ToolBatchResult>()
+        val allowedCalls = mutableListOf<ToolCall>()
+        if (toolCalls.isNotEmpty()) {
+            val sessionId = currentContext.sessionId
+                ?: (currentContext.turn?.sessionRef as? SessionRef.Room)?.opaqueId
+            for (call in toolCalls) {
+                val record = buildSideEffectRecord(call, sessionId, hookRunId, SideEffectStatus.PENDING)
+                val existing = sessionId?.let { sideEffectLedger.findCompleted(it, call.name, record.argsHash) }
+                when (sideEffectLedger.decideReplay(record, existing)) {
+                    ReplayDecision.SKIP_DUPLICATE -> {
+                        // 既有 SUCCESS：复用上次成功结果，台账既有记录做结果配对，不再执行工具。
+                        val summary = existing?.resultSummary ?: "（重复执行已跳过，复用上次成功结果）"
+                        prebuiltResults[call.id] = ToolBatchResult(call.id, call.name, summary, false)
+                        existing?.let { sideEffectLedger.markSuccess(it.callId, summary) }
+                    }
+                    ReplayDecision.BLOCK_UNKNOWN -> {
+                        // UNKNOWN 记录：结果未核对，禁止盲目重放，返回配对错误观察。
+                        val blocked = ToolResult.Error(
+                            "结果待核对，禁止盲目重放：请先查询台账或外部状态确认上次调用结果。",
+                            "RESULT_UNKNOWN"
+                        ).toTransportString()
+                        prebuiltResults[call.id] = ToolBatchResult(call.id, call.name, blocked, true)
+                    }
+                    ReplayDecision.ALLOW -> {
+                        sideEffectLedger.begin(record)
+                        ledgerRecords[call.id] = record
+                        if (record.nature == ToolNature.IRREVERSIBLE) pendingIrreversible.incrementAndGet()
+                        allowedCalls.add(call)
+                    }
+                }
+            }
+        }
+
+        // ---- G5 依赖调度：并行组内并发，串行链依次执行；per-path Mutex 在执行层继续生效 ----
+        val runResults = mutableMapOf<String, ToolRunResult>()
+        if (allowedCalls.isNotEmpty()) {
+            val scheduler = ToolDependencyScheduler { toolRegistry.getTool(it) }
+            val plan = scheduler.schedule(allowedCalls)
             coroutineScope {
                 val pathLocks = ConcurrentHashMap<String, Mutex>()
-                toolCalls.map { toolCall ->
-                    async {
-                        toolStartedAt[toolCall.id] = SystemClock.elapsedRealtime()
-                        pluginHookDispatcher.dispatchToolStarted(
-                            sessionId = hookSessionId,
-                            runId = hookRunId,
-                            callId = toolCall.id,
-                            toolName = toolCall.name,
-                            mode = currentContext.mode.name,
-                            scope = hookScope,
-                            agentName = hookAgentName
-                        )
-                        val run: suspend () -> ToolRunResult = {
-                            val delegation = delegations[toolCall.id]
-                            val tool = toolRegistry.getTool(toolCall.name)
-                            if (delegation != null) {
-                                runToolDelegate(delegation, hookRunId, toolCall, sendEvent)
-                            } else if (tool is StreamingAgentTool) {
-                                runToolStream(tool, toolCall, currentContext, sendEvent)
-                            } else {
-                                runToolSync(tool, toolCall, currentContext)
-                            }
+
+                suspend fun runOne(call: ToolCall): ToolRunResult {
+                    toolStartedAt[call.id] = SystemClock.elapsedRealtime()
+                    pluginHookDispatcher.dispatchToolStarted(
+                        sessionId = hookSessionId,
+                        runId = hookRunId,
+                        callId = call.id,
+                        toolName = call.name,
+                        mode = currentContext.mode.name,
+                        scope = hookScope,
+                        agentName = hookAgentName
+                    )
+                    val run: suspend () -> ToolRunResult = {
+                        val delegation = delegations[call.id]
+                        val tool = toolRegistry.getTool(call.name)
+                        if (delegation != null) {
+                            runToolDelegate(delegation, hookRunId, call, sendEvent)
+                        } else if (tool is StreamingAgentTool) {
+                            runToolStream(tool, call, currentContext, sendEvent)
+                        } else {
+                            runToolSync(tool, call, currentContext)
                         }
-                        // Same-path calls must remain serial; calls for different paths can still run concurrently.
-                        val path = (toolCall.arguments["path"] as? JsonPrimitive)?.contentOrNull
+                    }
+                    // Same-path calls must remain serial; calls for different paths can still run concurrently.
+                    val path = (call.arguments["path"] as? JsonPrimitive)?.contentOrNull
+                    val locked: suspend () -> ToolRunResult = {
                         if (path.isNullOrBlank()) run()
                         else pathLocks.computeIfAbsent(path) { Mutex() }.withLock { run() }
                     }
-                }.awaitAll()
+                    return try {
+                        val result = locked()
+                        val record = ledgerRecords[call.id]
+                        if (record != null) {
+                            val summary = result.raw.take(2000)
+                            if (result.isError) sideEffectLedger.markFailed(call.id, summary)
+                            else sideEffectLedger.markSuccess(call.id, summary)
+                            if (record.nature == ToolNature.IRREVERSIBLE) pendingIrreversible.decrementAndGet()
+                        }
+                        result
+                    } catch (cancel: CancellationException) {
+                        // 取消在途或结果无法核对：回填 UNKNOWN，避免不可逆动作在取消后被盲目重试。
+                        ledgerRecords[call.id]?.let { record ->
+                            sideEffectLedger.markUnknown(call.id, "执行被取消，结果未核对")
+                            if (record.nature == ToolNature.IRREVERSIBLE) pendingIrreversible.decrementAndGet()
+                        }
+                        throw cancel
+                    }
+                }
+
+                for (group in plan.parallelGroups) {
+                    if (group.isEmpty()) continue
+                    val deferreds = group.map { call -> async { runOne(call) } }
+                    deferreds.awaitAll().forEachIndexed { index, result -> runResults[group[index].id] = result }
+                }
+                for (chain in plan.serialChains) {
+                    for (call in chain) runResults[call.id] = runOne(call)
+                }
             }
         }
 
         val batchResults = mutableListOf<ToolBatchResult>()
-        toolCalls.forEachIndexed { index, toolCall ->
+        toolCalls.forEach { toolCall ->
             delegations.remove(toolCall.id)
-            val runResult = runResults.getOrNull(index)
+            val prebuilt = prebuiltResults[toolCall.id]
+            if (prebuilt != null) {
+                batchResults.add(prebuilt)
+                return@forEach
+            }
+            val runResult = runResults[toolCall.id]
                 ?: ToolRunResult(ToolResult.Error("工具未执行", "TOOL_NOT_EXECUTED").toTransportString(), true)
             var rawResult = runResult.raw
             var isError = runResult.isError
