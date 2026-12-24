@@ -1,0 +1,214 @@
+package com.aicode.feature.agent.domain.workflow
+
+import android.os.SystemClock
+import com.aicode.feature.agent.data.local.entity.AgentContinuationRecordEntity
+import com.aicode.feature.agent.domain.audit.ContinuationReason
+import com.aicode.feature.agent.domain.audit.StopReason
+import com.aicode.feature.agent.domain.model.AgentContext
+import com.aicode.feature.agent.domain.model.AgentMessage
+
+import com.aicode.feature.agent.domain.prompt.SystemPromptProvider
+import com.aicode.feature.agent.domain.provider.AIProvider
+import com.aicode.feature.agent.domain.provider.AIResponse
+import com.aicode.feature.agent.domain.provider.AIStreamChunk
+import com.aicode.feature.agent.domain.provider.ProviderInstanceFactory
+import com.aicode.feature.agent.domain.tool.ToolCall
+import com.aicode.feature.agent.domain.tool.ToolRegistry
+import com.aicode.feature.settings.data.remote.ModelMetadataService
+import com.aicode.feature.settings.data.repository.CompactionModelSettingsRepository
+import com.aicode.feature.settings.data.repository.DefaultModelSettingsRepository
+import com.aicode.feature.settings.domain.model.AIProviderConfig
+import com.aicode.feature.settings.domain.model.ModelMetadata
+import com.aicode.feature.settings.domain.model.ProviderType
+import com.aicode.feature.settings.domain.repository.AIProviderRepository
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * 审计 G3 / G7：无进展空转终止与预算护栏的工作流级回归测试。
+ * 复用 [StatefulAgentWorkflowTest] 的 mockk + runTest harness；既有构造函数 mock
+ * （sideEffectLedger、auditPersistence 等 relaxed mock）保持不变。
+ */
+class StatefulAgentWorkflowGuardTest {
+
+    private val tools = mockk<ToolRegistry>()
+    private val providers = mockk<AIProviderRepository>()
+    private val factory = mockk<ProviderInstanceFactory>()
+    private val prompts = mockk<SystemPromptProvider>()
+    private val compactor = mockk<ContextCompactor>()
+    private val metadata = mockk<ModelMetadataService>()
+    private val compactionSettings = mockk<CompactionModelSettingsRepository>()
+    private val defaultSettings = mockk<DefaultModelSettingsRepository>()
+    private val provider = mockk<AIProvider>(relaxed = true)
+    private val context = AgentContext(null, null, "/workspace", null)
+    private val hooks = mockk<com.aicode.feature.plugin.runtime.PluginHookDispatcher>(relaxed = true)
+    private val activeCharacters = mockk<com.aicode.feature.character.domain.ActiveCharacterRepository>(relaxed = true)
+    private val sideEffectLedger = mockk<com.aicode.feature.agent.domain.audit.SideEffectLedger>(relaxed = true)
+    private val auditPersistence = mockk<com.aicode.feature.agent.domain.session.AgentAuditPersistenceUseCase>(relaxed = true)
+    private val checkpoints = mockk<com.aicode.feature.agent.domain.checkpoint.CheckpointManager>(relaxed = true)
+    private val outputStore = mockk<com.aicode.feature.agent.domain.tool.ToolOutputStore>(relaxed = true)
+    private val policy = mockk<com.aicode.feature.agent.domain.permission.ToolPermissionPolicyEngine>(relaxed = true)
+    private val sessions = mockk<com.aicode.feature.agent.domain.session.SessionUseCase>(relaxed = true)
+    private val planApprovalManager = mockk<com.aicode.feature.agent.domain.tool.mode.PlanApprovalManager>(relaxed = true)
+    private val notificationCenter = mockk<com.aicode.feature.agent.domain.notification.AgentNotificationCenter>(relaxed = true)
+    private val eventInjector = mockk<com.aicode.feature.agent.domain.notification.AgentEventInjector>(relaxed = true)
+    private val workflow = StatefulAgentWorkflow(
+        toolRegistry = tools,
+        aiProviderRepository = providers,
+        providerFactory = factory,
+        promptProvider = prompts,
+        permissionManager = mockk(relaxed = true),
+        policyEngine = policy,
+        contextCompactor = compactor,
+        planApprovalManager = planApprovalManager,
+        toolOutputStore = outputStore,
+        modelMetadataService = metadata,
+        compactionModelSettingsRepository = compactionSettings,
+        titleModelSettingsRepository = mockk(relaxed = true),
+        defaultModelSettingsRepository = defaultSettings,
+        sessionUseCase = sessions,
+        messagePersistenceUseCase = mockk(relaxed = true),
+        checkpointManager = checkpoints,
+        llmCallRecordDao = mockk(relaxed = true),
+        agentNotificationCenter = notificationCenter,
+        eventInjector = eventInjector,
+        fileAccess = mockk(relaxed = true),
+        pluginHookDispatcher = hooks,
+        activeCharacterRepository = activeCharacters,
+        sideEffectLedger = sideEffectLedger,
+        auditPersistence = auditPersistence,
+        appContext = mockk(relaxed = true)
+    )
+
+    @Before
+    fun prepare() {
+        mockkStatic(SystemClock::class)
+        every { SystemClock.elapsedRealtime() } returns 1_000L
+        every { tools.getTool(any()) } returns null
+        every { prompts.build(any()) } returns "system"
+        every { provider.providerId } returns "provider"
+        every { provider.model } returns "model"
+        val config = AIProviderConfig(
+            id = "provider", name = "Provider", type = ProviderType.OPENAI,
+            apiKey = "test-key", baseUrl = "", defaultModel = "model", models = listOf("model")
+        )
+        coEvery { defaultSettings.getDefaultProviderId() } returns config.id
+        coEvery { defaultSettings.getDefaultModel() } returns config.defaultModel
+        coEvery { providers.getProviderById(config.id) } returns config
+        coEvery { factory.create(any(), any()) } returns provider
+        coEvery { compactionSettings.getCompactionProviderId() } returns ""
+        coEvery { metadata.resolve(any(), any(), any()) } returns ModelMetadata(id = "model", contextTokens = 128_000)
+        coEvery {
+            compactor.compactIfNeeded(any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+        } answers { CompactionResult(firstArg(), compacted = false) }
+    }
+
+    @After
+    fun tearDown() {
+        unmockkStatic(SystemClock::class)
+    }
+
+    private suspend fun collectEvents(runContext: AgentContext = context): List<AgentEvent> {
+        val events = mutableListOf<AgentEvent>()
+        workflow.executeEvents("request", runContext, emptyList()).collect { event ->
+            events.add(event)
+            when (event) {
+                is AgentEvent.AssistantText -> event.persisted?.complete(Unit)
+                is AgentEvent.ToolCallFinished -> event.persisted?.complete(Unit)
+                else -> Unit
+            }
+        }
+        return events
+    }
+
+    // ---- 场景 2：连续无新事实 / 动作 / 证据 → NO_PROGRESS 终止 ----
+
+    @Test
+    fun repeatedIdenticalToolCallsTerminateWithNoProgressCode() = runTest {
+        val toolCall = ToolCall("call", "readFile", emptyMap())
+        every { provider.completeStream(any(), any(), any(), any()) } returns flowOf(
+            AIStreamChunk.Final(AIResponse("", toolCalls = listOf(toolCall)))
+        )
+
+        val events = collectEvents(context.copy(sessionId = "session"))
+        val failed = events.filterIsInstance<AgentEvent.Failed>()
+
+        assertEquals(1, failed.size)
+        assertEquals(StopReason.NO_PROGRESS_CODE, failed.single().reasonCode)
+    }
+
+    // ---- 场景 7：预算护栏（token 口径 + 状态大小口径） ----
+
+    @Test
+    fun cumulativeTokenOverflowTerminatesWithBudgetExceededCodeAndSnapshotRecord() = runTest {
+        val persisted = mutableListOf<AgentContinuationRecordEntity>()
+        coEvery { auditPersistence.persistContinuationRecord(any()) } answers {
+            persisted.add(firstArg())
+        }
+
+        val toolCall = ToolCall("call", "readFile", emptyMap())
+        every { provider.completeStream(any(), any(), any(), any()) } returnsMany listOf(
+            flowOf(
+                AIStreamChunk.Final(
+                    AIResponse(
+                        "working",
+                        toolCalls = listOf(toolCall),
+                        inputTokens = 1_500_000,
+                        outputTokens = 600_000
+                    )
+                )
+            ),
+            flowOf(AIStreamChunk.Final(AIResponse("done")))
+        )
+
+        val events = collectEvents(context.copy(sessionId = "session"))
+        val failed = events.filterIsInstance<AgentEvent.Failed>()
+
+        assertEquals(1, failed.size)
+        assertEquals(StopReason.BUDGET_EXCEEDED_CODE, failed.single().reasonCode)
+
+        val terminal = persisted.lastOrNull { it.terminalReasonCode == StopReason.BUDGET_EXCEEDED_CODE }
+        assertNotNull(terminal)
+        assertEquals(ContinuationReason.PLAIN_CONTINUATION.code, terminal!!.reasonCode)
+        assertTrue(terminal.budgetSnapshotJson!!.contains("inputTokens"))
+        assertTrue(terminal.budgetSnapshotJson!!.contains("outputTokens"))
+    }
+
+    @Test
+    fun oversizedStateHistoryTerminatesWithBudgetExceededCodeAndStateCharsSnapshot() = runTest {
+        val persisted = mutableListOf<AgentContinuationRecordEntity>()
+        coEvery { auditPersistence.persistContinuationRecord(any()) } answers {
+            persisted.add(firstArg())
+        }
+
+        val longHistory = listOf(
+            AgentMessage.UserMessage(content = "x".repeat(250_000))
+        )
+        val toolCall = ToolCall("call", "readFile", emptyMap())
+        every { provider.completeStream(any(), any(), any(), any()) } returnsMany listOf(
+            flowOf(AIStreamChunk.Final(AIResponse("working", toolCalls = listOf(toolCall)))),
+            flowOf(AIStreamChunk.Final(AIResponse("done")))
+        )
+
+        val events = collectEvents(context.copy(sessionId = "session", history = longHistory))
+        val failed = events.filterIsInstance<AgentEvent.Failed>()
+
+        assertEquals(1, failed.size)
+        assertEquals(StopReason.BUDGET_EXCEEDED_CODE, failed.single().reasonCode)
+
+        val terminal = persisted.lastOrNull { it.terminalReasonCode == StopReason.BUDGET_EXCEEDED_CODE }
+        assertNotNull(terminal)
+        assertTrue(terminal!!.budgetSnapshotJson!!.contains("stateChars"))
+    }
+}
