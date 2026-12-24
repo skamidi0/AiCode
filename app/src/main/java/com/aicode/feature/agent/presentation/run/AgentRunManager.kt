@@ -2006,6 +2006,25 @@ class AgentRunManager @Inject constructor(
             val cancelledState = _agentStates.value[sessionId]
             val isOwnJob = sessionJobs[sessionId] == coroutineContext[Job]
             FileLogger.d(TAG, "stream cancelled: sid=$sessionId isOwnJob=$isOwnJob state=$cancelledState")
+            // 中断时已完成的工具结果此前已逐条落库；这里把仍在执行中的工具记入一条取消说明，
+            // 标明流程停在哪一步，避免恢复历史时缺少中断位置记录。
+            val inFlightTools = _runningTools.value[sessionId]?.values
+                .orEmpty()
+                .map { it.toolName.ifBlank { "未命名工具" } }
+                .distinct()
+            if (inFlightTools.isNotEmpty()) {
+                withContext(NonCancellable) {
+                    runCatching {
+                        messagePersistenceUseCase.persist(
+                            sessionId = sessionId,
+                            role = MessageRole.TOOL,
+                            content = "运行被中断；以下工具未完成执行：${inFlightTools.joinToString("、")}。已完成的工具结果已保留。",
+                            toolName = "RUN_CANCELLED",
+                            isError = true
+                        )
+                    }
+                }
+            }
             if (isOwnJob && (cancelledState is AgentUIState.Loading || cancelledState is AgentUIState.Streaming)) {
                 setAgentState(sessionId, AgentUIState.Idle)
                 _completedSessions.update { it - sessionId }

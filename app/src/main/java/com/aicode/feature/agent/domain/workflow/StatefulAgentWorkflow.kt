@@ -130,6 +130,9 @@ class StatefulAgentWorkflow @Inject constructor(
         const val USER_REJECTED_CODE = "USER_REJECTED"
         const val PLUGIN_HOOK_DENIED = "PLUGIN_HOOK_DENIED"
         const val PLUGIN_REVIEW_DENIED = "PLUGIN_REVIEW_DENIED"
+        /** 单次运行内允许的最大「模型回复 → 工具调用」轮次；超过即视为循环失控，终止流程。 */
+        const val MAX_WORKFLOW_TURNS = 60
+        const val MAX_TURNS_CODE = "MAX_TURNS"
         const val TITLE_GENERATOR_FILE = "agent/title-generator.md"
         const val TITLE_MAX_CHARS = 50
         const val COMMIT_GENERATOR_FILE = "agent/commit-generator.md"
@@ -354,11 +357,12 @@ class StatefulAgentWorkflow @Inject constructor(
                     images = action.response.images,
                     inputTokens = action.response.inputTokens
                 )
+                val nextIterations = state.iterations + 1
                 newState = state.copy(
                     messages = state.messages + assistantMsg,
-                    iterations = state.iterations + 1
+                    iterations = nextIterations
                 )
-                
+
                 if (action.response.toolCalls.isEmpty()) {
                     if (action.response.isAborted) {
                         // 拒答/上下文超限：正文可能为空，静默结束会让用户看到空白气泡以为卡死。
@@ -375,6 +379,14 @@ class StatefulAgentWorkflow @Inject constructor(
                     } else {
                         newState = newState.copy(isFinished = true)
                     }
+                } else if (nextIterations > MAX_WORKFLOW_TURNS) {
+                    // 轮次护栏：模型持续返回工具调用且超过上限，判定为循环失控，终止本轮运行。
+                    // 与可恢复的工具错误不同——这是循环本身无法继续的 fatal 终止，携带停止原因供 UI 展示。
+                    newState = newState.copy(
+                        isFinished = true,
+                        error = "已达到工具循环轮次上限（$MAX_WORKFLOW_TURNS 轮），流程已停止。",
+                        errorCode = MAX_TURNS_CODE
+                    )
                 } else {
                     // 本批多个 tool_call：全部进入待权限队列，逐个弹窗收集批准；
                     // 全部批准后才进入并行执行阶段（见 PermissionEvaluated / ToolBatchFinished）。

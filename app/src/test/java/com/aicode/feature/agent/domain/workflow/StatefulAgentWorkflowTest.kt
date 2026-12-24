@@ -249,6 +249,19 @@ class StatefulAgentWorkflowTest {
     }
 
     @Test
+    fun toolCallLoopBeyondTurnCapTerminatesWithMaxTurnsReason() = runTest {
+        val toolCall = ToolCall("call", "readFile", emptyMap())
+        every { provider.completeStream(any(), any(), any(), any()) } returns flow {
+            emit(AIStreamChunk.Final(AIResponse("", toolCalls = listOf(toolCall))))
+        }
+
+        val events = collectEvents()
+        val failed = events.filterIsInstance<AgentEvent.Failed>()
+        assertEquals(1, failed.size)
+        assertEquals("MAX_TURNS", failed.single().reasonCode)
+    }
+
+    @Test
     fun turnPersistenceReceivesReasoningTtfbCacheWriteAndRetryStats() = runTest {
         var now = 1_000L
         every { SystemClock.elapsedRealtime() } answers { now }
