@@ -115,7 +115,7 @@ object SideEffectNatureClassifier {
     private fun isIrreversible(name: String?, arguments: Map<String, JsonElement>): Boolean {
         val nameLower = name?.lowercase().orEmpty()
         if (IRREVERSIBLE_NAME_HINTS.any { nameLower.contains(it) }) return true
-        val command = arguments["command"]?.contentOrNull().orEmpty().lowercase()
+        val command = (arguments["command"] as? JsonPrimitive)?.contentOrNull.orEmpty().lowercase()
         return IRREVERSIBLE_COMMAND_HINTS.any { command.contains(it) }
     }
 
