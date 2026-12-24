@@ -2514,9 +2514,24 @@ class AgentRunManager @Inject constructor(
             sessionUseCase.updateWorkflowState(sessionId, state)
         }
 
-        override suspend fun persistUserContinuation(message: AgentMessage.UserMessage) {
-            messagePersistenceUseCase.persist(sessionId, MessageRole.USER, message.content, id = message.id)
+        override suspend fun persistUserContinuation(
+            message: AgentMessage.UserMessage,
+            continuationReason: String?,
+            iteration: Int
+        ) {
+            messagePersistenceUseCase.persist(
+                sessionId,
+                MessageRole.USER,
+                message.content,
+                id = message.id,
+                continuationReason = continuationReason,
+                iteration = iteration
+            )
             messagePersistenceUseCase.invalidateHistory(sessionId)
+        }
+
+        override suspend fun persistTerminalReason(code: String?, detail: String?) {
+            sessionUseCase.updateStopReason(sessionId, code, detail)
         }
 
         override suspend fun publishTransientInstruction(messageId: String, text: String) {
@@ -2556,8 +2571,16 @@ class AgentRunManager @Inject constructor(
             onCommittedEvent(AgentEvent.WorkflowStateChanged(state))
         }
 
-        override suspend fun persistUserContinuation(message: AgentMessage.UserMessage) {
+        override suspend fun persistUserContinuation(
+            message: AgentMessage.UserMessage,
+            continuationReason: String?,
+            iteration: Int
+        ) {
             onCommittedEvent(AgentEvent.TransientInstruction(message.id, message.content))
+        }
+
+        override suspend fun persistTerminalReason(code: String?, detail: String?) {
+            // 外部 / 内存路径无 Room 会话表；签名保持一致，参数可空，不持久化终端理由。
         }
 
         override suspend fun publishTransientInstruction(messageId: String, text: String) {

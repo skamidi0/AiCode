@@ -14,6 +14,14 @@ interface AgentContinuationDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(record: AgentContinuationRecordEntity)
 
+    /** 批量 upsert（备份恢复使用）；同主键覆盖既有记录。 */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(records: List<AgentContinuationRecordEntity>)
+
+    /** 全量读取（备份全量导出使用）。 */
+    @Query("SELECT * FROM agent_continuation_records ORDER BY sessionId ASC, iteration ASC, createdAt ASC")
+    suspend fun getAll(): List<AgentContinuationRecordEntity>
+
     /** 按迭代号、时间正序读取某会话全部续段记录。 */
     @Query("SELECT * FROM agent_continuation_records WHERE sessionId = :sessionId ORDER BY iteration ASC, createdAt ASC")
     suspend fun getBySession(sessionId: String): List<AgentContinuationRecordEntity>

@@ -4,16 +4,26 @@ import android.content.Context
 import com.aicode.core.security.KeystoreCipher
 import com.aicode.core.util.FileLogger
 import com.aicode.core.util.GitIgnoreMatcher
+import com.aicode.feature.agent.data.local.dao.AgentContinuationDao
 import com.aicode.feature.agent.data.local.dao.AgentMessageDao
 import com.aicode.feature.agent.data.local.dao.ChatSessionDao
 import com.aicode.feature.agent.data.local.dao.TodoItemDao
+import com.aicode.feature.agent.data.local.dao.ToolSideEffectLedgerDao
 import com.aicode.feature.agent.data.local.database.AgentDatabase
+import com.aicode.feature.agent.data.local.entity.AgentContinuationRecordEntity
 import com.aicode.feature.agent.data.local.entity.AgentMessageEntity
 import com.aicode.feature.agent.data.local.entity.ChatSessionEntity
+import com.aicode.feature.agent.data.local.entity.SideEffectLedgerMapper.toDomain
+import com.aicode.feature.agent.data.local.entity.SideEffectLedgerMapper.toEntity
 import com.aicode.feature.agent.data.local.entity.TodoItemEntity
+import com.aicode.feature.agent.data.local.entity.ToolSideEffectLedgerEntity
+import com.aicode.feature.agent.domain.audit.SideEffectRecord
+import com.aicode.feature.agent.domain.audit.SideEffectStatus
+import com.aicode.feature.agent.domain.audit.ToolNature
 import com.aicode.feature.agent.domain.mcp.McpConfigRepository
 import com.aicode.feature.agent.domain.mcp.McpManager
 import com.aicode.feature.agent.domain.permission.PermissionRulesRepository
+import com.aicode.feature.backup.domain.AgentContinuationRecordDto
 import com.aicode.feature.backup.domain.AgentMessageDto
 import com.aicode.feature.backup.domain.BackupCrypto
 import com.aicode.feature.backup.domain.BackupDecryptionException
@@ -27,6 +37,7 @@ import com.aicode.feature.backup.domain.ProviderDto
 import com.aicode.feature.backup.domain.RemoteConnectionDto
 import com.aicode.feature.backup.domain.RemoteMountDto
 import com.aicode.feature.backup.domain.RestoreStats
+import com.aicode.feature.backup.domain.SideEffectLedgerRecordDto
 import com.aicode.feature.backup.domain.TodoItemDto
 import com.aicode.feature.backup.domain.WorkspaceBackupMeta
 import com.aicode.feature.backup.domain.toMetadata
@@ -62,6 +73,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.decodeFromString
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
@@ -86,6 +98,8 @@ class BackupManagerImpl @Inject constructor(
     private val chatSessionDao: ChatSessionDao,
     private val agentMessageDao: AgentMessageDao,
     private val todoItemDao: TodoItemDao,
+    private val continuationDao: AgentContinuationDao,
+    private val ledgerDao: ToolSideEffectLedgerDao,
     private val mcpConfigRepository: McpConfigRepository,
     private val mcpManager: McpManager,
     private val permissionRulesRepository: PermissionRulesRepository,
@@ -197,6 +211,16 @@ class BackupManagerImpl @Inject constructor(
                                     batch.forEach { writer.writeLine(json.encodeToString(TodoItemDto.serializer(), it.toDto())) }
                                     lastTs = batch.last().createdAt
                                     lastId = batch.last().id
+                                }
+                            }
+                            writeJsonlFileEntry(tar, FILE_CONTINUATION) { writer ->
+                                continuationDao.getBySession(sessionId).forEach {
+                                    writer.writeLine(json.encodeToString(AgentContinuationRecordDto.serializer(), it.toDto()))
+                                }
+                            }
+                            writeJsonlFileEntry(tar, FILE_SIDE_EFFECT) { writer ->
+                                ledgerDao.getBySession(sessionId).forEach {
+                                    writer.writeLine(json.encodeToString(SideEffectLedgerRecordDto.serializer(), it.toDto()))
                                 }
                             }
                         }
@@ -352,6 +376,16 @@ class BackupManagerImpl @Inject constructor(
                                 batch.forEach { writer.writeLine(json.encodeToString(TodoItemDto.serializer(), it.toDto())) }
                                 lastTs = batch.last().createdAt
                                 lastId = batch.last().id
+                            }
+                        }
+                        writeJsonlFileEntry(tar, FILE_CONTINUATION) { writer ->
+                            continuationDao.getAll().forEach {
+                                writer.writeLine(json.encodeToString(AgentContinuationRecordDto.serializer(), it.toDto()))
+                            }
+                        }
+                        writeJsonlFileEntry(tar, FILE_SIDE_EFFECT) { writer ->
+                            ledgerDao.getAll().forEach {
+                                writer.writeLine(json.encodeToString(SideEffectLedgerRecordDto.serializer(), it.toDto()))
                             }
                         }
                     }
@@ -578,6 +612,20 @@ class BackupManagerImpl @Inject constructor(
                         FileLogger.i(TAG, "恢复待办 $count 条")
                         stats += RestoreStats(todoItems = count)
                     }
+                    FILE_CONTINUATION -> {
+                        val count = restoreJsonl(tar, AgentContinuationRecordDto.serializer()) { dtos ->
+                            continuationDao.insertAll(dtos.map { it.toEntity() })
+                        }
+                        FileLogger.i(TAG, "恢复续段记录 $count 条")
+                        stats += RestoreStats(continuationRecords = count)
+                    }
+                    FILE_SIDE_EFFECT -> {
+                        val count = restoreJsonl(tar, SideEffectLedgerRecordDto.serializer()) { dtos ->
+                            ledgerDao.insertAll(dtos.map { it.toEntity() })
+                        }
+                        FileLogger.i(TAG, "恢复副作用台账 $count 条")
+                        stats += RestoreStats(sideEffectLedger = count)
+                    }
                     else -> {
                         when {
                             entry.name.startsWith(WORKSPACE_PREFIX) ->
@@ -699,10 +747,18 @@ class BackupManagerImpl @Inject constructor(
         if (snapshot.todoItems.isNotEmpty()) {
             todoItemDao.upsertAll(snapshot.todoItems.map { it.toEntity() })
         }
+        if (snapshot.continuationRecords.isNotEmpty()) {
+            continuationDao.insertAll(snapshot.continuationRecords.map { it.toEntity() })
+        }
+        if (snapshot.sideEffectLedger.isNotEmpty()) {
+            ledgerDao.insertAll(snapshot.sideEffectLedger.map { it.toEntity() })
+        }
         return stats + RestoreStats(
             chatSessions = snapshot.chatSessions.size,
             agentMessages = snapshot.agentMessages.size,
-            todoItems = snapshot.todoItems.size
+            todoItems = snapshot.todoItems.size,
+            continuationRecords = snapshot.continuationRecords.size,
+            sideEffectLedger = snapshot.sideEffectLedger.size
         )
     }
 
@@ -1007,6 +1063,82 @@ class BackupManagerImpl @Inject constructor(
     private fun TodoItemEntity.toDto() = TodoItemDto(id, sessionId, subject, description, status, priority, order, createdAt, updatedAt)
     private fun TodoItemDto.toEntity() = TodoItemEntity(id, sessionId, subject, description, status, priority, order, createdAt, updatedAt)
 
+    private fun AgentContinuationRecordEntity.toDto() = AgentContinuationRecordDto(
+        id = id,
+        sessionId = sessionId,
+        runId = runId,
+        iteration = iteration,
+        reasonCode = reasonCode,
+        callId = callId,
+        latestStateSummary = latestStateSummary,
+        inputTokens = inputTokens,
+        outputTokens = outputTokens,
+        elapsedMillis = elapsedMillis,
+        budgetSnapshotJson = budgetSnapshotJson,
+        terminalReasonCode = terminalReasonCode,
+        createdAt = createdAt
+    )
+
+    private fun AgentContinuationRecordDto.toEntity() = AgentContinuationRecordEntity(
+        id = id,
+        sessionId = sessionId,
+        runId = runId,
+        iteration = iteration,
+        reasonCode = reasonCode,
+        callId = callId,
+        latestStateSummary = latestStateSummary,
+        inputTokens = inputTokens,
+        outputTokens = outputTokens,
+        elapsedMillis = elapsedMillis,
+        budgetSnapshotJson = budgetSnapshotJson,
+        terminalReasonCode = terminalReasonCode,
+        createdAt = createdAt
+    )
+
+    /** 台账实体 → DTO：性质 / 状态经既有 mapper 归一化，code 字符串写入备份；资源引用 JSON 原样保留。 */
+    private fun ToolSideEffectLedgerEntity.toDto(): SideEffectLedgerRecordDto {
+        val domain = toDomain()
+        return SideEffectLedgerRecordDto(
+            id = id,
+            sessionId = sessionId,
+            runId = runId,
+            callId = callId,
+            toolName = toolName,
+            argsHash = argsHash,
+            resourceRefsJson = resourceRefsJson,
+            natureCode = domain.nature.code,
+            statusCode = domain.status.code,
+            resultPaired = resultPaired,
+            resultSummary = resultSummary,
+            replayOfCallId = replayOfCallId,
+            createdAt = createdAt,
+            finishedAt = finishedAt
+        )
+    }
+
+    /** DTO → 台账实体：未知 natureCode / statusCode 降级 WRITE / UNKNOWN（与 mapper 一致），不抛异常；再经 mapper 落实体。 */
+    private fun SideEffectLedgerRecordDto.toEntity(): ToolSideEffectLedgerEntity {
+        val refs = runCatching { json.decodeFromString<List<String>>(resourceRefsJson) }
+            .getOrDefault(emptyList())
+        val record = SideEffectRecord(
+            id = id,
+            sessionId = sessionId,
+            runId = runId,
+            callId = callId,
+            toolName = toolName,
+            argsHash = argsHash,
+            resourceRefs = refs,
+            nature = ToolNature.fromCode(natureCode) ?: ToolNature.WRITE,
+            status = SideEffectStatus.fromCode(statusCode) ?: SideEffectStatus.UNKNOWN,
+            resultPaired = resultPaired,
+            resultSummary = resultSummary,
+            replayOfCallId = replayOfCallId,
+            createdAt = createdAt,
+            finishedAt = finishedAt
+        )
+        return record.toEntity()
+    }
+
     private fun RestoreStats.toJson(): JsonObject = buildJsonObject {
         put("providers", providers)
         put("remoteConnections", remoteConnections)
@@ -1017,6 +1149,8 @@ class BackupManagerImpl @Inject constructor(
         put("mcpServers", mcpServers)
         put("globalPermissionRules", globalPermissionRules)
         put("workspaceFiles", workspaceFiles)
+        put("continuationRecords", continuationRecords)
+        put("sideEffectLedger", sideEffectLedger)
     }
 
     private companion object {
@@ -1026,6 +1160,8 @@ class BackupManagerImpl @Inject constructor(
         const val FILE_SESSIONS = "chatSessions.jsonl"
         const val FILE_MESSAGES = "messages.jsonl"
         const val FILE_TODOS = "todoItems.jsonl"
+        const val FILE_CONTINUATION = "continuationRecords.jsonl"
+        const val FILE_SIDE_EFFECT = "sideEffectLedger.jsonl"
         const val FILE_LEGACY_SNAPSHOT = "snapshot.json"
         const val WORKSPACE_PREFIX = "workspaces/"
         const val PLUGIN_PREFIX = "plugins/"

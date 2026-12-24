@@ -146,4 +146,26 @@ class ToolDependencySchedulerTest {
 
         assertEquals(calls.map { it.id }, plan.parallelGroups.flatMap { it }.map { it.id })
     }
+
+    @Test
+    fun independentReadsStayParallelWhileUnresolvedCallGoesSerialWithNote() {
+        val resolver: (String) -> AgentTool? = { name -> if (name == "readFile") readTool() else null }
+        val scheduler = ToolDependencyScheduler(resolver)
+
+        val plan = scheduler.schedule(
+            listOf(
+                call("r1", "readFile", path = "/tmp/a.txt"),
+                call("r2", "readFile", path = "/tmp/b.txt"),
+                call("u1", "explore")
+            )
+        )
+
+        // 两个独立读者留在同一并行组；资源引用无法判定的调用进入串行链并产生备注。
+        assertEquals(1, plan.parallelGroups.size)
+        assertEquals(setOf("r1", "r2"), plan.parallelGroups.flatMap { it }.map { it.id }.toSet())
+        assertEquals(1, plan.serialChains.size)
+        assertEquals("u1", plan.serialChains.single().single().id)
+        assertTrue(plan.notes.isNotEmpty())
+        assertTrue(plan.notes.all { it.contains("保守串行") })
+    }
 }

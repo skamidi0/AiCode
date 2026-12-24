@@ -489,6 +489,11 @@ object AgentModule {
 
     @Provides
     @Singleton
+    fun provideWorkflowClock(): com.aicode.feature.agent.domain.workflow.WorkflowClock =
+        com.aicode.feature.agent.domain.workflow.WorkflowClock.SystemDefault
+
+    @Provides
+    @Singleton
     fun provideAgentWorkflow(
         toolRegistry: ToolRegistry,
         aiProviderRepository: AIProviderRepository,
@@ -514,7 +519,8 @@ object AgentModule {
         activeCharacterRepository: ActiveCharacterRepository,
         sideEffectLedger: com.aicode.feature.agent.domain.audit.SideEffectLedger,
         auditPersistence: com.aicode.feature.agent.domain.session.AgentAuditPersistenceUseCase,
-        @ApplicationContext context: Context
+        @ApplicationContext context: Context,
+        modelCostCalculator: com.aicode.feature.settings.domain.service.ModelCostCalculator
     ): AgentWorkflow {
         return StatefulAgentWorkflow(
             toolRegistry,
@@ -541,7 +547,8 @@ object AgentModule {
             activeCharacterRepository,
             sideEffectLedger,
             auditPersistence,
-            context
+            context,
+            modelCostCalculator
         )
     }
 }

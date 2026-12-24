@@ -163,4 +163,11 @@ interface ChatSessionDao {
 
     @Query("UPDATE chat_sessions SET workflowState = :workflowState WHERE id = :id")
     suspend fun updateWorkflowState(id: String, workflowState: String?)
+
+    /**
+     * 仅更新最近一次运行的终止原因码与详情（审计 §4-1）。
+     * 不触碰其他列；历史旧会话两列保持 null，本查询不会把旧记录回写为非空。
+     */
+    @Query("UPDATE chat_sessions SET lastStopReasonCode = :code, lastStopReasonDetail = :detail, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun updateStopReason(id: String, code: String?, detail: String?, updatedAt: Long)
 }

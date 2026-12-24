@@ -43,23 +43,43 @@ data class LlmCallStats(
     val reasoningWire: String? = null,
     val reasoningClampedFrom: String? = null,
     val ttfbMillis: Int? = null,
-    val retryCount: Int = 0
+    val retryCount: Int = 0,
+    /** 本次调用预估费用（USD）；模型无单价或用量缺失时为 null，落库与预算快照按 0.0 计入。 */
+    val costUsd: Double? = null
 )
 
 interface TurnPersistence {
     object Noop : TurnPersistence {
         override suspend fun persistWorkflowState(state: String?) = Unit
-        override suspend fun persistUserContinuation(message: AgentMessage.UserMessage) = Unit
+        override suspend fun persistUserContinuation(
+            message: AgentMessage.UserMessage,
+            continuationReason: String?,
+            iteration: Int
+        ) = Unit
         override suspend fun publishTransientInstruction(messageId: String, text: String) = Unit
         override suspend fun persistMode(mode: AgentMode, modeBeforePlan: AgentMode?) = Unit
         override suspend fun recordLlmCall(stats: LlmCallStats) = Unit
+        override suspend fun persistTerminalReason(code: String?, detail: String?) = Unit
     }
 
     suspend fun persistWorkflowState(state: String?)
-    suspend fun persistUserContinuation(message: AgentMessage.UserMessage)
+
+    /**
+     * 持久化一条用户续段消息；[continuationReason] 为续段原因码（审计 G2），[iteration] 为迭代号。
+     * 参数可空：外部 / 内存路径不写 Room，仅保持接口签名一致。
+     */
+    suspend fun persistUserContinuation(
+        message: AgentMessage.UserMessage,
+        continuationReason: String? = null,
+        iteration: Int = 0
+    )
+
     suspend fun publishTransientInstruction(messageId: String, text: String)
     suspend fun persistMode(mode: AgentMode, modeBeforePlan: AgentMode?)
     suspend fun recordLlmCall(stats: LlmCallStats)
+
+    /** 落库本次运行的终端原因码与人类可读详情；非 Room 路径方法体可为空。 */
+    suspend fun persistTerminalReason(code: String?, detail: String?)
 }
 
 /**
@@ -79,7 +99,7 @@ sealed class AgentEvent {
         val cachedInputTokens: Int = 0,
         /** Anthropic thinking / redacted_thinking 内容块的原样快照（JSON 数组文本），随 reasoning 落库供后续轮原样回传。 */
         val thinkingBlocksJson: String = "",
-        /** 模型直出图片（Gemini 图像模型）落盘后构造的文件卡片，随消息落库供 UI 渲染。 */
+        /** 模型直出图片（Gemini 图像模型）落盘后构造的文件卡片，随消息落库供 UI 渲染，不回放进模型上下文。 */
         val attachments: List<com.aicode.feature.agent.presentation.AgentAttachment> = emptyList(),
         val messageId: String = java.util.UUID.randomUUID().toString(),
         val persisted: kotlinx.coroutines.CompletableDeferred<Unit>? = null,
@@ -91,7 +111,7 @@ sealed class AgentEvent {
     /** 流式过程中模型逐字吐出的文字（[accumulated] 为本轮已累积的完整文本，用于 UI 实时渲染，不落库）。 */
     data class AssistantDelta(val accumulated: String, val messageId: String) : AgentEvent()
 
-    /** 流式过程中模型逐字吐出的思考过程（[accumulated] 为本轮已累积的完整思考，用于 UI 实时渲染，不落库）。 */
+    /** 流式过程中模型逐字吐出的思考内容（[accumulated] 为本轮已累积的完整思考过程，用于 UI 实时渲染，不落库）。 */
     data class ReasoningDelta(val accumulated: String, val messageId: String) : AgentEvent()
 
     /** 模型决定调用某工具（执行前）。 */
@@ -100,15 +120,15 @@ sealed class AgentEvent {
     /**
      * 模型刚开始产出某次工具调用、工具名已知（参数还在流式传输中）。
      *
-     * 长参数工具（写整份文件、长命令）的参数流式可能持续好几秒，期间既没有正文也没有思考增量，
-     * UI 只能显示笼统的「正在思考」。这条事件让 UI 提前把状态说具体，不落库、不参与执行判定。
+     * 长参数工具（写整份文件、长命令）的参数流式期间一直停在「正在思考」，
+     * 免得 UI 与落库消息一直停留在「执行中」。
      */
     data class ToolCallPreparing(val toolName: String) : AgentEvent()
 
-    /** 工具执行过程中的实时累积输出（仅流式工具产生，用于 UI 实时渲染，不落库）。 */
+    /** 工具执行过程中的实时累积输出（仅流式工具产生，用于 UI 实时展示，不落库）。 */
     data class ToolCallProgress(val id: String, val toolName: String, val accumulated: String) : AgentEvent()
 
-    /** 工具执行完成的结果（成功、失败或被用户拒绝）。 */
+    /** 工具执行完成的结果。 */
     data class ToolCallFinished(
         val id: String,
         val toolName: String,
@@ -129,7 +149,7 @@ sealed class AgentEvent {
     /** 网络请求正在重试（首字节前失败触发自动重试）。仅用于 UI 实时展示，不落库。[error] 为触发重试的错误摘要。 */
     data class Retrying(val attempt: Int, val maxRetries: Int, val error: RetryErrorInfo) : AgentEvent()
 
-    /** 多 Key 自动切换：当前 Key 不可用，已改用第 [newIndex]/[total] 个 Key 重发本次请求。仅用于 UI 实时展示，不落库。 */
+    /** 多 Key 自动切换：当前 Key 不可用，已改用第 [newIndex]/[total] 个 Key 重发本次请求。仅用于 UI 实时展示。 */
     data class KeySwitched(val newIndex: Int, val total: Int) : AgentEvent()
 
     /** 正在进行上下文压缩。仅用于 UI 实时展示，不落库。 */
@@ -174,7 +194,7 @@ interface AgentWorkflow {
      * 手动触发指定会话的上下文压缩（供 /compress 命令调用）。
      * 复用自动压缩逻辑：解析当前生效 provider，对历史消息调用 ContextCompactor。
      * 压缩结果由 ContextCompactor 内部持久化，通过 [onEvent] 回调推送压缩进度事件。
-     * @return 是否实际触发了压缩（历史未超阈值时返回 false，不改动）。
+     * @return 是否实际触发了压缩（历史未超阈值时返回 false）。
      */
     suspend fun compactSession(sessionId: String, onEvent: suspend (AgentEvent) -> Unit = {}): Boolean
 
@@ -184,7 +204,7 @@ interface AgentWorkflow {
     /**
      * 为新建会话生成标题（供首条用户消息后异步调用）。
      * 默认跟随当前聊天模型；若配置了标题总结专用模型且可用则用之。
-     * 生成失败或取不到标题时返回 null（调用方保留临时标题）。
+     * 返回 null 表示直接展示 [error]。
      */
     suspend fun generateTitle(sessionId: String, request: String): String?
 
@@ -194,7 +214,7 @@ interface AgentWorkflow {
     /**
      * 根据 Git 差异文本生成符合 Conventional Commits 规范的提交信息。
      * 默认使用全局生效的 AI 供应商及默认模型。
-     * @param diff 变更内容差异文本（`git diff --cached` 或工作区差异）
+     * @param diff 完整差异文本（`git diff --cached` 或工作区差异）
      * @return 建议的提交说明，失败返回 null。
      */
     suspend fun generateCommitMessage(diff: String): String?

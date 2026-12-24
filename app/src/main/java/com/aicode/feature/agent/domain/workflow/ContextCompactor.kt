@@ -20,6 +20,7 @@ import com.aicode.feature.settings.data.remote.ModelMetadataService
 import com.aicode.feature.settings.data.repository.GeneralSettingsRepository
 import com.aicode.feature.settings.domain.model.ModelContextPolicy
 import com.aicode.feature.settings.domain.model.ProviderType
+import com.aicode.feature.settings.domain.service.ModelCostCalculator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Dispatchers
@@ -46,7 +47,8 @@ class ContextCompactor @Inject constructor(
     private val systemPromptProvider: SystemPromptProvider,
     private val llmCallRecordDao: LlmCallRecordDao,
     private val generalSettingsRepository: GeneralSettingsRepository,
-    private val messagePersistenceUseCase: MessagePersistenceUseCase
+    private val messagePersistenceUseCase: MessagePersistenceUseCase,
+    private val modelCostCalculator: ModelCostCalculator? = null
 ) {
     private companion object {
         const val TAG = "ContextCompactor"
@@ -231,6 +233,19 @@ class ContextCompactor @Inject constructor(
             throw e
         } finally {
             withContext(NonCancellable) {
+                val costUsd: Double? = try {
+                    modelCostCalculator?.costUsd(
+                        providerId = provider.providerId.ifBlank { "" },
+                        providerType = inferProviderType(provider),
+                        model = provider.model,
+                        inputTokens = (response?.inputTokens ?: 0).toLong(),
+                        cachedInputTokens = (response?.cachedInputTokens ?: 0).toLong(),
+                        outputTokens = (response?.outputTokens ?: 0).toLong(),
+                        cacheCreationTokens = (response?.cacheCreationTokens ?: 0).toLong()
+                    )
+                } catch (t: Throwable) {
+                    null
+                }
                 val stats = LlmCallStats(
                     providerId = provider.providerId.ifBlank { null },
                     model = provider.model,
@@ -242,7 +257,8 @@ class ContextCompactor @Inject constructor(
                     status = if (error == null) "success" else "error",
                     errorMessage = error,
                     stopReason = response?.stopReason,
-                    createdAt = startWall
+                    createdAt = startWall,
+                    costUsd = costUsd
                 )
                 if (persistence != null) {
                     runCatching { persistence.recordLlmCall(stats) }

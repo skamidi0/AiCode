@@ -23,6 +23,8 @@ data class BackupSnapshot(
     val chatSessions: List<ChatSessionDto> = emptyList(),
     val agentMessages: List<AgentMessageDto> = emptyList(),
     val todoItems: List<TodoItemDto> = emptyList(),
+    val continuationRecords: List<AgentContinuationRecordDto> = emptyList(),
+    val sideEffectLedger: List<SideEffectLedgerRecordDto> = emptyList(),
     val mcpServers: List<McpServerConfig> = emptyList(),
     val globalPermissionRules: List<PermissionRule> = emptyList(),
     val themeMode: String? = null,
@@ -258,4 +260,48 @@ data class TodoItemDto(
     val order: Int = 0,
     val createdAt: Long,
     val updatedAt: Long
+)
+
+/**
+ * 续段记录备份 DTO（审计 G2）：字段与 `AgentContinuationRecordEntity` 一一对应。
+ * 全部可空或带默认值，旧备份 jsonl 缺字段时反序列化取默认值，不抛异常。
+ */
+@Serializable
+data class AgentContinuationRecordDto(
+    val id: String,
+    val sessionId: String,
+    val runId: String,
+    val iteration: Int = 0,
+    val reasonCode: String = "",
+    val callId: String? = null,
+    val latestStateSummary: String? = null,
+    val inputTokens: Int = 0,
+    val outputTokens: Int = 0,
+    val elapsedMillis: Long = 0L,
+    val budgetSnapshotJson: String? = null,
+    val terminalReasonCode: String? = null,
+    val createdAt: Long = 0L
+)
+
+/**
+ * 副作用台账备份 DTO（审计 G4）：字段与 `ToolSideEffectLedgerEntity` 一一对应。
+ * natureCode / statusCode 为 code 字符串；未知 code 在恢复侧经既有 mapper 降级 WRITE / UNKNOWN。
+ * 全部可空或带默认值，兼容旧备份。
+ */
+@Serializable
+data class SideEffectLedgerRecordDto(
+    val id: String,
+    val sessionId: String,
+    val runId: String,
+    val callId: String,
+    val toolName: String,
+    val argsHash: String,
+    val resourceRefsJson: String = "[]",
+    val natureCode: String = "",
+    val statusCode: String = "",
+    val resultPaired: Boolean = false,
+    val resultSummary: String? = null,
+    val replayOfCallId: String? = null,
+    val createdAt: Long = 0L,
+    val finishedAt: Long? = null
 )

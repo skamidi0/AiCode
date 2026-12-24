@@ -1,7 +1,6 @@
 package com.aicode.feature.agent.domain.workflow
 
 import android.content.Context
-import android.os.SystemClock
 import android.util.Base64
 import com.aicode.R
 import com.aicode.core.util.FileLogger
@@ -80,6 +79,7 @@ import com.aicode.feature.settings.domain.model.ProviderType
 import com.aicode.feature.settings.domain.model.ModelContextPolicy
 import com.aicode.feature.settings.domain.model.ModelMetadata
 import com.aicode.feature.settings.domain.repository.AIProviderRepository
+import com.aicode.feature.settings.domain.service.ModelCostCalculator
 import com.aicode.feature.workspace.domain.FileAccessProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -139,19 +139,17 @@ class StatefulAgentWorkflow @Inject constructor(
     private val activeCharacterRepository: ActiveCharacterRepository,
     private val sideEffectLedger: SideEffectLedger,
     private val auditPersistence: AgentAuditPersistenceUseCase,
-    @param:ApplicationContext private val appContext: Context
+    @param:ApplicationContext private val appContext: Context,
+    private val modelCostCalculator: ModelCostCalculator? = null,
+    private val clock: WorkflowClock = WorkflowClock.SystemDefault
 ) : AgentWorkflow {
 
     private companion object {
         const val TAG = "StatefulAgentWorkflow"
         const val LIVE_TAIL_CHARS = 4_000
         const val PROGRESS_INTERVAL_MS = 250L
-        const val USER_REJECTED_CODE = "USER_REJECTED"
-        const val PLUGIN_HOOK_DENIED = "PLUGIN_HOOK_DENIED"
-        const val PLUGIN_REVIEW_DENIED = "PLUGIN_REVIEW_DENIED"
         /** 单次运行内允许的最大「模型回复 → 工具调用」轮次；超过即视为循环失控，终止流程。 */
         const val MAX_WORKFLOW_TURNS = 60
-        const val MAX_TURNS_CODE = "MAX_TURNS"
 
         // ---- G3 无进展空转守卫（与 MAX_WORKFLOW_TURNS 轮次上限相互独立） ----
         /** 连续多少轮没有新事实 / 新动作 / 新证据即终止；达到后终止码为 NO_PROGRESS。 */
@@ -166,6 +164,8 @@ class StatefulAgentWorkflow @Inject constructor(
         const val MAX_STATE_CHARS = 200_000
         /** 在途不可逆副作用数量上限。 */
         const val MAX_PENDING_IRREVERSIBLE = 8
+        /** 终止原因详情落库截断长度；避免把长错误堆栈 / 大段正文写进会话表。 */
+        const val MAX_STOP_REASON_DETAIL_CHARS = 500
         const val TITLE_GENERATOR_FILE = "agent/title-generator.md"
         const val TITLE_MAX_CHARS = 50
         const val COMMIT_GENERATOR_FILE = "agent/commit-generator.md"
@@ -225,7 +225,7 @@ class StatefulAgentWorkflow @Inject constructor(
             val approved: Boolean,
             val argsPreview: String,
             val denyReason: String = "用户拒绝执行该工具",
-            val errorCode: String = "USER_REJECTED"
+            val errorCode: String = StopReason.USER_REJECTED_CODE
         ) : AgentAction
         data class ToolBatchFinished(
             val results: List<ToolBatchResult>
@@ -235,7 +235,7 @@ class StatefulAgentWorkflow @Inject constructor(
     private data class PermissionCheckResult(
         val approved: Boolean,
         val denyReason: String = "用户拒绝执行该工具",
-        val errorCode: String = "USER_REJECTED"
+        val errorCode: String = StopReason.USER_REJECTED_CODE
     )
 
     private data class ToolRunResult(
@@ -255,6 +255,8 @@ class StatefulAgentWorkflow @Inject constructor(
         val toolCalls: Int,
         val inputTokens: Int,
         val outputTokens: Int,
+        /** 本次 LLM 调用预估费用（USD）；无单价按 0.0 计入累计预算快照。 */
+        val costUsd: Double,
         val nextAction: AgentAction
     )
 
@@ -422,7 +424,7 @@ class StatefulAgentWorkflow @Inject constructor(
                         newState = newState.copy(
                             isFinished = true,
                             error = action.response.stopDetail ?: "",
-                            errorCode = action.response.stopReason
+                            errorCode = StopReason.MODEL_ABORTED_CODE
                         )
                     } else if (action.response.isTruncated) {
                         val continuation = AgentMessage.UserMessage(content = "Your response was truncated. Continue from where it stopped.")
@@ -444,7 +446,7 @@ class StatefulAgentWorkflow @Inject constructor(
                     newState = newState.copy(
                         isFinished = true,
                         error = "已达到工具循环轮次上限（$MAX_WORKFLOW_TURNS 轮），流程已停止。",
-                        errorCode = MAX_TURNS_CODE
+                        errorCode = StopReason.MAX_TURNS_CODE
                     )
                 } else {
                     // 本批多个 tool_call：全部进入待权限队列，逐个弹窗收集批准；
@@ -470,7 +472,11 @@ class StatefulAgentWorkflow @Inject constructor(
                 }
             }
             is AgentAction.LlmError -> {
-                newState = state.copy(isFinished = true, error = action.error, errorCode = action.reasonCode)
+                newState = state.copy(
+                    isFinished = true,
+                    error = action.error,
+                    errorCode = action.reasonCode ?: StopReason.LLM_ERROR_CODE
+                )
             }
             is AgentAction.PermissionEvaluated -> {
                 if (action.approved) {
@@ -488,7 +494,7 @@ class StatefulAgentWorkflow @Inject constructor(
                     }
                 } else {
                     val rawResult = ToolResult.Error(action.denyReason, action.errorCode).toTransportString()
-                    if (action.errorCode == USER_REJECTED_CODE) {
+                    if (action.errorCode == StopReason.USER_REJECTED_CODE) {
                         // 模型一次可能返回多个 tool_calls。用户拒绝批次中任意一个 → 整批取消：
                         // 按 batchToolCalls 原始顺序为所有调用补上 tool 响应（不重复不遗漏），
                         // 否则 assistant(toolCalls=N) 后只有部分 tool 消息，OpenAI 会报 400
@@ -499,7 +505,7 @@ class StatefulAgentWorkflow @Inject constructor(
                                 toolName = call.name,
                                 result = ToolResult.Error(
                                     "用户拒绝了本轮工具调用，该调用未执行。",
-                                    USER_REJECTED_CODE
+                                    StopReason.USER_REJECTED_CODE
                                 ).toTransportString()
                             )
                         }
@@ -508,7 +514,9 @@ class StatefulAgentWorkflow @Inject constructor(
                             batchToolCalls = emptyList(),
                             pendingPermissionCalls = emptyList(),
                             approvedToolCalls = emptyList(),
-                            isFinished = true
+                            isFinished = true,
+                            error = action.denyReason,
+                            errorCode = StopReason.USER_REJECTED_CODE
                         )
                         // 已批准未执行（已收到 ToolCallStarted）的工具需补发完成事件，
                         // 否则 UI 与落库消息会一直停留在「执行中」。
@@ -584,19 +592,7 @@ class StatefulAgentWorkflow @Inject constructor(
         return Pair(newState, effects)
     }
 
-    // ---- G3 无进展空转判定纯函数（与 MAX_WORKFLOW_TURNS 轮次上限相互独立） ----
-
-    /** 最近若干条工具结果文本指纹；结果文本内容变化视为产生新事实。 */
-    private fun factFingerprint(messages: List<AgentMessage>): String {
-        val results = messages.filterIsInstance<AgentMessage.ToolResultMessage>()
-        return results.takeLast(4).joinToString("|") { it.toolName + ":" + it.result.take(500) }
-    }
-
-    /** 本轮工具动作签名：工具名 + 参数哈希排序；动作或参数变化视为产生新动作。 */
-    private fun actionSignature(toolCalls: List<ToolCall>): String =
-        toolCalls.sortedBy { it.name }.joinToString("|") {
-            it.name + ":" + SideEffectHasher.argsHash(it.name, it.arguments)
-        }
+    // ---- G3 无进展空转判定（纯函数抽离至 [ProgressGuard]，审计 §4-5） ----
 
     /** 比对历史指纹 / 动作签名 / 证据强度；有进展清零 streak，否则 streak +1。 */
     private fun evaluateProgress(
@@ -604,33 +600,34 @@ class StatefulAgentWorkflow @Inject constructor(
         messages: List<AgentMessage>,
         toolCalls: List<ToolCall>
     ): AgentSessionState {
-        val fact = factFingerprint(messages)
-        val action = actionSignature(toolCalls)
-        val previousResults = state.messages.filterIsInstance<AgentMessage.ToolResultMessage>()
-        val currentResults = messages.filterIsInstance<AgentMessage.ToolResultMessage>()
-        val previousLastLen = previousResults.lastOrNull()?.result?.length ?: 0
-        val currentLastLen = currentResults.lastOrNull()?.result?.length ?: 0
-        val evidenceGrew = currentResults.size > previousResults.size || currentLastLen > previousLastLen
-        val hasNew = fact != state.lastFactFingerprint || action != state.lastActionSignature || evidenceGrew
-        return if (hasNew) {
-            state.copy(lastFactFingerprint = fact, lastActionSignature = action, noProgressStreak = 0)
-        } else {
-            state.copy(noProgressStreak = state.noProgressStreak + 1)
-        }
+        val guarded = ProgressGuard.evaluateProgress(
+            previousMessages = state.messages,
+            currentMessages = messages,
+            toolCalls = toolCalls,
+            previousFactFingerprint = state.lastFactFingerprint,
+            previousActionSignature = state.lastActionSignature,
+            previousStreak = state.noProgressStreak
+        )
+        return state.copy(
+            lastFactFingerprint = guarded.factFingerprint,
+            lastActionSignature = guarded.actionSignature,
+            noProgressStreak = guarded.noProgressStreak
+        )
     }
 
     private fun noProgressFinished(state: AgentSessionState): Boolean =
-        state.noProgressStreak >= MAX_NO_PROGRESS_TURNS
+        ProgressGuard.noProgressFinished(state.noProgressStreak, MAX_NO_PROGRESS_TURNS)
 
     // ---- G7 预算快照与护栏纯函数 ----
 
-    /** 运行态预算快照：时长、累计 token、状态大小、在途不可逆副作用计数。 */
+    /** 运行态预算快照：时长、累计 token、状态大小、在途不可逆副作用计数、累计费用（USD）。 */
     private data class BudgetSnapshot(
         val elapsedMs: Long,
         val inputTokens: Int,
         val outputTokens: Int,
         val stateChars: Int,
-        val pendingIrreversible: Int
+        val pendingIrreversible: Int,
+        val costUsd: Double = 0.0
     )
 
     /** 历史消息文本规模估算（字符数）；不做分词，只作为状态大小护栏口径。 */
@@ -687,6 +684,8 @@ class StatefulAgentWorkflow @Inject constructor(
     /**
      * 落库一条续段 / 终止审计记录。sessionId 不可得（无会话上下文）时跳过；
      * [terminalReasonCode] 为 null 表示普通续段，非 null 表示运行终止行。
+     * [planMeta] 携带工具调度计划的分组元数据（并行组数、串行链数、备注列表），
+     * 写入既有预算快照 JSON 的扩展字段，不新建表 / 列（审计 §4-3）。
      */
     private suspend fun persistContinuationRecord(
         state: AgentSessionState,
@@ -700,7 +699,9 @@ class StatefulAgentWorkflow @Inject constructor(
         outputTokens: Int,
         pendingIrreversible: Int,
         runStartedAtMs: Long,
-        terminalReasonCode: String?
+        terminalReasonCode: String?,
+        costUsd: Double = 0.0,
+        planMeta: SchedulerPlanMeta? = null
     ) {
         val sessionId = context.sessionId
             ?: (context.turn?.sessionRef as? SessionRef.Room)?.opaqueId
@@ -710,23 +711,30 @@ class StatefulAgentWorkflow @Inject constructor(
             userRequest = userRequest,
             availableTools = tools.map { it.name }
         )
-        val elapsedMs = System.currentTimeMillis() - runStartedAtMs
+        val elapsedMs = clock.nowMs() - runStartedAtMs
         val snapshot = BudgetSnapshot(
             elapsedMs = elapsedMs,
             inputTokens = inputTokens,
             outputTokens = outputTokens,
             stateChars = estimateStateChars(state.messages),
-            pendingIrreversible = pendingIrreversible
+            pendingIrreversible = pendingIrreversible,
+            costUsd = costUsd
         )
-        val budgetJson = kotlinx.serialization.json.JsonObject(
-            mapOf(
-                "elapsedMs" to kotlinx.serialization.json.JsonPrimitive(snapshot.elapsedMs),
-                "inputTokens" to kotlinx.serialization.json.JsonPrimitive(snapshot.inputTokens),
-                "outputTokens" to kotlinx.serialization.json.JsonPrimitive(snapshot.outputTokens),
-                "stateChars" to kotlinx.serialization.json.JsonPrimitive(snapshot.stateChars),
-                "pendingIrreversible" to kotlinx.serialization.json.JsonPrimitive(snapshot.pendingIrreversible)
-            )
-        ).toString()
+        val budgetFields = mutableMapOf<String, JsonElement>(
+            "elapsedMs" to kotlinx.serialization.json.JsonPrimitive(snapshot.elapsedMs),
+            "inputTokens" to kotlinx.serialization.json.JsonPrimitive(snapshot.inputTokens),
+            "outputTokens" to kotlinx.serialization.json.JsonPrimitive(snapshot.outputTokens),
+            "stateChars" to kotlinx.serialization.json.JsonPrimitive(snapshot.stateChars),
+            "pendingIrreversible" to kotlinx.serialization.json.JsonPrimitive(snapshot.pendingIrreversible),
+            // §4-2：累计费用（USD）；旧 JSON 无该字段时读取方按 0.0 容错。
+            "costUsd" to kotlinx.serialization.json.JsonPrimitive(snapshot.costUsd)
+        )
+        planMeta?.let { meta ->
+            budgetFields["parallelGroupCount"] = kotlinx.serialization.json.JsonPrimitive(meta.parallelGroupCount)
+            budgetFields["serialChainCount"] = kotlinx.serialization.json.JsonPrimitive(meta.serialChainCount)
+            budgetFields["planNotes"] = JsonArray(meta.notes.map { kotlinx.serialization.json.JsonPrimitive(it) })
+        }
+        val budgetJson = JsonObject(budgetFields).toString()
         auditPersistence.persistContinuationRecord(
             AgentContinuationRecordEntity(
                 id = UUID.randomUUID().toString(),
@@ -741,9 +749,33 @@ class StatefulAgentWorkflow @Inject constructor(
                 elapsedMillis = elapsedMs,
                 budgetSnapshotJson = budgetJson,
                 terminalReasonCode = terminalReasonCode,
-                createdAt = System.currentTimeMillis()
+                createdAt = clock.nowMs()
             )
         )
+    }
+
+    /** 工具调度计划元数据（并行组数、串行链数、备注列表），随续段记录 JSON 落库（§4-3）。 */
+    private data class SchedulerPlanMeta(
+        val parallelGroupCount: Int,
+        val serialChainCount: Int,
+        val notes: List<String>
+    )
+
+    /**
+     * 把本次运行的终止原因码与人类可读详情写入会话表（§4-1）；
+     * 历史旧会话两列保持 null，本方法只在运行终止路径调用。详情取 [state.error]，不落原始堆栈。
+     */
+    private suspend fun persistSessionStopReason(
+        context: AgentContext,
+        state: AgentSessionState,
+        terminalReasonCode: String?
+    ) {
+        val sessionId = context.sessionId
+            ?: (context.turn?.sessionRef as? SessionRef.Room)?.opaqueId
+            ?: return
+        val detail = state.error?.take(MAX_STOP_REASON_DETAIL_CHARS)
+        sessionUseCase.updateStopReason(sessionId, terminalReasonCode, detail)
+        context.turn?.persistence?.persistTerminalReason(terminalReasonCode, detail)
     }
 
     /** 构造一条台账记录（G4）；sessionId 不可得时落到 `no-session` 占位，不抛异常。 */
@@ -765,7 +797,7 @@ class StatefulAgentWorkflow @Inject constructor(
             resourceRefs = SideEffectNatureClassifier.resourceRefs(call),
             nature = nature,
             status = status,
-            createdAt = System.currentTimeMillis()
+            createdAt = clock.nowMs()
         )
     }
 
@@ -786,15 +818,18 @@ class StatefulAgentWorkflow @Inject constructor(
         val hookScope = if (context.agentDefinition != null) "subagent" else "main"
         val hookAgentName = context.agentDefinition?.name
 
-        // ---- G7 运行态预算快照（时间 / token / 状态大小 / 在途不可逆副作用计数） ----
-        val runStartedAtMs = System.currentTimeMillis()
+        // ---- G7 运行态预算快照（时间 / token / 状态大小 / 在途不可逆副作用计数 / 累计费用） ----
+        val runStartedAtMs = clock.nowMs()
         var cumInputTokens = 0
         var cumOutputTokens = 0
+        var cumCostUsd = 0.0
         val pendingIrreversible = AtomicInteger(0)
         var lastInputTokens = 0
         var lastOutputTokens = 0
         var lastToolNames: List<String> = emptyList()
         var terminalRecordPersisted = false
+        /** 最近一批工具调度计划的分组元数据（§4-3），随下一条续段记录落库。 */
+        var lastPlanMeta: SchedulerPlanMeta? = null
 
         return channelFlow {
             val delegations = mutableMapOf<String, ToolDelegation>()
@@ -874,7 +909,11 @@ class StatefulAgentWorkflow @Inject constructor(
                 when (effect) {
                     is AgentSideEffect.PersistUser -> {
                         if (currentContext.turn != null) {
-                            currentContext.turn.persistence.persistUserContinuation(effect.message)
+                            currentContext.turn.persistence.persistUserContinuation(
+                                effect.message,
+                                continuationReason = effect.reason.code,
+                                iteration = effect.iteration
+                            )
                         } else {
                             currentContext.sessionId?.let { sessionId ->
                                 messagePersistenceUseCase.persist(
@@ -892,11 +931,12 @@ class StatefulAgentWorkflow @Inject constructor(
                     is AgentSideEffect.CallLlm -> {
                         // G7：进入下一次 LLM 前检查运行预算；超限即终止，终止行落续段记录。
                         val budgetSnapshot = BudgetSnapshot(
-                            elapsedMs = System.currentTimeMillis() - runStartedAtMs,
+                            elapsedMs = clock.nowMs() - runStartedAtMs,
                             inputTokens = cumInputTokens,
                             outputTokens = cumOutputTokens,
                             stateChars = estimateStateChars(state.messages),
-                            pendingIrreversible = pendingIrreversible.get()
+                            pendingIrreversible = pendingIrreversible.get(),
+                            costUsd = cumCostUsd
                         )
                         val budgetExceeded = budgetViolation(budgetSnapshot)
                         if (budgetExceeded != null) {
@@ -917,8 +957,10 @@ class StatefulAgentWorkflow @Inject constructor(
                                 outputTokens = lastOutputTokens,
                                 pendingIrreversible = pendingIrreversible.get(),
                                 runStartedAtMs = runStartedAtMs,
-                                terminalReasonCode = StopReason.BUDGET_EXCEEDED_CODE
+                                terminalReasonCode = StopReason.BUDGET_EXCEEDED_CODE,
+                                costUsd = cumCostUsd
                             )
+                            persistSessionStopReason(currentContext, state, StopReason.BUDGET_EXCEEDED_CODE)
                             terminalRecordPersisted = true
                             break
                         }
@@ -938,7 +980,9 @@ class StatefulAgentWorkflow @Inject constructor(
                             outputTokens = lastOutputTokens,
                             pendingIrreversible = pendingIrreversible.get(),
                             runStartedAtMs = runStartedAtMs,
-                            terminalReasonCode = null
+                            terminalReasonCode = null,
+                            costUsd = cumCostUsd,
+                            planMeta = lastPlanMeta
                         )
                         val result = executeLlmCall(
                             state = state,
@@ -966,6 +1010,7 @@ class StatefulAgentWorkflow @Inject constructor(
                         lastOutputTokens = result.outputTokens
                         cumInputTokens += result.inputTokens
                         cumOutputTokens += result.outputTokens
+                        cumCostUsd += result.costUsd
                         lastToolNames = currentTools.map { it.name }
                         actionQueue.addLast(result.nextAction)
                     }
@@ -1005,7 +1050,7 @@ class StatefulAgentWorkflow @Inject constructor(
                             PermissionCheckResult(
                                 approved = false,
                                 denyReason = hookDecision.denyReason ?: "插件阻止了该工具调用",
-                                errorCode = PLUGIN_HOOK_DENIED
+                                errorCode = StopReason.PLUGIN_HOOK_DENIED_CODE
                             )
                         } else {
                             requestPermissionIfNeeded(
@@ -1057,7 +1102,7 @@ class StatefulAgentWorkflow @Inject constructor(
                                     toolName = toolCall.name,
                                     result = ToolResult.Error(
                                         "用户拒绝了本轮工具调用，该调用未执行。",
-                                        USER_REJECTED_CODE
+                                        StopReason.USER_REJECTED_CODE
                                     ).toTransportString(),
                                     isError = true
                                 )
@@ -1065,7 +1110,7 @@ class StatefulAgentWorkflow @Inject constructor(
                         }
                     }
                     is AgentSideEffect.ExecuteToolBatch -> {
-                        val (updatedContext, batchResults) = executeToolBatch(
+                        val (updatedContext, batchResults, planMeta) = executeToolBatch(
                             toolCalls = effect.toolCalls,
                             context = currentContext,
                             delegations = delegations,
@@ -1076,14 +1121,17 @@ class StatefulAgentWorkflow @Inject constructor(
                             pendingIrreversible = pendingIrreversible
                         ) { send(it) }
                         currentContext = updatedContext
+                        lastPlanMeta = planMeta
                         actionQueue.addLast(AgentAction.ToolBatchFinished(batchResults))
                     }
                 }
             }
         }
 
-        // G7：运行终止时把终止原因码与说明落到续段记录（会话表无对应更新方法时，续段记录为审计落点；缺口见交付报告）。
-        if (state.errorCode != null && !terminalRecordPersisted) {
+        // §4-1 / §4-4：运行终止时把终止原因码与说明落到续段记录、会话表与 Turn 持久化；
+        // 自然完成（无错误码）同样落 COMPLETED，成功完成与失败终止可区分。
+        val terminalCode = state.errorCode ?: StopReason.COMPLETED_CODE
+        if (!terminalRecordPersisted) {
             persistContinuationRecord(
                 state = state,
                 context = currentContext,
@@ -1096,9 +1144,12 @@ class StatefulAgentWorkflow @Inject constructor(
                 outputTokens = lastOutputTokens,
                 pendingIrreversible = pendingIrreversible.get(),
                 runStartedAtMs = runStartedAtMs,
-                terminalReasonCode = state.errorCode
+                terminalReasonCode = terminalCode,
+                costUsd = cumCostUsd,
+                planMeta = lastPlanMeta
             )
         }
+        persistSessionStopReason(currentContext, state, terminalCode)
 
         state.error?.let {
             hookTerminalError = true
@@ -1165,6 +1216,7 @@ class StatefulAgentWorkflow @Inject constructor(
         var compactedMessages = currentState.messages
         var callInputTokens = 0
         var callOutputTokens = 0
+        var lastCallCostUsd = 0.0
 
         if (!didCompactionAttemptFail) {
             val estimate = kotlinx.coroutines.withContext(Dispatchers.Default) {
@@ -1225,6 +1277,7 @@ class StatefulAgentWorkflow @Inject constructor(
                 0,
                 callInputTokens,
                 callOutputTokens,
+                0.0,
                 AgentAction.LlmError("", "input_budget_exceeded")
             )
         }
@@ -1242,14 +1295,14 @@ class StatefulAgentWorkflow @Inject constructor(
             estimatedInputTokens = predictedInput
         )
 
-        val callStartElapsed = SystemClock.elapsedRealtime()
-        val callStartWall = System.currentTimeMillis()
+        val callStartElapsed = clock.elapsedRealtimeMs()
+        val callStartWall = clock.nowMs()
         var callError: String? = null
         var callCompleted = false
         var hookToolCalls = 0
         var callDurationMillis: Int? = null
         val responseMessageId = UUID.randomUUID().toString()
-        val stream = StreamAccumulator(callStartElapsed, responseMessageId, emit = sendEvent)
+        val stream = StreamAccumulator(callStartElapsed, responseMessageId, emit = sendEvent, clock = clock)
         var nextAction: AgentAction? = null
 
         try {
@@ -1274,7 +1327,7 @@ class StatefulAgentWorkflow @Inject constructor(
                 if (provider is AnthropicAdapter) provider.maxOutputTokens = modelOutputLimit
             }
             callDurationMillis = stream.durationElapsed?.toInt()
-                ?: (SystemClock.elapsedRealtime() - callStartElapsed).toInt()
+                ?: (clock.elapsedRealtimeMs() - callStartElapsed).toInt()
             stream.flush()
             val aiResponse = stream.finalResponse ?: AIResponse(content = stream.text.toString())
             hookToolCalls = aiResponse.toolCalls.size
@@ -1355,7 +1408,7 @@ class StatefulAgentWorkflow @Inject constructor(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            callDurationMillis = (SystemClock.elapsedRealtime() - callStartElapsed).toInt()
+            callDurationMillis = (clock.elapsedRealtimeMs() - callStartElapsed).toInt()
             // 签名校验失败：按官方恢复步骤清掉报错位置及其后的 thinking 快照、落库，再重发一次。
             if (error is ThinkingSignatureInvalidException && stream.text.isEmpty() && stream.reasoning.isEmpty()) {
                 val (stripped, changedIds) = stripThinkingSnapshots(currentState.messages, error.fromMessageId)
@@ -1413,7 +1466,8 @@ class StatefulAgentWorkflow @Inject constructor(
                 hookSessionId = hookSessionId,
                 hookRunId = hookRunId,
                 hookScope = hookScope,
-                hookAgentName = hookAgentName
+                hookAgentName = hookAgentName,
+                onCostRecorded = { recorded -> lastCallCostUsd = recorded }
             )
         }
 
@@ -1426,6 +1480,7 @@ class StatefulAgentWorkflow @Inject constructor(
             hookToolCalls,
             callInputTokens,
             callOutputTokens,
+            lastCallCostUsd,
             checkNotNull(nextAction)
         )
     }
@@ -1443,15 +1498,36 @@ class StatefulAgentWorkflow @Inject constructor(
         hookSessionId: String?,
         hookRunId: String,
         hookScope: String,
-        hookAgentName: String?
+        hookAgentName: String?,
+        onCostRecorded: (Double) -> Unit = {}
     ) {
-        val durationMillis = callDurationMillis ?: (SystemClock.elapsedRealtime() - callStartElapsed).toInt()
+        val durationMillis = callDurationMillis ?: (clock.elapsedRealtimeMs() - callStartElapsed).toInt()
         val usage = stream.finalResponse
         val status = when {
             callCompleted -> "success"
             callError != null -> "error"
             else -> "cancelled"
         }
+        // §4-2：本地定价折算；calculator 缺失或模型无单价时返回 null，预算快照按 0.0 计入，不凭空收费。
+        val providerType = when (provider) {
+            is AnthropicAdapter -> ProviderType.ANTHROPIC
+            is GeminiAdapter -> ProviderType.GEMINI
+            else -> ProviderType.OPENAI
+        }
+        val costUsd: Double? = try {
+            modelCostCalculator?.costUsd(
+                providerId = provider.providerId.ifBlank { "" },
+                providerType = providerType,
+                model = provider.model,
+                inputTokens = (usage?.inputTokens ?: 0).toLong(),
+                cachedInputTokens = (usage?.cachedInputTokens ?: 0).toLong(),
+                outputTokens = (usage?.outputTokens ?: 0).toLong(),
+                cacheCreationTokens = (usage?.cacheCreationTokens ?: 0).toLong()
+            )
+        } catch (t: Throwable) {
+            null
+        }
+        onCostRecorded(costUsd ?: 0.0)
         pluginHookDispatcher.dispatchRequestFinished(
             sessionId = hookSessionId,
             runId = hookRunId,
@@ -1488,7 +1564,8 @@ class StatefulAgentWorkflow @Inject constructor(
                         reasoningWire = reasoningPlan.wireSummary(),
                         reasoningClampedFrom = reasoningPlan.clampedFrom(context.reasoningEffort),
                         ttfbMillis = stream.ttfbElapsed?.toInt(),
-                        retryCount = stream.retryAttempts
+                        retryCount = stream.retryAttempts,
+                        costUsd = costUsd
                     )
                 )
             } else {
@@ -1529,7 +1606,7 @@ class StatefulAgentWorkflow @Inject constructor(
         hookAgentName: String?,
         pendingIrreversible: AtomicInteger,
         sendEvent: suspend (AgentEvent) -> Unit
-    ): Pair<AgentContext, List<ToolBatchResult>> {
+    ): Triple<AgentContext, List<ToolBatchResult>, SchedulerPlanMeta> {
         var currentContext = context
         val toolStartedAt = ConcurrentHashMap<String, Long>()
         toolCalls.forEach { toolCall ->
@@ -1581,14 +1658,20 @@ class StatefulAgentWorkflow @Inject constructor(
 
         // ---- G5 依赖调度：并行组内并发，串行链依次执行；per-path Mutex 在执行层继续生效 ----
         val runResults = mutableMapOf<String, ToolRunResult>()
+        var planMeta = SchedulerPlanMeta(0, 0, emptyList())
         if (allowedCalls.isNotEmpty()) {
             val scheduler = ToolDependencyScheduler { toolRegistry.getTool(it) }
             val plan = scheduler.schedule(allowedCalls)
+            planMeta = SchedulerPlanMeta(
+                parallelGroupCount = plan.parallelGroups.size,
+                serialChainCount = plan.serialChains.size,
+                notes = plan.notes
+            )
             coroutineScope {
                 val pathLocks = ConcurrentHashMap<String, Mutex>()
 
                 suspend fun runOne(call: ToolCall): ToolRunResult {
-                    toolStartedAt[call.id] = SystemClock.elapsedRealtime()
+                    toolStartedAt[call.id] = clock.elapsedRealtimeMs()
                     pluginHookDispatcher.dispatchToolStarted(
                         sessionId = hookSessionId,
                         runId = hookRunId,
@@ -1701,7 +1784,7 @@ class StatefulAgentWorkflow @Inject constructor(
 
         batchResults.forEach { result ->
             val startedAt = toolStartedAt.remove(result.id)
-            val duration = startedAt?.let { (SystemClock.elapsedRealtime() - it).toInt() } ?: 0
+            val duration = startedAt?.let { (clock.elapsedRealtimeMs() - it).toInt() } ?: 0
             pluginHookDispatcher.dispatchToolFinished(
                 sessionId = hookSessionId,
                 runId = hookRunId,
@@ -1760,7 +1843,7 @@ class StatefulAgentWorkflow @Inject constructor(
         if (notifySessionId != null && notifications.isNotEmpty()) {
             agentNotificationCenter.ack(notifySessionId, notifications.map { it.seq })
         }
-        return currentContext to batchResults
+        return Triple(currentContext, batchResults, planMeta)
     }
 
     /**
@@ -1777,7 +1860,8 @@ class StatefulAgentWorkflow @Inject constructor(
         private val callStartElapsed: Long,
         private val responseMessageId: String,
         private val materialize: (StringBuilder) -> String = { it.toString() },
-        private val emit: suspend (AgentEvent) -> Unit
+        private val emit: suspend (AgentEvent) -> Unit,
+        private val clock: WorkflowClock = WorkflowClock.SystemDefault
     ) {
         private companion object {
             const val DELTA_THROTTLE_MS = 60L
@@ -1804,14 +1888,14 @@ class StatefulAgentWorkflow @Inject constructor(
             when (chunk) {
                 is AIStreamChunk.RequestQueued -> emit(AgentEvent.RequestQueued(chunk.requestsAhead))
                 AIStreamChunk.RequestStarted -> {
-                    requestStartElapsed = SystemClock.elapsedRealtime()
+                    requestStartElapsed = clock.elapsedRealtimeMs()
                     emit(AgentEvent.RequestStarted)
                 }
                 is AIStreamChunk.TextDelta -> {
                     markTtfb()
                     text.append(chunk.text)
                     textDirty = true
-                    val now = SystemClock.elapsedRealtime()
+                    val now = clock.elapsedRealtimeMs()
                     if (now - lastTextSentAt >= DELTA_THROTTLE_MS) {
                         flushText()
                         lastTextSentAt = now
@@ -1822,7 +1906,7 @@ class StatefulAgentWorkflow @Inject constructor(
                     markTtfb()
                     reasoning.append(chunk.text)
                     reasoningDirty = true
-                    val now = SystemClock.elapsedRealtime()
+                    val now = clock.elapsedRealtimeMs()
                     if (now - lastReasoningSentAt >= DELTA_THROTTLE_MS) {
                         flushReasoning()
                         lastReasoningSentAt = now
@@ -1840,7 +1924,7 @@ class StatefulAgentWorkflow @Inject constructor(
                 is AIStreamChunk.Final -> {
                     // 纯工具调用轮没有文本/思考增量，Final 是首个内容事件，兜底记为 TTFB
                     markTtfb()
-                    durationElapsed = SystemClock.elapsedRealtime() - requestStartElapsed
+                    durationElapsed = clock.elapsedRealtimeMs() - requestStartElapsed
                     finalResponse = chunk.response
                 }
                 is AIStreamChunk.ToolCallDeclared -> {
@@ -1866,7 +1950,7 @@ class StatefulAgentWorkflow @Inject constructor(
 
         private fun markTtfb() {
             if (ttfbElapsed == null) {
-                ttfbElapsed = SystemClock.elapsedRealtime() - requestStartElapsed
+                ttfbElapsed = clock.elapsedRealtimeMs() - requestStartElapsed
             }
         }
 
@@ -1966,7 +2050,7 @@ class StatefulAgentWorkflow @Inject constructor(
         ) { chunk ->
             live.append(chunk).append('\n')
             if (live.length > LIVE_TAIL_CHARS) live.delete(0, live.length - LIVE_TAIL_CHARS)
-            val now = System.currentTimeMillis()
+            val now = clock.nowMs()
             if (now - lastEmitMs >= PROGRESS_INTERVAL_MS) {
                 lastEmitMs = now
                 onEvent(AgentEvent.ToolCallProgress(toolCall.id, toolCall.name, live.toString()))
@@ -2049,8 +2133,8 @@ class StatefulAgentWorkflow @Inject constructor(
         val provider = resolveTitleFallbackProvider(sessionId) ?: getEffectiveProvider(sessionId)
         val prompt = promptProvider.resolvePrompt(TITLE_GENERATOR_FILE)
             .replace(LEADING_COMMENT, "")
-        val callStartWall = System.currentTimeMillis()
-        val callStartElapsed = SystemClock.elapsedRealtime()
+        val callStartWall = clock.nowMs()
+        val callStartElapsed = clock.elapsedRealtimeMs()
         var callCompleted = false
         var callError: String? = null
         var usage: AIResponse? = null
@@ -2070,7 +2154,7 @@ class StatefulAgentWorkflow @Inject constructor(
             callError = e.message ?: e.javaClass.simpleName
             throw e
         } finally {
-            val durationMillis = (SystemClock.elapsedRealtime() - callStartElapsed).toInt()
+            val durationMillis = (clock.elapsedRealtimeMs() - callStartElapsed).toInt()
             runCatching {
                 llmCallRecordDao.insert(
                     LlmCallRecordEntity(
@@ -2137,7 +2221,7 @@ class StatefulAgentWorkflow @Inject constructor(
                             if (live.length > LIVE_TAIL_CHARS) {
                                 live.delete(0, live.length - LIVE_TAIL_CHARS)
                             }
-                            val now = System.currentTimeMillis()
+                            val now = clock.nowMs()
                             if (now - lastEmitMs >= PROGRESS_INTERVAL_MS) {
                                 lastEmitMs = now
                                 onEvent(AgentEvent.ToolCallProgress(toolCall.id, toolCall.name, live.toString()))
@@ -2172,7 +2256,7 @@ class StatefulAgentWorkflow @Inject constructor(
                     if (estimatedBytes > MAX_GENERATED_IMAGE_BYTES) return@runCatching
                     val bytes = Base64.decode(image.base64Data, Base64.DEFAULT)
                     if (bytes.isEmpty() || bytes.size > MAX_GENERATED_IMAGE_BYTES) return@runCatching
-                    val unique = "${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}"
+                    val unique = "${clock.nowMs()}_${UUID.randomUUID().toString().take(8)}"
                     val targetPath = "$GENERATED_IMAGE_DIR/gen_$unique.${extForMime(image.mimeType)}"
                     fileAccess.writeBytes(targetPath, bytes, overwrite = false)
                     val displayPath = fileAccess.toDisplayPath(targetPath)
@@ -2395,7 +2479,7 @@ class StatefulAgentWorkflow @Inject constructor(
                         PermissionReviewDecision.DENY -> return PermissionCheckResult(
                             approved = false,
                             denyReason = review.reason ?: "插件代审核拒绝了该工具调用",
-                            errorCode = PLUGIN_REVIEW_DENIED
+                            errorCode = StopReason.PLUGIN_REVIEW_DENIED_CODE
                         )
                         PermissionReviewDecision.PASS -> Unit
                     }
@@ -2408,7 +2492,11 @@ class StatefulAgentWorkflow @Inject constructor(
                     sessionId = sessionId.orEmpty()
                 )
                 when (permissionManager.awaitApproval(request)) {
-                    PermissionChoice.REJECT -> PermissionCheckResult(false, "用户拒绝执行该工具", "USER_REJECTED")
+                    PermissionChoice.REJECT -> PermissionCheckResult(
+                        approved = false,
+                        denyReason = "用户拒绝执行该工具",
+                        errorCode = StopReason.USER_REJECTED_CODE
+                    )
                     PermissionChoice.ONCE -> {
                         if (tool.name == ToolPermissionPolicyEngine.PHONE_CONTROL_TOOL) {
                             policyEngine.markPhoneControlTaskConfirmed(runId)

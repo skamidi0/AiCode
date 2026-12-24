@@ -90,7 +90,8 @@ class StatefulAgentWorkflowTest {
         activeCharacterRepository = activeCharacters,
         sideEffectLedger = sideEffectLedger,
         auditPersistence = auditPersistence,
-        appContext = mockk(relaxed = true)
+        appContext = mockk(relaxed = true),
+        modelCostCalculator = mockk(relaxed = true)
     )
 
     @Before

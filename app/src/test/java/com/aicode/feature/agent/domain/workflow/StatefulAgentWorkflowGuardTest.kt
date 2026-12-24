@@ -63,33 +63,38 @@ class StatefulAgentWorkflowGuardTest {
     private val planApprovalManager = mockk<com.aicode.feature.agent.domain.tool.mode.PlanApprovalManager>(relaxed = true)
     private val notificationCenter = mockk<com.aicode.feature.agent.domain.notification.AgentNotificationCenter>(relaxed = true)
     private val eventInjector = mockk<com.aicode.feature.agent.domain.notification.AgentEventInjector>(relaxed = true)
-    private val workflow = StatefulAgentWorkflow(
-        toolRegistry = tools,
-        aiProviderRepository = providers,
-        providerFactory = factory,
-        promptProvider = prompts,
-        permissionManager = mockk(relaxed = true),
-        policyEngine = policy,
-        contextCompactor = compactor,
-        planApprovalManager = planApprovalManager,
-        toolOutputStore = outputStore,
-        modelMetadataService = metadata,
-        compactionModelSettingsRepository = compactionSettings,
-        titleModelSettingsRepository = mockk(relaxed = true),
-        defaultModelSettingsRepository = defaultSettings,
-        sessionUseCase = sessions,
-        messagePersistenceUseCase = mockk(relaxed = true),
-        checkpointManager = checkpoints,
-        llmCallRecordDao = mockk(relaxed = true),
-        agentNotificationCenter = notificationCenter,
-        eventInjector = eventInjector,
-        fileAccess = mockk(relaxed = true),
-        pluginHookDispatcher = hooks,
-        activeCharacterRepository = activeCharacters,
-        sideEffectLedger = sideEffectLedger,
-        auditPersistence = auditPersistence,
-        appContext = mockk(relaxed = true)
-    )
+    private val workflow = buildWorkflow()
+
+    private fun buildWorkflow(clock: WorkflowClock = WorkflowClock.SystemDefault): StatefulAgentWorkflow =
+        StatefulAgentWorkflow(
+            toolRegistry = tools,
+            aiProviderRepository = providers,
+            providerFactory = factory,
+            promptProvider = prompts,
+            permissionManager = mockk(relaxed = true),
+            policyEngine = policy,
+            contextCompactor = compactor,
+            planApprovalManager = planApprovalManager,
+            toolOutputStore = outputStore,
+            modelMetadataService = metadata,
+            compactionModelSettingsRepository = compactionSettings,
+            titleModelSettingsRepository = mockk(relaxed = true),
+            defaultModelSettingsRepository = defaultSettings,
+            sessionUseCase = sessions,
+            messagePersistenceUseCase = mockk(relaxed = true),
+            checkpointManager = checkpoints,
+            llmCallRecordDao = mockk(relaxed = true),
+            agentNotificationCenter = notificationCenter,
+            eventInjector = eventInjector,
+            fileAccess = mockk(relaxed = true),
+            pluginHookDispatcher = hooks,
+            activeCharacterRepository = activeCharacters,
+            sideEffectLedger = sideEffectLedger,
+            auditPersistence = auditPersistence,
+            appContext = mockk(relaxed = true),
+            modelCostCalculator = mockk(relaxed = true),
+            clock = clock
+        )
 
     @Before
     fun prepare() {
@@ -210,5 +215,47 @@ class StatefulAgentWorkflowGuardTest {
         val terminal = persisted.lastOrNull { it.terminalReasonCode == StopReason.BUDGET_EXCEEDED_CODE }
         assertNotNull(terminal)
         assertTrue(terminal!!.budgetSnapshotJson!!.contains("stateChars"))
+    }
+
+    // ---- §4-5：运行时长超限 → BUDGET_EXCEEDED（注入可控时钟推进超过 MAX_RUN_DURATION_MS） ----
+
+    /**
+     * 测试用可控时钟：首次 [nowMs] 返回基线（运行起点），之后返回超过 MAX_RUN_DURATION_MS 的值，
+     * 使预算护栏在首个 CallLlm 边界判定 `elapsedMs > 阈值` 成立。生产默认 [WorkflowClock.SystemDefault]。
+     */
+    private class AdvancingClock : WorkflowClock {
+        private var nowCalls = 0
+        override fun nowMs(): Long {
+            nowCalls++
+            return if (nowCalls == 1) 0L else 10L * 60L * 1_000L + 1_000L
+        }
+        override fun elapsedRealtimeMs(): Long = 0L
+    }
+
+    @Test
+    fun runDurationOverrunTerminatesWithBudgetExceededCode() = runTest {
+        // 生产阈值 MAX_RUN_DURATION_MS = 10 分钟；判定条件 elapsedMs > 阈值（严格大于）。
+        val timedWorkflow = buildWorkflow(AdvancingClock())
+        val persisted = mutableListOf<AgentContinuationRecordEntity>()
+        coEvery { auditPersistence.persistContinuationRecord(any()) } answers {
+            persisted.add(firstArg())
+        }
+
+        val events = mutableListOf<AgentEvent>()
+        timedWorkflow.executeEvents("request", context.copy(sessionId = "session"), emptyList()).collect { event ->
+            events.add(event)
+            when (event) {
+                is AgentEvent.AssistantText -> event.persisted?.complete(Unit)
+                is AgentEvent.ToolCallFinished -> event.persisted?.complete(Unit)
+                else -> Unit
+            }
+        }
+        val failed = events.filterIsInstance<AgentEvent.Failed>()
+
+        assertEquals(1, failed.size)
+        assertEquals(StopReason.BUDGET_EXCEEDED_CODE, failed.single().reasonCode)
+        val terminal = persisted.lastOrNull { it.terminalReasonCode == StopReason.BUDGET_EXCEEDED_CODE }
+        assertNotNull(terminal)
+        assertTrue(terminal!!.budgetSnapshotJson!!.contains("elapsedMs"))
     }
 }

@@ -1,5 +1,7 @@
 package com.aicode.feature.backup.data
 
+import com.aicode.feature.agent.data.local.dao.AgentContinuationDao
+import com.aicode.feature.agent.data.local.dao.ToolSideEffectLedgerDao
 import com.aicode.feature.plugin.runtime.PluginBackupArchiveService
 import com.aicode.feature.workspace.domain.FileReadTooLargeException
 import io.mockk.every
@@ -20,6 +22,8 @@ class BackupManagerPluginExportTest {
         chatSessionDao = mockk(),
         agentMessageDao = mockk(),
         todoItemDao = mockk(),
+        continuationDao = mockk<AgentContinuationDao>(),
+        ledgerDao = mockk<ToolSideEffectLedgerDao>(),
         mcpConfigRepository = mockk(),
         mcpManager = mockk(),
         permissionRulesRepository = mockk(),

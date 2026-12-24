@@ -287,6 +287,14 @@ class SessionUseCase @Inject constructor(
     }
 
     /**
+     * 记录本次运行的终止原因码与人类可读详情（审计 §4-1）。
+     * [code] 为 null 表示清除；[detail] 取错误说明而非原始堆栈。
+     */
+    suspend fun updateStopReason(sessionId: String, code: String?, detail: String?) {
+        chatSessionDao.updateStopReason(sessionId, code, detail, System.currentTimeMillis())
+    }
+
+    /**
      * 设定/覆盖会话 goal：重置轮次计数，并记录当前累计 token 作为消耗基线，状态置 ACTIVE。
      * [goal] 为 null/空白则清除目标。
      */

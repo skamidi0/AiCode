@@ -14,6 +14,14 @@ interface ToolSideEffectLedgerDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(record: ToolSideEffectLedgerEntity)
 
+    /** 批量 upsert（备份恢复使用）；同主键覆盖既有记录。 */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(records: List<ToolSideEffectLedgerEntity>)
+
+    /** 全量读取（备份全量导出使用）。 */
+    @Query("SELECT * FROM tool_side_effect_ledger ORDER BY sessionId ASC, createdAt ASC")
+    suspend fun getAll(): List<ToolSideEffectLedgerEntity>
+
     /** 按工具调用 id 查台账行；无记录返回 null。 */
     @Query("SELECT * FROM tool_side_effect_ledger WHERE callId = :callId LIMIT 1")
     suspend fun getByCallId(callId: String): ToolSideEffectLedgerEntity?
