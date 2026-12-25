@@ -3,8 +3,9 @@ package com.aicode.di
 import android.content.Context
 import com.aicode.core.net.applyTcpKeepAlive
 import androidx.room.Room
-import androidx.room.migration.Migration
+import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.aicode.feature.agent.data.local.database.AgentDatabaseMigrations
 import com.aicode.feature.agent.data.local.dao.AgentContinuationDao
 import com.aicode.feature.agent.data.local.dao.AgentMessageDao
 import com.aicode.feature.agent.data.local.dao.ChatSessionDao
@@ -135,7 +136,24 @@ object AgentModule {
             context,
             AgentDatabase::class.java,
             AgentDatabase.DATABASE_NAME
-        ).addMigrations(*MigrationLoader.loadMigrations(context))
+        )
+            .addMigrations(
+                *MigrationLoader.loadMigrations(context),
+                AgentDatabaseMigrations.DOWNGRADE_73_TO_72
+            )
+            // 未显式注册的降级也不能在 Application.onCreate 阶段抛
+            // IllegalStateException 导致启动崩溃；显式 73 -> 72 迁移优先于该兜底。
+            .fallbackToDestructiveMigrationOnDowngrade()
+            .addCallback(object : RoomDatabase.Callback() {
+                override fun onDestructiveMigration(db: SupportSQLiteDatabase) {
+                    FileLogger.w(
+                        "MigrationLoader",
+                        "AgentDatabase used destructive migration fallback for an unhandled " +
+                            "schema transition; user_version=${db.version}. Room recreates tables " +
+                            "and may erase local agent data."
+                    )
+                }
+            })
             .build()
     }
 
