@@ -1,9 +1,9 @@
 package com.aicode.feature.agent.domain.workflow
 
 import com.aicode.feature.agent.domain.model.AgentMessage
-import com.aicode.feature.agent.domain.model.AssistantMessage
-import com.aicode.feature.agent.domain.model.ToolResultMessage
-import com.aicode.feature.agent.domain.model.UserMessage
+import com.aicode.feature.agent.domain.model.AgentMessage.AssistantMessage
+import com.aicode.feature.agent.domain.model.AgentMessage.ToolResultMessage
+import com.aicode.feature.agent.domain.model.AgentMessage.UserMessage
 import com.aicode.feature.agent.domain.model.id
 import java.io.File
 
