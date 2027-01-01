@@ -95,15 +95,14 @@ jobs:
       - name: Smali patch unit tests
         if: env.BUILD_VARIANT == 'debug'
         run: |
-          # 两个在本 fork base 上即编译不过、与 smali 改动无关的遗留测试：
-          # ToolPermissionPolicyEngineTest 引用的 RootSettings/RootSettingsRepository 已移除；
-          # StatefulAgentWorkflowTest 的 StreamAccumulator 构造器已漂移（缺 emit/WorkflowClock）。
-          # 仅在本 runner 临时移出测试源集，不删除、不提交、不改写；修复遗留测试另行立项。
-          mkdir -p /tmp/smali-ci-excluded-tests
-          mv app/src/test/java/com/aicode/feature/agent/domain/permission/ToolPermissionPolicyEngineTest.kt \
-             app/src/test/java/com/aicode/feature/agent/domain/workflow/StatefulAgentWorkflowTest.kt \
-             /tmp/smali-ci-excluded-tests/
+          # 两个在本 fork base 上即编译不过、与 smali/AXML 改动无关的遗留测试（共 70 个 @Test）：
+          #  - ToolPermissionPolicyEngineTest（54）：引用已移除的 RootSettings/RootSettingsRepository
+          #  - StatefulAgentWorkflowTest（16）：StreamAccumulator 构造器漂移（缺 emit/WorkflowClock）
+          # 经 Gradle 属性 isolateBrokenLegacyTests 在“测试编译源集”层排除（见 app/build.gradle.kts），
+          # 不删除/不篡改源文件；修复另行立项。本 job 同时用 --tests 仅跑 com.aicode.feature.smali*，
+          # 故 CI success 仅代表该包子集通过，不等于全量单测通过。明细见 verify-out/phase2-p0-and-roadmap.md。
           ./gradlew :app:testArmsoloDebugUnitTest \
+            -PisolateBrokenLegacyTests=true \
             --tests "com.aicode.feature.smali*" \
             --console=plain
 
