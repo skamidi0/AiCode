@@ -268,10 +268,20 @@ class StatefulAgentWorkflowTest {
             emit(AIStreamChunk.Final(AIResponse("", toolCalls = listOf(toolCall))))
         }
 
+        val auditRecords = mutableListOf<com.aicode.feature.agent.data.local.entity.AgentContinuationRecordEntity>()
+        coEvery { auditPersistence.persistContinuationRecord(any()) } answers {
+            auditRecords += firstArg()
+        }
+
         val events = collectEvents()
         val failed = events.filterIsInstance<AgentEvent.Failed>()
         assertEquals(1, failed.size)
-        assertEquals("MAX_TURNS", failed.single().reasonCode)
+        val lastAudit = auditRecords.lastOrNull()
+        assertEquals(
+            "MAX_TURNS; terminal=${lastAudit?.terminalReasonCode}; budgetSnapshot=${lastAudit?.budgetSnapshotJson}",
+            "MAX_TURNS",
+            failed.single().reasonCode
+        )
         val lastUsage = events.filterIsInstance<AgentEvent.ContextUsage>().last()
         assertTrue(lastUsage.inputBudget > lastUsage.inputTokens)
     }
@@ -296,10 +306,12 @@ class StatefulAgentWorkflowTest {
         assertEquals(1, failed.size)
         assertEquals("input_budget_exceeded", failed.single().reasonCode)
 
-        val usage = events.filterIsInstance<AgentEvent.ContextUsage>().last()
-        assertEquals(119_808, usage.inputBudget)
-        assertTrue(usage.inputTokens >= 120_000)
-        assertTrue(!usage.estimated)
+        val usageEvents = events.filterIsInstance<AgentEvent.ContextUsage>()
+        val realUsage = usageEvents.firstOrNull { !it.estimated }
+        val anchoredPreflight = usageEvents.lastOrNull { it.estimated }
+        assertEquals(119_808, anchoredPreflight?.inputBudget)
+        assertTrue(anchoredPreflight!!.inputTokens >= 120_000)
+        assertEquals(120_000, realUsage?.inputTokens)
     }
 
     @Test

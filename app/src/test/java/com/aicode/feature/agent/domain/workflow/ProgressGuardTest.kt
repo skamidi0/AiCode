@@ -88,6 +88,32 @@ class ProgressGuardTest {
     }
 
     @Test
+    fun appendedIdenticalToolResultDoesNotResetFactProgress() {
+        val firstResult = result("r1", "readFile", "same-error")
+        val first = ProgressGuard.evaluateProgress(
+            previousMessages = emptyList(),
+            currentMessages = listOf(firstResult),
+            toolCalls = listOf(toolCall("c1", "readFile", "/a")),
+            previousFactFingerprint = null,
+            previousActionSignature = null,
+            previousStreak = 0
+        )
+
+        // 下一轮把内容完全相同的工具观察作为新消息追加；条数增加不等于产生了新事实。
+        val appendedDuplicate = ProgressGuard.evaluateProgress(
+            previousMessages = listOf(firstResult),
+            currentMessages = listOf(firstResult, result("r2", "readFile", "same-error")),
+            toolCalls = listOf(toolCall("c1", "readFile", "/a")),
+            previousFactFingerprint = first.factFingerprint,
+            previousActionSignature = first.actionSignature,
+            previousStreak = first.noProgressStreak
+        )
+
+        assertEquals(1, appendedDuplicate.noProgressStreak)
+        assertEquals(first.factFingerprint, appendedDuplicate.factFingerprint)
+    }
+
+    @Test
     fun noProgressFinishedTriggersOnlyAtThreshold() {
         // 生产条件为 streak >= MAX_NO_PROGRESS_TURNS(3)；低于阈值不终止。
         assertFalse(ProgressGuard.noProgressFinished(2, 3))

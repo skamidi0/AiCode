@@ -191,7 +191,7 @@ class StatefulAgentWorkflowGuardTest {
     }
 
     @Test
-    fun oversizedStateHistoryTerminatesWithBudgetExceededCodeAndStateCharsSnapshot() = runTest {
+    fun oversizedStateHistoryTerminatesWithHardLimitCodeAndStateCharsSnapshot() = runTest {
         val persisted = mutableListOf<AgentContinuationRecordEntity>()
         coEvery { auditPersistence.persistContinuationRecord(any()) } answers {
             persisted.add(firstArg())
@@ -210,9 +210,13 @@ class StatefulAgentWorkflowGuardTest {
         val failed = events.filterIsInstance<AgentEvent.Failed>()
 
         assertEquals(1, failed.size)
-        assertEquals(StopReason.BUDGET_EXCEEDED_CODE, failed.single().reasonCode)
+        // 超长 UserMessage 不包含可裁剪的旧工具输出/思考字段；本地压缩无法降到安全范围时，
+        // 现行状态护栏映射为可恢复的 BUDGET_STATE_HARD_LIMIT，而不是泛化的 BUDGET_EXCEEDED。
+        assertEquals(StopReason.BUDGET_STATE_HARD_LIMIT_CODE, failed.single().reasonCode)
 
-        val terminal = persisted.lastOrNull { it.terminalReasonCode == StopReason.BUDGET_EXCEEDED_CODE }
+        val terminal = persisted.lastOrNull {
+            it.terminalReasonCode == StopReason.BUDGET_STATE_HARD_LIMIT_CODE
+        }
         assertNotNull(terminal)
         assertTrue(terminal!!.budgetSnapshotJson!!.contains("stateChars"))
     }

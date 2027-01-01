@@ -16,7 +16,13 @@ object ProgressGuard {
     /** 最近若干条工具结果文本指纹；结果文本内容变化视为产生新事实。 */
     fun factFingerprint(messages: List<AgentMessage>): String {
         val results = messages.filterIsInstance<AgentMessage.ToolResultMessage>()
-        return results.takeLast(4).joinToString("|") { it.toolName + ":" + it.result.take(500) }
+        // 同一轮工具调用的结果追加进历史时，消息条数会增加，但重复的相同观察不应被当成新事实。
+        // 保留最近 4 条并折叠连续重复项；不同内容/不同工具名仍会改变指纹。
+        val recent = results.takeLast(4).map { it.toolName + ":" + it.result.take(500) }
+        val deduped = recent.fold(emptyList<String>()) { acc, entry ->
+            if (acc.lastOrNull() == entry) acc else acc + entry
+        }
+        return deduped.joinToString("|")
     }
 
     /** 本轮工具动作签名：工具名 + 参数哈希排序；动作或参数变化视为产生新动作。 */
