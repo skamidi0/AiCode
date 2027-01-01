@@ -168,7 +168,7 @@ class StatefulAgentWorkflowTest {
         } catch (cancellation: kotlin.coroutines.cancellation.CancellationException) {
             throw cancellation
         } catch (throwable: Throwable) {
-            error(
+            throw IllegalStateException(
                 "Workflow collection failed: ${events.diagnosticSummary()}; ${extraDiagnostics()}",
                 throwable
             )
