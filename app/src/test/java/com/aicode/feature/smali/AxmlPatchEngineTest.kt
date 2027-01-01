@@ -129,13 +129,19 @@ class AxmlPatchEngineTest {
             val reparsed = AxmlDocument.parse("AndroidManifest.xml", patchedManifest)
             assertTrue(reparsed.pool.strings.any { it == newVal })
 
-            // 2) 其它非签名条目解压后字节完全一致、相对顺序保持。
-            //    签名后 apksig 会在末尾新增/重写 v1 签名条目，因此只比较非签名条目。
+            // 2) 应用载荷条目（排除由 apksig 重写/重排的 v1 签名元数据：MANIFEST.MF 与
+            //    .SF/.RSA 等）解压后字节完全一致、相对顺序保持。重打包阶段的严格保序由
+            //    packer_removesOldSignatures... 用例覆盖；apksig 签名时会把 MANIFEST.MF
+            //    放到 ZIP 末尾并新增签名文件，这是标准行为，不参与载荷顺序比较。
             val originalNames = SmaliTestFixtures.entryNames(apk)
             val outputNames = SmaliTestFixtures.entryNames(out)
-            val expectedRetained = originalNames.filter { !isSignature(it) }
-            val outputNonSignature = outputNames.filter { !isSignature(it) }
-            assertEquals("保留条目顺序必须一致", expectedRetained, outputNonSignature)
+            val expectedRetained = originalNames.filter { !isV1SignatureMetadata(it) }
+            val outputNonSignature = outputNames.filter { !isV1SignatureMetadata(it) }
+            assertEquals("应用载荷条目顺序必须一致", expectedRetained, outputNonSignature)
+            assertTrue(
+                "签名后必须存在 META-INF/MANIFEST.MF",
+                outputNames.any { it.equals("META-INF/MANIFEST.MF", ignoreCase = true) }
+            )
             listOf("res/raw/blob.bin", "res/xml/shortcuts.xml", "assets/data.txt").forEach { n ->
                 assertArrayEquals(
                     "非目标条目 $n 字节必须保持",
@@ -341,6 +347,10 @@ class AxmlPatchEngineTest {
         val u = rest.uppercase()
         return u.endsWith(".SF") || u.endsWith(".RSA") || u.endsWith(".DSA") || u.endsWith(".EC")
     }
+
+    /** 签名完成后由 apksig 重写/可能重排的 v1 元数据（MANIFEST.MF + 签名块）。 */
+    private fun isV1SignatureMetadata(name: String): Boolean =
+        isSignature(name) || name.equals("META-INF/MANIFEST.MF", ignoreCase = true)
 
     private fun sha256(f: File): String =
         MessageDigest.getInstance("SHA-256").digest(f.readBytes())
