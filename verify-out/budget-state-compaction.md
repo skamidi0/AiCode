@@ -181,6 +181,19 @@ CI（build-arm64-skimd，debug，`--tests com.aicode.feature.smali*` 与
   SHA-256 `df4860e2726fd8b3ec2fd3b4ca287bc7eca64bfd3d4daa5ca5ef794fbe32cca9`
   （与一期/二期同一调试证书）。
 
+### 7.1 文档提交后的最终 HEAD 复跑（代码无变化）
+
+报告提交 `22e0e1f1a8816b272ab44f752ae1d7ab672a649e` 触发 Run
+`53131846488`（build-arm64-skimd），结论 **success**（2027-01-01 19:42）。
+该提交仅新增本报告，主代码/测试与 `1691cf27` 完全一致。最终产物
+`app-armsolo-debug.apk`，71,478,455 字节（已通过 present_files 交付）：
+
+- SHA-256：`a6fac13fb706dc4c417f80001a351574de453ec77ecd02217941464740958c13`
+- versionCode `1706`，versionName
+  `1.7.0-dev+rollback-point-ba950977-53-g22e0e1f1`，`arm64-v8a`，minSdk 26 / targetSdk 28
+- zipalign 4 字节通过；apksigner **v2=true**、v1=false；
+  证书 SHA-256 `df4860e2726fd8b3ec2fd3b4ca287bc7eca64bfd3d4daa5ca5ef794fbe32cca9`。
+
 ## 8. 未完成项 / 真机与后续边界
 
 - 未做真机验证：SAF 选文件、真实 APK 汇编安装、覆盖安装、资源渲染、v1 签名兼容性、
