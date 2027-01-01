@@ -96,6 +96,7 @@ jobs:
         if: env.BUILD_VARIANT == 'debug'
         run: |
           ./gradlew :app:testArmsoloDebugUnitTest \
+            -PsmaliCi \
             --tests "com.aicode.feature.smali*" \
             --console=plain
 

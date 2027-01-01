@@ -13,7 +13,7 @@ import java.util.zip.ZipOutputStream
 /** 纯 JVM 测试夹具：用 smali 库汇编最小 dex、拼 ZIP/APK、生成 RSA 密钥。 */
 object SmaliTestFixtures {
 
-    const val BAR_SMALI = """
+    val BAR_SMALI = """
         .class public Lcom/foo/Bar;
         .super Ljava/lang/Object;
 
@@ -30,7 +30,7 @@ object SmaliTestFixtures {
         .end method
     """.trimIndent()
 
-    const val OTHER_SMALI = """
+    val OTHER_SMALI = """
         .class public Lcom/foo/Other;
         .super Ljava/lang/Object;
 
@@ -41,7 +41,7 @@ object SmaliTestFixtures {
         .end method
     """.trimIndent()
 
-    const val BAD_SMALI = """
+    val BAD_SMALI = """
         .class public Lcom/foo/Broken;
         .super Ljava/lang/Object;
 
@@ -98,7 +98,7 @@ object SmaliTestFixtures {
             if (includeOldSignature) {
                 write("META-INF/MANIFEST.MF", manifest.toByteArray(), stored = false)
                 write("META-INF/CERT.SF", "Signature-Version: 1.0\n".toByteArray(), stored = false)
-                write("META-INF/CERT.RSA", byteArrayOf(0x30, 0x82, 0x01), stored = false)
+                write("META-INF/CERT.RSA", byteArrayOf(0x30.toByte(), 0x82.toByte(), 0x01.toByte()), stored = false)
             }
             dexEntries.forEach { (name, bytes) ->
                 write(name, bytes, stored = name in storedEntries)
@@ -144,7 +144,7 @@ object SmaliTestFixtures {
     /** 写一个 compact dex 魔数文件。 */
     fun writeCdex(file: File): File {
         file.parentFile?.mkdirs()
-        file.writeBytes("cdex001\0".toByteArray())
+        file.writeBytes("cdex001\u0000".toByteArray())
         return file
     }
 

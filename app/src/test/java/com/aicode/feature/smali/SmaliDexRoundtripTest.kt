@@ -51,7 +51,8 @@ class SmaliDexRoundtripTest {
         assertTrue(smali.contains(".method public onButtonClick"))
 
         // 修改 onButtonClick 中唯一的 const 指令后重新汇编
-        val modified = smali.replace("const/4 v0, 1", "nop\n    const/4 v0, 1", 1)
+        // 该夹具中 const/4 v0, 1 唯一；String.replace 第三参是 ignoreCase（无 count 重载）。
+        val modified = smali.replace("const/4 v0, 1", "nop\n    const/4 v0, 1", false)
         smaliFile.writeText(modified)
         val out = File(tmp.root, "new.dex")
         SmaliDexRoundtrip.assemble(SmaliDexRoundtrip.collectSmaliFiles(disDir), out, 28)

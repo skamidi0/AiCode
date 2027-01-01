@@ -4,6 +4,7 @@ import com.aicode.feature.loghunter.data.SelfSignedCert
 import com.aicode.feature.smali.domain.SmaliApkSigner
 import com.aicode.feature.smali.domain.SmaliErrorCode
 import com.aicode.feature.smali.domain.SmaliPatchException
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before

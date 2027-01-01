@@ -144,7 +144,7 @@ class SmaliPatchEngineTest {
             newText = "const/4 v0, 2"
         )
         val outcome = engine(apk).execute(req)
-        assertTrue(outcome.ok, outcome.message)
+        assertTrue(outcome.message, outcome.ok)
 
         val out = outcome.outputApk!!
         val classes2 = SmaliTestFixtures.readEntry(out, "classes2.dex")
