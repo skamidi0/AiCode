@@ -255,3 +255,36 @@ inspect：
 | CDN/交付链接 | 待填 |
 
 > 本轮未在本地执行 Gradle、未打包、未下载或执行用户上传的 revc 二进制；工作树中其他 `verify-out/` 历史报告为未跟踪文件，未纳入本次提交。
+
+### 8.5 静态编译就绪修复（提交 `109e9dc1`，2027-01-01）
+
+CI 恢复前用 javap 对 smali/baksmali/dexlib2/apksig 2.5.2/8.2.2 真实签名做了只读核对，并修复 4 处问题（未执行构建）：
+
+1. `SmaliDexRoundtrip` 误用 `MethodReference.getParameterTypes()`（元素为 `CharSequence`，无 `.type`）；改为 `Method.getParameters()` 取 `MethodParameter.type`（2 处）。
+2. `SmaliPatchEngine.execute` 存在无 catch/finally 的 `try` 块（Kotlin 语法错误）；移除多余包裹，超时仍由 `withTimeoutOrNull` 处理，`CancellationException` 继续上抛由工具层映射 `CANCELLED`。
+3. `ApkSmaliPatchToolTest` 访问了不存在的 `ToolMetadata.description`；改为断言 `AgentTool.description`。
+4. 引擎测试期望文件名与 `normalizeOutputName` 实际结果不一致（`my-patched.apk`），修正断言。
+
+javap 核对通过的关键 API：`Baksmali.disassembleDexFile` 两个重载与 `BaksmaliOptions` 字段；`Smali.assemble` 与 `SmaliOptions`；`DexFileFactory.loadDexFile`/`Opcodes`；`ApkSigner`/`ApkVerifier` 构建链与 `Result.isVerifiedUsingV1/V2/V3Scheme`。
+
+仍需 CI/真机确认（非编译问题）：
+
+- smali 2.5.2 传递依赖（guava/commons）与 Gradle 8.14/Kotlin 元数据解析；
+- Dagger/Hilt 图（静态无重复绑定，需编译期确认）；
+- 负数/大数/浮点字面量在 baksmali 下可能输出十六进制，用户 `oldText` 应以实际反汇编文本为准（后续可做 hex/dec 归一化）；
+- 取消/超时测试在阻塞 IO 上的时序稳定性；
+- content uri、MediaStore/FileProvider、PackageManager、覆盖安装与 v1/v2 真机验证；
+- `SmaliArtifactCleaner` 目前仅绑定，暂无 UI/工具显式清理动作（预留）。
+
+### 8.6 CI 阻断的最终判定与解锁步骤（2027-01-01）
+
+刷新授权（账号 `skamidi0`、ADMIN、scopes 含 `repo/workflow/read:org`）后复测：`GET /actions/permissions` 仍为 `enabled=true`、workflow 均 active、显式 `PUT enabled=true` 成功，但 `workflow_dispatch` 仍返回 **422 `Actions has been disabled for this repository`**，且 push 到匹配 `custom-*` 的分支也不产生任何 run（最近成功运行停在 2026-12-29）。
+
+这与 GitHub 官方文档及近期大量 fork 案例一致：**fork 的 Actions 网页级开关/账号侧受控禁用不反映在 permissions API，API 重新启用无效**。需要用户在浏览器完成：
+
+1. 打开 <https://github.com/skamidi0/AiCode/actions>，若出现 "Workflows aren't being run on this forked repository / I understand my workflows, go ahead and enable them" 横幅，点击启用；
+2. 进入各 workflow 页面确认无 "Enable workflow" 按钮（`build-arm64-skimd`、`CI`）；
+3. 若网页无横幅且仍 422：属 GitHub 账号/仓库侧限制，需到 <https://support.github.com> 提单，附请求 ID、时间（2027-01-01 00:28–09:05 CST）、仓库为 fork（父 `jieapi/AiCode`）、permissions API 显示 enabled 但 dispatch/push 均不执行；
+4. 若解锁后 dispatch 报 403/missing scope：`gh auth refresh -h github.com -s actions`（classic token 的 `actions:write`；当前 scopes 列表未单列 `actions`）。
+
+解锁后 organizer 继续：触发 `build-arm64`（debug）与全量单测（必要时给 `ci.yml` 临时加 `workflow_dispatch` 或走 PR→main），下载 arm64 artifact 做 aapt2/apksigner/sha256 独立复核并回填 8.4/第 9 节。
