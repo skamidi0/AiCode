@@ -70,6 +70,7 @@ class StatefulAgentWorkflowTest {
     private fun buildWorkflow(
         stateBudgetSoftChars: Int = StateBudgetGuard.SOFT_STATE_CHARS,
         maxStateChars: Int = 200_000,
+        maxWorkflowTurns: Int = 60,
     ): StatefulAgentWorkflow = StatefulAgentWorkflow(
         toolRegistry = tools,
         aiProviderRepository = providers,
@@ -98,7 +99,8 @@ class StatefulAgentWorkflowTest {
         appContext = mockk(relaxed = true),
         modelCostCalculator = mockk(relaxed = true),
         stateBudgetSoftChars = stateBudgetSoftChars,
-        maxStateChars = maxStateChars
+        maxStateChars = maxStateChars,
+        maxWorkflowTurns = maxWorkflowTurns
     )
 
     @Before
@@ -268,11 +270,13 @@ class StatefulAgentWorkflowTest {
     @Test
     fun toolCallLoopBeyondTurnCapTerminatesWithMaxTurnsReason() = runTest {
         // 状态硬上限是既有安全护栏，且在模型调用前的预算边界先于响应后的 MAX_TURNS 判定。
-        // 本用例只覆盖“状态预算充足”的轮次上限分支：通过测试接缝抬高状态阈值，避免合成循环
-        // 在到达 60 轮前被不可压缩状态历史拦截；生产默认阈值仍为 200_000/400_000。
+        // 本用例只覆盖“状态预算充足”的轮次上限分支：通过测试接缝抬高状态阈值并把轮次上限
+        // 缩到 3，避免合成循环在 CI 中跑满 60 个真实工具调度/持久化事件；生产默认值仍为
+        // 200_000/400_000 与 60。每轮 path/call id 不同，避免 NO_PROGRESS 守卫抢先终止。
         val turnWorkflow = buildWorkflow(
             stateBudgetSoftChars = 10_000_000,
-            maxStateChars = 10_000_000
+            maxStateChars = 10_000_000,
+            maxWorkflowTurns = 3
         )
         coEvery { metadata.resolve(any(), any(), any()) } returns ModelMetadata(
             id = "model",

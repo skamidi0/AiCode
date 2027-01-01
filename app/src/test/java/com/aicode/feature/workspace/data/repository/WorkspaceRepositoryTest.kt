@@ -43,6 +43,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -223,6 +224,8 @@ class WorkspaceRepositoryTest {
             backendId = adapter.id
         )
         pluginWorkspaceRegistry.set(adapter.id, listOf(pushed))
+        // 注册表事件经 repoScope 的测试调度器异步收集；显式推进到事件处理完成，避免用超时掩盖调度未就绪。
+        runCurrent()
 
         withTimeout(2_000) {
             repo.current.first { it == pushed }

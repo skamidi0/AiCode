@@ -400,14 +400,23 @@ class FileChangeHub internal constructor(
             val parts = relativePartsOf(rootDir, dir)
             if (parts.isNotEmpty() && rules.isIgnoredDir(parts)) return
             register(dir, reportNew)
-            if (!recursive || atCapacity()) return
+            if (!recursive) return
             subscriptionJob.ensureActive()
-            dir.listFiles()?.forEach { child ->
+            val children = dir.listFiles() ?: return
+            for (child in children) {
                 subscriptionJob.ensureActive()
-                if (child.isDirectory) {
-                    registerTree(child, reportNew)
-                    if (atCapacity()) return
+                if (!child.isDirectory) continue
+
+                if (atCapacity()) {
+                    // 容量上限只阻止新增 inotify watch；仍需列举当前层，以复用其他订阅已经
+                    // 建立的目录监听，避免“共享子目录早已在 dirWatches 中”却因提前剪枝漏遍历。
+                    val alreadyWatched = synchronized(dirLock) {
+                        dirWatches.containsKey(child.absolutePath)
+                    }
+                    if (alreadyWatched) register(child, reportNew)
+                    continue
                 }
+                registerTree(child, reportNew)
             }
         }
 

@@ -65,7 +65,11 @@ class StatefulAgentWorkflowGuardTest {
     private val eventInjector = mockk<com.aicode.feature.agent.domain.notification.AgentEventInjector>(relaxed = true)
     private val workflow = buildWorkflow()
 
-    private fun buildWorkflow(clock: WorkflowClock = WorkflowClock.SystemDefault): StatefulAgentWorkflow =
+    private fun buildWorkflow(
+        clock: WorkflowClock = WorkflowClock.SystemDefault,
+        stateBudgetSoftChars: Int = StateBudgetGuard.SOFT_STATE_CHARS,
+        maxStateChars: Int = 200_000,
+    ): StatefulAgentWorkflow =
         StatefulAgentWorkflow(
             toolRegistry = tools,
             aiProviderRepository = providers,
@@ -93,7 +97,9 @@ class StatefulAgentWorkflowGuardTest {
             auditPersistence = auditPersistence,
             appContext = mockk(relaxed = true),
             modelCostCalculator = mockk(relaxed = true),
-            clock = clock
+            clock = clock,
+            stateBudgetSoftChars = stateBudgetSoftChars,
+            maxStateChars = maxStateChars
         )
 
     @Before
@@ -124,9 +130,12 @@ class StatefulAgentWorkflowGuardTest {
         unmockkStatic(SystemClock::class)
     }
 
-    private suspend fun collectEvents(runContext: AgentContext = context): List<AgentEvent> {
+    private suspend fun collectEvents(
+        runContext: AgentContext = context,
+        testWorkflow: StatefulAgentWorkflow = workflow
+    ): List<AgentEvent> {
         val events = mutableListOf<AgentEvent>()
-        workflow.executeEvents("request", runContext, emptyList()).collect { event ->
+        testWorkflow.executeEvents("request", runContext, emptyList()).collect { event ->
             events.add(event)
             when (event) {
                 is AgentEvent.AssistantText -> event.persisted?.complete(Unit)
@@ -142,11 +151,21 @@ class StatefulAgentWorkflowGuardTest {
     @Test
     fun repeatedIdenticalToolCallsTerminateWithNoProgressCode() = runTest {
         val toolCall = ToolCall("call", "readFile", emptyMap())
+        coEvery { metadata.resolve(any(), any(), any()) } returns
+            ModelMetadata(id = "model", contextTokens = 10_000_000)
+        val noProgressWorkflow = buildWorkflow(
+            clock = FakeWorkflowClock(startedAtMs = 1_000L),
+            stateBudgetSoftChars = 10_000_000,
+            maxStateChars = 10_000_000
+        )
         every { provider.completeStream(any(), any(), any(), any()) } returns flowOf(
             AIStreamChunk.Final(AIResponse("", toolCalls = listOf(toolCall)))
         )
 
-        val events = collectEvents(context.copy(sessionId = "session"))
+        val events = collectEvents(
+            runContext = context.copy(sessionId = "session"),
+            testWorkflow = noProgressWorkflow
+        )
         val failed = events.filterIsInstance<AgentEvent.Failed>()
 
         assertEquals(1, failed.size)

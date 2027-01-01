@@ -144,7 +144,8 @@ class StatefulAgentWorkflow @Inject constructor(
     private val clock: WorkflowClock = WorkflowClock.SystemDefault,
     // 仅用于确定性测试夹具；生产默认值与 G7 阈值保持一致，不提供用户配置入口。
     private val stateBudgetSoftChars: Int = StateBudgetGuard.SOFT_STATE_CHARS,
-    private val maxStateChars: Int = MAX_STATE_CHARS
+    private val maxStateChars: Int = MAX_STATE_CHARS,
+    private val maxWorkflowTurns: Int = MAX_WORKFLOW_TURNS
 ) : AgentWorkflow {
 
     private companion object {
@@ -443,12 +444,12 @@ class StatefulAgentWorkflow @Inject constructor(
                     } else {
                         newState = newState.copy(isFinished = true)
                     }
-                } else if (nextIterations > MAX_WORKFLOW_TURNS) {
+                } else if (nextIterations > maxWorkflowTurns) {
                     // 轮次护栏：模型持续返回工具调用且超过上限，判定为循环失控，终止本轮运行。
                     // 与可恢复的工具错误不同——这是循环本身无法继续的 fatal 终止，携带停止原因供 UI 展示。
                     newState = newState.copy(
                         isFinished = true,
-                        error = "已达到工具循环轮次上限（$MAX_WORKFLOW_TURNS 轮），流程已停止。",
+                        error = "已达到工具循环轮次上限（$maxWorkflowTurns 轮），流程已停止。",
                         errorCode = StopReason.MAX_TURNS_CODE
                     )
                 } else {
