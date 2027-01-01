@@ -1,7 +1,7 @@
 package com.aicode.feature.smali.domain
 
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.security.MessageDigest
@@ -31,7 +31,13 @@ class SmaliPatchEngine(
             1_000L, SmaliPatchRequest.MAX_TIMEOUT_MS
         )
         val result = withTimeoutOrNull(timeout) {
-            withContext(Dispatchers.IO) { runBlocking(request) }
+            // runInterruptible 会在父协程超时/取消时中断阻塞线程；仅 withContext(IO)
+            // 无法打断 CountDownLatch/外部进程等待，取消测试会一直挂到 CI 超时。
+            try {
+                runInterruptible(Dispatchers.IO) { runBlocking(request) }
+            } catch (e: InterruptedException) {
+                throw kotlinx.coroutines.CancellationException("smali patch interrupted", e)
+            }
         }
         // 超时返回 TIMEOUT；父协程取消时 CancellationException 自然向上传播，
         // 由工具边界映射为错误码 CANCELLED（避免吞掉结构化取消信号）。

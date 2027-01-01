@@ -22,13 +22,23 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.rules.Timeout
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class SmaliPatchEngineTest {
 
     @get:Rule val tmp = TemporaryFolder()
+
+    // 卡住时让 JUnit 输出测试线程与 stuck thread 栈，避免 Gradle 控制台只有长时间无输出。
+    @get:Rule
+    val globalTimeout: Timeout = Timeout.builder()
+        .withTimeout(60, TimeUnit.SECONDS)
+        .withLookingForStuckThread(true)
+        .build()
+
     private lateinit var filesDir: File
     private lateinit var barDex: ByteArray
     private lateinit var otherDex: ByteArray
@@ -244,8 +254,15 @@ class SmaliPatchEngineTest {
         kotlinx.coroutines.withTimeout(2_000L) { entered.await() }
         deferred.cancel()
         // 引擎遵循协作式取消：父取消以 CancellationException 传播，由工具层映射 CANCELLED。
-        val thrown = runCatching { deferred.await() }.exceptionOrNull()
+        // 5 秒兜底用于回归“阻塞源未被中断”的死锁；正常情况下应立即完成。
+        val thrown = runCatching {
+            kotlinx.coroutines.withTimeout(5_000L) { deferred.await() }
+        }.exceptionOrNull()
         assertTrue("应传播 CancellationException，实际=$thrown", thrown is kotlinx.coroutines.CancellationException)
+        assertFalse(
+            "不应由测试自身 5 秒兜底超时替代取消传播，实际=$thrown",
+            thrown is kotlinx.coroutines.TimeoutCancellationException
+        )
     }
 
     @Test fun packageInfoMissing_doesNotFailAndAddsWarning() = runBlocking {

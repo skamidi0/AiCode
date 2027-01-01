@@ -174,12 +174,16 @@ object SelfSignedCert {
     private fun raw(data: ByteArray): ByteArray = data
 
     private fun utcTime(d: Date): ByteArray {
-        val s = java.text.SimpleDateFormat("yyMMddHHmmss", java.util.Locale.US).apply {
-            timeZone = java.util.TimeZone.getTimeZone("UTC")
-        }.format(d)
-        return tlv(0x17, s.toByteArray())
+        val utc = java.util.TimeZone.getTimeZone("UTC")
+        val year = java.util.Calendar.getInstance(utc).apply { time = d }.get(java.util.Calendar.YEAR)
+        // UTCTime 只覆盖两位年份且必须带 Z；2050 年起改用 GeneralizedTime。
+        val generalized = year >= 2050
+        val pattern = if (generalized) "yyyyMMddHHmmss'Z'" else "yyMMddHHmmss'Z'"
+        val s = java.text.SimpleDateFormat(pattern, java.util.Locale.US).apply { timeZone = utc }.format(d)
+        return tlv(if (generalized) 0x18 else 0x17, s.toByteArray(Charsets.US_ASCII))
     }
 
     private fun name(cn: String): ByteArray =
-        seq(set(seq(OID_CN, tlv(0x13, cn.toByteArray())))) // PrintableString
+        // CN 含中文，使用 UTF8String；PrintableString 不能编码非 ASCII 字符。
+        seq(set(seq(OID_CN, tlv(0x0C, cn.toByteArray(Charsets.UTF_8)))))
 }
