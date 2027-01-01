@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
@@ -223,12 +224,26 @@ class WorkspaceRepositoryTest {
             id = "ws-alpha",
             backendId = adapter.id
         )
+        // 先推进初始空注册表事件，确保 drop(1) 后的 collector 已订阅；push 后再显式推进处理。
+        runCurrent()
         pluginWorkspaceRegistry.set(adapter.id, listOf(pushed))
-        // 注册表事件经 repoScope 的测试调度器异步收集；显式推进到事件处理完成，避免用超时掩盖调度未就绪。
         runCurrent()
 
-        withTimeout(2_000) {
+        val current = withTimeoutOrNull(2_000) {
             repo.current.first { it == pushed }
+        }
+        if (current == null) {
+            val registrySnapshot = pluginWorkspaceRegistry.workspacesByBackend.value.mapValues { (_, items) ->
+                items.map {
+                    "Workspace(id=${it.id}, name=${it.name}, backendId=${it.backendId}, " +
+                        "instanceId=${it.instanceId}, available=${it.available}, type=${it.type})"
+                }
+            }
+            error(
+                "Timed out waiting for pushed workspace: pushed=$pushed; " +
+                    "repo.workspaces=${repo.workspaces.value}; repo.current=${repo.current.value}; " +
+                    "registry=$registrySnapshot; adapter.id=${adapter.id}, adapter.instanceId=${adapter.instanceId}"
+            )
         }
         assertEquals(listOf(pushed), repo.workspaces.value)
         assertEquals(pushed, repo.current.value)
