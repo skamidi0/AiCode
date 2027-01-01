@@ -199,7 +199,9 @@ class StatefulAgentWorkflowTest {
                 )
             )
         }
-        coEvery { policy.evaluate(tool, "writeFile", any(), any()) } returns
+        // 生产经 requestPermission 调用 6 参重载（project=null, taskKey=runId）；
+        // 旧的 4 参重载仅保留为委托入口，工作流不再走它，故此处必须桩真实重载。
+        coEvery { policy.evaluate(tool, "writeFile", any(), any(), any(), any()) } returns
             com.aicode.feature.agent.domain.permission.ToolPermissionPolicyEngine.EvalResult(
                 com.aicode.feature.agent.domain.permission.ToolPermissionPolicyEngine.Verdict.ALLOW, emptyList()
             )
@@ -212,7 +214,7 @@ class StatefulAgentWorkflowTest {
         )
         val events = collectEvents(context.copy(sessionId = "session"))
         assertTrue(events.filterIsInstance<AgentEvent.ToolCallFinished>().single().isError)
-        io.mockk.coVerify(exactly = 1) { policy.evaluate(tool, "writeFile", finalArgs, any()) }
+        io.mockk.coVerify(exactly = 1) { policy.evaluate(tool, "writeFile", finalArgs, any(), any(), any()) }
         io.mockk.coVerify(exactly = 1) { hooks.executeDelegatedTool(any(), any(), "call", "writeFile", finalArgs, any()) }
         io.mockk.coVerify(exactly = 0) { tool.executeWithContext(any(), any()) }
         io.mockk.coVerify(exactly = 0) { checkpoints.beforeFileModified(any(), any()) }
@@ -551,7 +553,9 @@ class StatefulAgentWorkflowTest {
         } returns com.aicode.feature.agent.domain.tool.mode.PlanApprovalChoice.APPROVE
 
         val evaluatedModes = mutableListOf<com.aicode.feature.agent.domain.model.AgentMode>()
-        coEvery { policy.evaluate(bashTool, "Bash", any(), capture(evaluatedModes)) } answers {
+        // 捕获第 4 参 mode（6 参重载：tool, name, args, mode, project, taskKey）；
+        // 模式同步/回滚语义未变，仅适配新增的 project/taskKey 实参。
+        coEvery { policy.evaluate(bashTool, "Bash", any(), capture(evaluatedModes), any(), any()) } answers {
             val mode = arg<com.aicode.feature.agent.domain.model.AgentMode>(3)
             if (mode == com.aicode.feature.agent.domain.model.AgentMode.PLAN) {
                 com.aicode.feature.agent.domain.permission.ToolPermissionPolicyEngine.EvalResult(
@@ -624,7 +628,7 @@ class StatefulAgentWorkflowTest {
         every { notificationCenter.peek("sess-1") } returns listOf(pendingModeChange)
 
         val evaluatedModes = mutableListOf<com.aicode.feature.agent.domain.model.AgentMode>()
-        coEvery { policy.evaluate(bashTool, "Bash", any(), capture(evaluatedModes)) } returns
+        coEvery { policy.evaluate(bashTool, "Bash", any(), capture(evaluatedModes), any(), any()) } returns
             com.aicode.feature.agent.domain.permission.ToolPermissionPolicyEngine.EvalResult(
                 com.aicode.feature.agent.domain.permission.ToolPermissionPolicyEngine.Verdict.ALLOW,
                 emptyList()
@@ -684,7 +688,9 @@ class StatefulAgentWorkflowTest {
         )
 
         val evaluatedModes = mutableListOf<com.aicode.feature.agent.domain.model.AgentMode>()
-        coEvery { policy.evaluate(bashTool, "Bash", any(), capture(evaluatedModes)) } answers {
+        // 捕获第 4 参 mode（6 参重载：tool, name, args, mode, project, taskKey）；
+        // 模式同步/回滚语义未变，仅适配新增的 project/taskKey 实参。
+        coEvery { policy.evaluate(bashTool, "Bash", any(), capture(evaluatedModes), any(), any()) } answers {
             val mode = arg<com.aicode.feature.agent.domain.model.AgentMode>(3)
             if (mode == com.aicode.feature.agent.domain.model.AgentMode.PLAN) {
                 com.aicode.feature.agent.domain.permission.ToolPermissionPolicyEngine.EvalResult(
