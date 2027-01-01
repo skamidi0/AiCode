@@ -232,3 +232,99 @@ StreamAccumulator 透传），或 (b) 估算/窗口口径在该 fixture 下偏�
   2. 失败 2 按 §8.2 先做捕获/等待确定性改造；若证明是生产时序缺陷则修生产并补回归。
   3. 两类全部通过后，删除 quarantine 脚本接入（脚本可保留为默认不启用的应急工具），
      恢复 build-arm64.yml/ci.yml 正常聚合与 `--tests` 过滤，更新本报告终态账目。
+
+## 9. 最终收口迭代（2027-01-02，HEAD `35a2a2fc`）
+
+> 状态：**未达到全量绿，也未把 Stateful 整类隔离说成通过。**
+> 本轮已修复一个真实生产消息覆盖缺陷、一个重复观察指纹缺陷的初版实现、一个测试泛型推断编译错误；
+> 但最终权威 JUnit 仍有 **21 个失败**，其中 Stateful 目标类 **17 例中 16 过 / 1 失败**，
+> 另暴露 ProgressGuard/StatefulGuard 相关契约或生产语义问题和 17 个 Robolectric 依赖拉取 classMethod 失败。
+> workflow 中的 quarantine 接入已在 `68d39a24` 删除；`scripts/ci/quarantine-broken-legacy-tests.sh`
+> 曾随提交删除，中间曾从历史 blob `218f8b8913aa64e27f02deac370cc1184e7348f3` 恢复为未跟踪应急脚本，
+> 按最新提交卫生要求已再次删除（历史版本仍可从 git 历史恢复）。当前两个 workflow 与常规测试入口均无
+> quarantine 引用，也没有默认隔离门禁；这**不是“整类隔离关闭/测试债已还清”**，而是 Stateful 17 例中
+> 16 过、1 失败，且全量聚合还暴露其他独立失败。
+
+### 9.1 提交与 CI
+
+| Commit | 内容 |
+|---|---|
+| `68d39a241f1f7dc8389a296ac80a638d93dbbcad` | 修复工具分支 `progressed.copy(...)` 未回写 `messages` 导致首轮 AssistantMessage/toolCalls 被旧 state 覆盖；预算优先 characterization 夹具；删除 quarantine 脚本与 workflow 接入，恢复全量 `:app:testArmsoloDebugUnitTest` / `:app:testUniversalDebugUnitTest` 聚合。 |
+| `189adf0a0b36a496a26bcae9ad4515fdea9f041b` | 连续重复工具结果指纹折叠尝试；超长不可压缩历史改为断言既有 `BUDGET_STATE_HARD_LIMIT_CODE` 与 `stateChars` 快照；预算优先事件改为分别取真实 usage 与调用前估算事件。 |
+| `35a2a2fc69122b0bfe8a73f11ca479352a8bc4b0` | 修复 `persistContinuationRecord(any())` MockK `firstArg()` 泛型推断编译错误。 |
+
+- 镜像分支：`custom-axml-patch-phase2`，已推送至同一 HEAD。
+- 最终代码 Run：**53172915350**（[GitHub Actions](https://github.com/skamidi0/AiCode/actions/runs/53172915350)），conclusion=**failure**；失败步骤 `Run arm64 debug unit tests`。
+- 上一迭代 Run **53170642056** 因 `StatefulAgentWorkflowTest.kt:273` 编译错误失败（`Cannot infer type for type parameter 'T'`），由 `35a2a2fc` 修复。
+- 权威 XML：`/tmp/run-53172915350/smali-unit-test-reports/test-results/testArmsoloDebugUnitTest`（271 个 XML）。
+
+### 9.2 最终 JUnit 账目（Run 53172915350，XML 根节点聚合）
+
+- 测试类：**271**
+- 用例总数：**2489**
+- 失败：**21**；错误：**0**；跳过：**0**
+- 隔离数：**0**（quarantine 脚本和 workflow 引用均已删除；历史“文件移动隔离”不再生效）
+
+> 口径说明：17 个 Robolectric `classMethod` 失败是测试类初始化阶段拉取
+> `org.robolectric:android-all-instrumented:9-robolectric-4913185-2-i7` 失败，
+> JUnit 以类级 failure 记录；这些类的子用例未形成完整执行账目。该问题在不同 Run 中依赖版本/缓存表现不一致
+> （早前 Run 曾报 14-robolectric 版本），应单独作为 CI 依赖/缓存/Robolectric 版本治理项，不能计作业务测试通过。
+
+### 9.3 与本批目标直接相关的真实残留
+
+1. `StatefulAgentWorkflowTest.toolCallLoopBeyondTurnCapTerminatesWithMaxTurnsReason`
+   - 结果：FAIL；期望 `MAX_TURNS`，实际 `BUDGET_STATE_HARD_LIMIT`。
+   - 本轮已把上下文窗口提高到 10,000,000 并捕获审计记录，但最后审计记录为 `terminal=null; budgetSnapshot=null`，
+     说明终态来自状态历史硬上限/备份不可恢复路径，而不是模型调用前 token 预算或轮次上限分支。
+   - 现状判断：不能把该用例简单改成 `BUDGET_STATE_HARD_LIMIT` 后宣称 MAX_TURNS 覆盖完成；
+     还需用真实 `stateChars`、压缩/备份阈值和超长工具结果大小定位是夹具累积过大、状态阈值语义变化，
+     还是生产状态裁剪/映射回归。`MAX_TURNS` 分支仍需一个确定不触发状态硬上限的独立夹具。
+2. `StatefulAgentWorkflowGuardTest.repeatedIdenticalToolCallsTerminateWithNoProgressCode`
+   - 结果：FAIL；期望 `NO_PROGRESS`，实际 `input_budget_exceeded`。
+   - 已确认预算前置优先于 no-progress 终止；当前合成工具循环先耗尽输入预算。
+   - 需用足够大的模型上下文/预算窗口或可控 usage 让 no-progress 分支可达，同时保留“预算与循环保护同时可能命中”的独立契约测试。
+3. `ProgressGuardTest.appendedIdenticalToolResultDoesNotResetFactProgress`
+   - 结果：FAIL；期望 streak `1`，实际 `0`。
+   - 本轮 `factFingerprint` 折叠连续重复观察的修复未达成预期：要么指纹仍被消息顺序/工具结果包装/其他字段影响，
+     要么 `evaluateProgress` 的 `evidenceGrew`/动作签名分支仍先把 streak 重置。需下一轮基于实际 fingerprint、
+     evidenceGrew、actionSignature 做确定性诊断；不能删除该回归。
+4. `StatefulAgentWorkflowGuardTest.oversizedStateHistory...`
+   - 本轮已按当前实现改为期望 `BUDGET_STATE_HARD_LIMIT_CODE`，并保留 `budgetSnapshotJson.stateChars` 断言；
+     该类最终仍有 1 个失败（上述 NO_PROGRESS 预算优先问题），不是旧 stateChars 断言本身失败。
+
+### 9.4 已验证修复
+
+- `toolCycleKeepsStreamAndPersistedIdsAndCreatesNewIdForNextCall`：**PASS**。
+  生产根因是工具分支计算进度后 `progressed.copy(...)` 未显式回写 `messages`，导致本轮刚追加的
+  AssistantMessage/toolCalls 被旧 state 覆盖；已在 `68d39a24` 修复并保留 stream id、持久化 id、新 call id、
+  reasoning 回传和 Completed 断言。
+- `inputBudgetExceededPrecedesToolTurnCapWhenProviderUsageAnchorsOverBudget`：**PASS**。
+  现行契约为模型调用前预算护栏优先；测试分别断言真实 provider usage 事件和调用前估算事件，
+  不再错误要求最后一个 ContextUsage 必须是非估算事件。
+- `ToolPermissionPolicyEngineTest`：**54/54 PASS**（权威 XML：tests=54, failures=0, errors=0, skipped=0）。
+- `StatefulAgentWorkflowTest`：**17/16 PASS / 1 FAIL**。
+- `StateBudgetGuardTest`：8/8 PASS。
+
+### 9.5 APK 独立核验（Run 53172915350，artifact `skimd-arm64-debug`）
+
+- 文件：`app-armsolo-debug.apk`，大小 **71,478,583 B**
+- SHA-256：`e3b02908c9b720bf9e8c0a4e7a72da4f86398031bce647467f4b2fda72ee5dda`
+- aapt2：包名 `com.skimd.debug`，versionCode **1716**，
+  versionName `1.7.0-dev+rollback-point-ba950977-63-g35a2a2fc`，minSdk **26**，ABI `arm64-v8a`
+- zipalign：`Verification succesful`（exit 0）
+- apksigner：v1=**false**，v2=**true**，v3=false，v3.1/v4=false；
+  证书 SHA-256 `df4860e2726fd8b3ec2fd3b4ca287bc7eca64bfd3d4daa5ca5ef794fbe32cca9`
+- 说明：APK 构建与签名核验通过，但同 Run 单测失败，不能作为“代码全绿发布包”。
+
+### 9.6 仍需用户/业务决策与后续拆分
+
+1. **预算/状态硬上限与轮次/no-progress 优先级**：当前实现顺序是 token 预算前置、状态硬上限/备份不可恢复拦截、
+   轮次上限与 no-progress 在响应后判定。若产品要求循环失控优先报 `MAX_TURNS`/`NO_PROGRESS`，
+   需改生产判定顺序并补跨路径回归；这会改变对外 reasonCode、UI 文案、审计和续段行为，不能由测试侧悄悄改契约。
+2. **全量历史/环境失败**：17 个 Robolectric 依赖拉取类失败、`ToolDependencySchedulerTest` 并发断言、
+   `FileChangeHubTest` 等需拆独立修复；不应通过恢复整类隔离掩盖。
+3. **PR 与 remote**：origin=`skamidi0/AiCode`，upstream=`jieapi/AiCode`；PR #3 仍 OPEN/DRAFT、
+   base=`feature/smali-apk-export-phase1`、head=`feature/axml-patch-phase2`，GitHub 实时 mergeable=MERGEABLE、
+   mergeState=UNSTABLE、check conclusion=FAILURE。PR #2 仍 OPEN/DRAFT、base=`restore-dexforge-78d84e22`、
+   mergeable=MERGEABLE/CLEAN。上游 `jieapi/AiCode` 未发现 PR #2/#3。未合并、未改 main。
+4. 压缩过程用户可见提示仍未实现；如做 UI/资源/状态持久化，应独立提交并保持 CI 绿。
