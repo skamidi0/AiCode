@@ -154,7 +154,7 @@ class StatefulAgentWorkflowGuardTest {
         coEvery { metadata.resolve(any(), any(), any()) } returns
             ModelMetadata(id = "model", contextTokens = 10_000_000)
         val noProgressWorkflow = buildWorkflow(
-            clock = FakeWorkflowClock(startedAtMs = 1_000L),
+            clock = WorkflowClock.SystemDefault,
             stateBudgetSoftChars = 10_000_000,
             maxStateChars = 10_000_000
         )
