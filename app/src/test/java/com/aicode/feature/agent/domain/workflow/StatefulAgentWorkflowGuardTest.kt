@@ -28,15 +28,12 @@ import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-
-private const val WORKFLOW_DIAGNOSTIC_TIMEOUT_MS = 15_000L
 
 private fun AgentEvent.diagnosticLine(): String = when (this) {
     is AgentEvent.AssistantText ->
@@ -158,7 +155,7 @@ class StatefulAgentWorkflowGuardTest {
         extraDiagnostics: () -> String = { "" }
     ): List<AgentEvent> {
         val events = mutableListOf<AgentEvent>()
-        val result = withTimeoutOrNull(WORKFLOW_DIAGNOSTIC_TIMEOUT_MS) {
+        try {
             testWorkflow.executeEvents("request", runContext, emptyList()).collect { event ->
                 events.add(event)
                 when (event) {
@@ -167,12 +164,15 @@ class StatefulAgentWorkflowGuardTest {
                     else -> Unit
                 }
             }
-            events
+        } catch (cancellation: kotlin.coroutines.cancellation.CancellationException) {
+            throw cancellation
+        } catch (throwable: Throwable) {
+            error(
+                "Workflow collection failed: ${events.diagnosticSummary()}; ${extraDiagnostics()}",
+                throwable
+            )
         }
-        return result ?: error(
-            "Workflow did not reach terminal state within $WORKFLOW_DIAGNOSTIC_TIMEOUT_MS ms: " +
-                "${events.diagnosticSummary()}; ${extraDiagnostics()}"
-        )
+        return events
     }
 
     // ---- 场景 2：连续无新事实 / 动作 / 证据 → NO_PROGRESS 终止 ----

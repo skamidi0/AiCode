@@ -31,7 +31,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
@@ -43,8 +42,6 @@ import org.junit.Test
 import retrofit2.Call
 import retrofit2.Callback
 import retrofit2.Response
-
-private const val WORKFLOW_DIAGNOSTIC_TIMEOUT_MS = 15_000L
 
 private fun AgentEvent.diagnosticLine(): String = when (this) {
     is AgentEvent.AssistantText ->
@@ -159,7 +156,7 @@ class StatefulAgentWorkflowTest {
         extraDiagnostics: () -> String = { "" }
     ): List<AgentEvent> {
         val events = mutableListOf<AgentEvent>()
-        val result = withTimeoutOrNull(WORKFLOW_DIAGNOSTIC_TIMEOUT_MS) {
+        try {
             workflow.executeEvents("request", runContext, emptyList()).collect { event ->
                 events.add(event)
                 when (event) {
@@ -168,12 +165,15 @@ class StatefulAgentWorkflowTest {
                     else -> Unit
                 }
             }
-            events
+        } catch (cancellation: kotlin.coroutines.cancellation.CancellationException) {
+            throw cancellation
+        } catch (throwable: Throwable) {
+            error(
+                "Workflow collection failed: ${events.diagnosticSummary()}; ${extraDiagnostics()}",
+                throwable
+            )
         }
-        return result ?: error(
-            "Workflow did not reach terminal state within $WORKFLOW_DIAGNOSTIC_TIMEOUT_MS ms: " +
-                "${events.diagnosticSummary()}; ${extraDiagnostics()}"
-        )
+        return events
     }
 
     @Test

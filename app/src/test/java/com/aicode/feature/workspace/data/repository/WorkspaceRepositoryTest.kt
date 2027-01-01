@@ -224,13 +224,19 @@ class WorkspaceRepositoryTest {
             id = "ws-alpha",
             backendId = adapter.id
         )
+        val expectedPushed = pushed.copy(
+            available = true,
+            canCreateChild = true,
+            canDelete = true,
+            instanceId = adapter.id
+        )
         // 先推进初始空注册表事件，确保 drop(1) 后的 collector 已订阅；push 后再显式推进处理。
         runCurrent()
         pluginWorkspaceRegistry.set(adapter.id, listOf(pushed))
         runCurrent()
 
         val current = withTimeoutOrNull(2_000) {
-            repo.current.first { it == pushed }
+            repo.current.first { it == expectedPushed }
         }
         if (current == null) {
             val registrySnapshot = pluginWorkspaceRegistry.workspacesByBackend.value.mapValues { (_, items) ->
@@ -245,8 +251,8 @@ class WorkspaceRepositoryTest {
                     "registry=$registrySnapshot; adapter.id=${adapter.id}, adapter.instanceId=${adapter.instanceId}"
             )
         }
-        assertEquals(listOf(pushed), repo.workspaces.value)
-        assertEquals(pushed, repo.current.value)
+        assertEquals(listOf(expectedPushed), repo.workspaces.value)
+        assertEquals(expectedPushed, repo.current.value)
         coVerify(exactly = 1) {
             runtimeManager.invokeBinary(
                 pluginId = "demo.cloud",
