@@ -155,6 +155,38 @@ class StatefulAgentWorkflowGuardTest {
         extraDiagnostics: () -> String = { "" }
     ): List<AgentEvent> {
         val events = mutableListOf<AgentEvent>()
+        val watchdog = Thread({
+            try {
+                Thread.sleep(20_000L)
+            } catch (_: InterruptedException) {
+                return@Thread
+            }
+            val snapshot = synchronized(events) {
+                buildString {
+                    append("WATCHDOG_STATEFUL_TIMEOUT\n")
+                    append(events.diagnosticSummary())
+                    append('\n').append(extraDiagnostics())
+                    append("\nTHREAD_STACKS\n")
+                    Thread.getAllStackTraces().forEach { (thread, stack) ->
+                        append("${thread.name} state=${thread.state} daemon=${thread.isDaemon}\n")
+                        stack.forEach { append("  at $it\n") }
+                    }
+                }
+            }
+            println(snapshot)
+            runCatching {
+                val candidates = listOf(
+                    java.io.File("app/build/test-results/testArmsoloDebugUnitTest"),
+                    java.io.File("build/test-results/testArmsoloDebugUnitTest")
+                )
+                val dir = candidates.firstOrNull { it.exists() }
+                    ?: java.io.File("build/test-results/testArmsoloDebugUnitTest").apply { mkdirs() }
+                java.io.File(dir, "stateful-timeout-${System.currentTimeMillis()}.txt").writeText(snapshot)
+            }
+        }, "stateful-timeout-watchdog").apply {
+            isDaemon = true
+            start()
+        }
         try {
             testWorkflow.executeEvents("request", runContext, emptyList()).collect { event ->
                 events.add(event)
@@ -176,6 +208,8 @@ class StatefulAgentWorkflowGuardTest {
                 "Workflow collection failed: ${events.diagnosticSummary()}; ${extraDiagnostics()}",
                 throwable
             )
+        } finally {
+            watchdog.interrupt()
         }
         return events
     }
