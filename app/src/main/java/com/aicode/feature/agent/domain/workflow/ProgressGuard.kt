@@ -56,7 +56,9 @@ object ProgressGuard {
         val currentResults = currentMessages.filterIsInstance<AgentMessage.ToolResultMessage>()
         val previousLastLen = previousResults.lastOrNull()?.result?.length ?: 0
         val currentLastLen = currentResults.lastOrNull()?.result?.length ?: 0
-        val evidenceGrew = currentResults.size > previousResults.size || currentLastLen > previousLastLen
+        // 新增一条与上一轮完全相同的观察只是重复投递，不构成新证据；内容/长度/工具动作变化
+        // 已分别由 factFingerprint、currentLastLen 和 actionSignature 覆盖。
+        val evidenceGrew = currentLastLen > previousLastLen
         val hasNew = fact != previousFactFingerprint || action != previousActionSignature || evidenceGrew
         return if (hasNew) {
             ProgressState(factFingerprint = fact, actionSignature = action, noProgressStreak = 0)

@@ -65,7 +65,12 @@ class StatefulAgentWorkflowTest {
     private val planApprovalManager = mockk<com.aicode.feature.agent.domain.tool.mode.PlanApprovalManager>(relaxed = true)
     private val notificationCenter = mockk<com.aicode.feature.agent.domain.notification.AgentNotificationCenter>(relaxed = true)
     private val eventInjector = mockk<com.aicode.feature.agent.domain.notification.AgentEventInjector>(relaxed = true)
-    private val workflow = StatefulAgentWorkflow(
+    private val workflow = buildWorkflow()
+
+    private fun buildWorkflow(
+        stateBudgetSoftChars: Int = StateBudgetGuard.SOFT_STATE_CHARS,
+        maxStateChars: Int = 200_000,
+    ): StatefulAgentWorkflow = StatefulAgentWorkflow(
         toolRegistry = tools,
         aiProviderRepository = providers,
         providerFactory = factory,
@@ -91,7 +96,9 @@ class StatefulAgentWorkflowTest {
         sideEffectLedger = sideEffectLedger,
         auditPersistence = auditPersistence,
         appContext = mockk(relaxed = true),
-        modelCostCalculator = mockk(relaxed = true)
+        modelCostCalculator = mockk(relaxed = true),
+        stateBudgetSoftChars = stateBudgetSoftChars,
+        maxStateChars = maxStateChars
     )
 
     @Before
@@ -122,7 +129,10 @@ class StatefulAgentWorkflowTest {
         unmockkStatic(SystemClock::class)
     }
 
-    private suspend fun collectEvents(runContext: AgentContext = context): List<AgentEvent> {
+    private suspend fun collectEvents(
+        runContext: AgentContext = context,
+        workflow: StatefulAgentWorkflow = this.workflow,
+    ): List<AgentEvent> {
         val events = mutableListOf<AgentEvent>()
         workflow.executeEvents("request", runContext, emptyList()).collect { event ->
             events.add(event)
@@ -257,15 +267,26 @@ class StatefulAgentWorkflowTest {
 
     @Test
     fun toolCallLoopBeyondTurnCapTerminatesWithMaxTurnsReason() = runTest {
-        // 预算前置是既有安全护栏（executeLlmCall 在模型调用前判定）。本用例只覆盖
-        // 轮次上限分支：给足窗口，避免合成的多轮工具结果在到达 MAX_TURNS 前触发预算停止。
+        // 状态硬上限是既有安全护栏，且在模型调用前的预算边界先于响应后的 MAX_TURNS 判定。
+        // 本用例只覆盖“状态预算充足”的轮次上限分支：通过测试接缝抬高状态阈值，避免合成循环
+        // 在到达 60 轮前被不可压缩状态历史拦截；生产默认阈值仍为 200_000/400_000。
+        val turnWorkflow = buildWorkflow(
+            stateBudgetSoftChars = 10_000_000,
+            maxStateChars = 10_000_000
+        )
         coEvery { metadata.resolve(any(), any(), any()) } returns ModelMetadata(
             id = "model",
             contextTokens = 10_000_000
         )
-        val toolCall = ToolCall("call", "readFile", emptyMap())
-        every { provider.completeStream(any(), any(), any(), any(), any()) } returns flow {
-            emit(AIStreamChunk.Final(AIResponse("", toolCalls = listOf(toolCall))))
+        every { provider.completeStream(any(), any(), any(), any(), any()) } answers {
+            val requestMessages = secondArg<List<AgentMessage>>()
+            val turn = requestMessages.count { it is AgentMessage.AssistantMessage } + 1
+            val toolCall = ToolCall(
+                id = "call-$turn",
+                name = "readFile",
+                arguments = mapOf("path" to kotlinx.serialization.json.JsonPrimitive("/workspace/file-$turn.txt"))
+            )
+            flow { emit(AIStreamChunk.Final(AIResponse("", toolCalls = listOf(toolCall)))) }
         }
 
         val auditRecords = mutableListOf<com.aicode.feature.agent.data.local.entity.AgentContinuationRecordEntity>()
@@ -273,7 +294,7 @@ class StatefulAgentWorkflowTest {
             auditRecords += firstArg<com.aicode.feature.agent.data.local.entity.AgentContinuationRecordEntity>()
         }
 
-        val events = collectEvents()
+        val events = collectEvents(context.copy(sessionId = "session"), turnWorkflow)
         val failed = events.filterIsInstance<AgentEvent.Failed>()
         assertEquals(1, failed.size)
         val lastAudit = auditRecords.lastOrNull()
@@ -285,6 +306,7 @@ class StatefulAgentWorkflowTest {
         val lastUsage = events.filterIsInstance<AgentEvent.ContextUsage>().last()
         assertTrue(lastUsage.inputBudget > lastUsage.inputTokens)
     }
+
 
     @Test
     fun inputBudgetExceededPrecedesToolTurnCapWhenProviderUsageAnchorsOverBudget() = runTest {

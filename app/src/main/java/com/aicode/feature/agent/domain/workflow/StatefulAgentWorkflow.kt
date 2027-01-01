@@ -141,7 +141,10 @@ class StatefulAgentWorkflow @Inject constructor(
     private val auditPersistence: AgentAuditPersistenceUseCase,
     @param:ApplicationContext private val appContext: Context,
     private val modelCostCalculator: ModelCostCalculator? = null,
-    private val clock: WorkflowClock = WorkflowClock.SystemDefault
+    private val clock: WorkflowClock = WorkflowClock.SystemDefault,
+    // 仅用于确定性测试夹具；生产默认值与 G7 阈值保持一致，不提供用户配置入口。
+    private val stateBudgetSoftChars: Int = StateBudgetGuard.SOFT_STATE_CHARS,
+    private val maxStateChars: Int = MAX_STATE_CHARS
 ) : AgentWorkflow {
 
     private companion object {
@@ -644,10 +647,10 @@ class StatefulAgentWorkflow @Inject constructor(
         StateBudgetGuard.metrics(messages).modelFacingChars
 
     /** 返回超限原因；未超限返回 null。阈值集中在 companion object，保守默认。 */
-    private fun budgetViolation(snapshot: BudgetSnapshot): String? = when {
+    private fun budgetViolation(snapshot: BudgetSnapshot, stateLimitChars: Int = maxStateChars): String? = when {
         snapshot.elapsedMs > MAX_RUN_DURATION_MS -> "运行时长超过上限"
         snapshot.inputTokens + snapshot.outputTokens > MAX_CUMULATIVE_TOKENS -> "累计 token 超过上限"
-        snapshot.stateChars > MAX_STATE_CHARS -> "状态大小（历史消息字符数）超过上限"
+        snapshot.stateChars > stateLimitChars -> "状态大小（历史消息字符数）超过上限"
         snapshot.pendingIrreversible > MAX_PENDING_IRREVERSIBLE -> "在途不可逆副作用数量超过上限"
         else -> null
     }
@@ -968,7 +971,7 @@ class StatefulAgentWorkflow @Inject constructor(
                         val budgetExceeded = budgetViolation(budgetSnapshot)
                         // 仅“状态字符大小”这一维度允许先做本地确定性压缩；时长/token/在途副作用仍直接终止。
                         val isStateSizeViolation = budgetExceeded != null &&
-                            budgetSnapshot.stateChars > StateBudgetGuard.SOFT_STATE_CHARS &&
+                            budgetSnapshot.stateChars > stateBudgetSoftChars &&
                             budgetExceeded.contains("状态大小")
                         var terminalBudgetCode: String? = null
                         var terminalBudgetError: String? = null
