@@ -192,7 +192,7 @@ class StatefulAgentWorkflowGuardTest {
         )
         val auditRecords = mutableListOf<AgentContinuationRecordEntity>()
         coEvery { auditPersistence.persistContinuationRecord(any()) } answers {
-            auditRecords += firstArg()
+            auditRecords += firstArg<AgentContinuationRecordEntity>()
         }
 
         val events = collectEvents(
