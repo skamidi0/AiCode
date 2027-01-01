@@ -8,6 +8,7 @@ import com.aicode.feature.agent.domain.tool.ToolParameter
 import com.aicode.feature.agent.domain.tool.ToolPermissionPolicy
 import com.aicode.feature.agent.domain.tool.ToolResult
 import com.aicode.feature.smali.domain.SmaliErrorCode
+import com.aicode.feature.smali.domain.SmaliPatchException
 import com.aicode.feature.smali.domain.SmaliPatchRequest
 import com.aicode.feature.smali.domain.SmaliPatcher
 import kotlinx.coroutines.CancellationException

@@ -97,7 +97,7 @@ class AndroidSmaliInputResolver @Inject constructor(
         val roots = mutableListOf(
             context.filesDir,
             context.cacheDir,
-            context.externalFilesDir,
+            context.getExternalFilesDir(null),
             context.externalCacheDir
         )
         runCatching { workspaceMapper.resolveFile(".") }.getOrNull()?.let { roots.add(it) }

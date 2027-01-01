@@ -86,7 +86,8 @@ object SmaliPathGuard {
     /** 默认输出名：`<原文件名去扩展名>-patched-debug.apk`。 */
     fun defaultOutputName(originalApkName: String): String {
         val raw = originalApkName.trim().substringAfterLast('/').substringAfterLast('\\')
-        val stem = raw.removeSuffix(".apk", ignoreCase = true).ifBlank { "app" }
+        val stem = (if (raw.lowercase().endsWith(".apk")) raw.substring(0, raw.length - 4) else raw)
+            .ifBlank { "app" }
         return "$stem-patched-debug.apk"
     }
 

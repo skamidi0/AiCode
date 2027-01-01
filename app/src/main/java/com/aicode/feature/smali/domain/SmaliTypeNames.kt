@@ -22,7 +22,7 @@ object SmaliTypeNames {
             }
         }
         val safe = SmaliPathGuard.validateRelativeSmaliPath(sp)
-        val noExt = safe.removeSuffix(".smali", ignoreCase = true)
+        val noExt = if (safe.lowercase().endsWith(".smali")) safe.substring(0, safe.length - 6) else safe
         return "L$noExt;"
     }
 

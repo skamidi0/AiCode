@@ -193,7 +193,9 @@ object SmaliDexRoundtrip {
             )
         }
         val storedSig = bytes.copyOfRange(12, 32)
-        val digest = MessageDigest.getInstance("SHA-1").digest(bytes, 32, bytes.size - 32)
+        val md = MessageDigest.getInstance("SHA-1")
+        md.update(bytes, 32, bytes.size - 32)
+        val digest = md.digest()
         if (!storedSig.contentEquals(digest)) {
             throw SmaliPatchException(SmaliErrorCode.DEX_VERIFY_FAILED, "$name SHA-1 signature 不匹配")
         }

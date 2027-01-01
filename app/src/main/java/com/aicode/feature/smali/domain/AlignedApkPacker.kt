@@ -66,8 +66,8 @@ object AlignedApkPacker {
                                 changed.add(name)
                                 replacement
                             }
-                            isManifest -> stripManifest(zf.readBytes(entry))
-                            else -> zf.readBytes(entry)
+                            isManifest -> stripManifest(zf.readEntryBytes(entry))
+                            else -> zf.readEntryBytes(entry)
                         }
 
                         val outEntry = ZipEntry(name)
@@ -83,7 +83,7 @@ object AlignedApkPacker {
                             val nameBytes = name.toByteArray(Charsets.UTF_8)
                             val dataStartWithoutExtra =
                                 counting.count + LOCAL_HEADER_FIXED_SIZE + nameBytes.size
-                            val need = (ALIGNMENT - (dataStartWithoutExtra % ALIGNMENT)) % ALIGNMENT
+                            val need = ((ALIGNMENT - (dataStartWithoutExtra % ALIGNMENT)) % ALIGNMENT).toInt()
                             if (need > 0) {
                                 // extra 至少要能容纳 4 字节 TLV 头；need=1..3 时补到 need+4。
                                 val extraLen = if (need < TLV_HEADER_SIZE) need + TLV_HEADER_SIZE else need
@@ -145,6 +145,9 @@ object AlignedApkPacker {
         // 其余为 0 填充
         return buf
     }
+
+    private fun ZipFile.readEntryBytes(entry: ZipEntry): ByteArray =
+        getInputStream(entry).use { it.readBytes() }
 
     private const val LOCAL_HEADER_FIXED_SIZE = 30
     private const val TLV_HEADER_SIZE = 4
