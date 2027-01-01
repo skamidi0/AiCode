@@ -288,3 +288,20 @@ javap 核对通过的关键 API：`Baksmali.disassembleDexFile` 两个重载与 
 4. 若解锁后 dispatch 报 403/missing scope：`gh auth refresh -h github.com -s actions`（classic token 的 `actions:write`；当前 scopes 列表未单列 `actions`）。
 
 解锁后 organizer 继续：触发 `build-arm64`（debug）与全量单测（必要时给 `ci.yml` 临时加 `workflow_dispatch` 或走 PR→main），下载 arm64 artifact 做 aapt2/apksigner/sha256 独立复核并回填 8.4/第 9 节。
+
+### 8.7 网页启用后复测仍被拒（2027-01-01 09:1x CST）
+
+用户在 Actions 网页启用后，将 `31c747ba` 镜像推到 `custom-smali-apk-export-phase1`（命中 `build-arm64.yml` 的 `custom-*` push 规则，分支与 SHA 已核对存在）。结果：
+
+- 该分支 `actions/runs` 仍为 **0**，全局最近运行仍停在 2026-12-29；
+- `PUT /actions/workflows/434515492/enable` 返回成功（204），但 `workflow_dispatch` 仍 **422 Actions has been disabled for this repository**；
+- 本次请求 ID：`8228:24043A:6C023E2:AAAED3E:6B36FD25`（时间 2027-01-01 09:1x CST）；
+- token scopes：`admin:repo_hook, audit_log, delete:packages, gist, read:org, repo, workflow, write:packages`（无独立 `actions` scope，但 workflow enable 接口可写，且 push webhook 不依赖 token scope，故主因仍是 GitHub 受控禁用态）。
+
+结论：网页开关与 API enable 均不能解除，符合 GitHub 官方所述"账号/仓库处于 GitHub 受控禁用状态，修改设置无效"，以及 fork 社区同类案例。需：
+
+1. GitHub Support 提单（附本请求 ID、时间、fork 父仓库 `jieapi/AiCode`、permissions API enabled=true 但 dispatch/push 均不执行）；或
+2. 对照组：用同一账号新建一个**非 fork** 临时仓库并推送同一 workflow 验证是否仅 fork 受限（若需要，organizer 可在用户确认后用 `gh repo create` 执行）；或
+3. 用户明确授权后改用本地构建兜底（当前环境无 ANDROID_HOME/build-tools，且此前约束为以 GitHub Actions 为准，故未自行启动）。
+
+在出现真实 run 之前，8.4 表内 CI/artifact/哈希/CDN 字段保持"待填"，不臆造。远端 `custom-smali-apk-export-phase1` 分支按用户要求保留。
