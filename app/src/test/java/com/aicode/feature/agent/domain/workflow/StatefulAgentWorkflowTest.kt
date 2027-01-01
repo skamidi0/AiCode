@@ -376,14 +376,21 @@ class StatefulAgentWorkflowTest {
     @Test
     fun accumulatorDoesNotMaterializeTextOrReasoningWithinTheThrottleWindow() = runTest {
         var now = 1_000L
-        every { SystemClock.elapsedRealtime() } answers { now }
+        // StreamAccumulator 经 WorkflowClock 取单调时间；注入读取可变 now 的可控时钟，
+        // 替代旧的 SystemClock 静态桩（生产默认实现才委托 SystemClock）。
+        val clock = object : WorkflowClock {
+            override fun nowMs(): Long = now
+            override fun elapsedRealtimeMs(): Long = now
+        }
         var materializations = 0
         val events = mutableListOf<AgentEvent>()
         val stream = StatefulAgentWorkflow.StreamAccumulator(
             callStartElapsed = now,
             responseMessageId = "response",
-            materialize = { materializations++; it.toString() }
-        ) { events.add(it) }
+            materialize = { materializations++; it.toString() },
+            emit = { events.add(it) },
+            clock = clock
+        )
 
         stream.onChunk(AIStreamChunk.TextDelta("a"))
         stream.onChunk(AIStreamChunk.ReasoningDelta("r"))
@@ -409,12 +416,20 @@ class StatefulAgentWorkflowTest {
     @Test
     fun finalFlushMaterializesOnlyDirtyBuffersInTextThenReasoningOrder() = runTest {
         var now = 1_000L
-        every { SystemClock.elapsedRealtime() } answers { now }
+        // 可控单调时钟：测试通过 now++ 驱动 60ms 节流窗口，避免真实系统时钟不确定性。
+        val clock = object : WorkflowClock {
+            override fun nowMs(): Long = now
+            override fun elapsedRealtimeMs(): Long = now
+        }
         var materializations = 0
         val events = mutableListOf<AgentEvent>()
         val stream = StatefulAgentWorkflow.StreamAccumulator(
-            now, "response", materialize = { materializations++; it.toString() }
-        ) { events.add(it) }
+            now,
+            "response",
+            materialize = { materializations++; it.toString() },
+            emit = { events.add(it) },
+            clock = clock
+        )
         stream.onChunk(AIStreamChunk.TextDelta("a"))
         stream.onChunk(AIStreamChunk.ReasoningDelta("r"))
         now++
@@ -434,12 +449,20 @@ class StatefulAgentWorkflowTest {
     @Test
     fun retryAndKeySwitchDiscardDirtyBuffersWithoutMaterializingThem() = runTest {
         var now = 1_000L
-        every { SystemClock.elapsedRealtime() } answers { now }
+        // 可控单调时钟：测试通过 now++ 驱动 60ms 节流窗口，避免真实系统时钟不确定性。
+        val clock = object : WorkflowClock {
+            override fun nowMs(): Long = now
+            override fun elapsedRealtimeMs(): Long = now
+        }
         var materializations = 0
         val events = mutableListOf<AgentEvent>()
         val stream = StatefulAgentWorkflow.StreamAccumulator(
-            now, "response", materialize = { materializations++; it.toString() }
-        ) { events.add(it) }
+            now,
+            "response",
+            materialize = { materializations++; it.toString() },
+            emit = { events.add(it) },
+            clock = clock
+        )
         stream.onChunk(AIStreamChunk.TextDelta("old"))
         stream.onChunk(AIStreamChunk.ReasoningDelta("old reasoning"))
         now++
