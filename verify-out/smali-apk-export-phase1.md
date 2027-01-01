@@ -203,3 +203,55 @@ inspect：
 - [ ] 真机：patch 权限弹窗为单次确认、不可记忆；inspect 不弹窗（只读）。
 
 > 本文所有“通过/失败”结论在 CI 与真机执行前均为占位；未在本地执行任何构建或测试命令。
+
+---
+
+## 8. 推送与 CI 状态（organizer 回填，2027-01-01）
+
+### 8.1 已完成的远端动作
+
+- 分支：`feature/smali-apk-export-phase1`（从 `92ce9b8d7dd144f42ce45f5bbf7907b7316fc6a3` 切出），提交 `09d4f30d37e8e8f3aceec9e5d310e68344dd32d4`，已 push 并设置 upstream。
+- Draft PR：<https://github.com/skamidi0/AiCode/pull/2>（已用 REST 把 base 从 `main` 改为实际集成基线 `restore-dexforge-78d84e22`；**未合并、未请求评审**）。
+- 临时触发分支 `custom-smali-apk-export-phase1`（用于尝试触发 `build-arm64.yml` 的 `custom-*` push 规则）在确认不触发后已删除。
+- 推送凭证有效：`git push` 成功（未在任何输出中回显凭证）。
+
+### 8.2 CI 阻断（需要仓库管理员处理，非代码问题）
+
+现象（2027-01-01 00:2x–00:3x CST 多次复测）：
+
+1. `gh workflow run build-arm64.yml --ref feature/...` 与 REST dispatch 均返回
+   `422 Actions has been disabled for this repository.`
+2. push 到 `custom-*` 分支后，按 commit SHA 查询 `actions/runs` 为 **0**；PR #2 无 checks。
+3. 但 `GET /repos/skamidi0/AiCode/actions/permissions` 返回 `enabled=true, allowed_actions=all`，各 workflow `state=active`；最近一次成功运行停在 2026-12-29（`Sync ...` 定时任务）。
+4. 当前 gh 经典 token 的 OAuth scopes 为：`admin:repo_hook, audit_log, delete:packages, repo, workflow, write:packages`；**缺少 `actions:write`（手动 dispatch 所需）与 `read:org`（gh pr 编辑/GraphQL 所需）**。
+
+判断：仓库 Actions 实际执行被禁用（设置页 Actions 开关）或 token 缺少 actions 写权限，二者都需管理员在 GitHub 侧确认/恢复；在恢复前无法取得 CI 结果与 arm64 artifact，**未编造任何测试通过或 APK 哈希**。
+
+恢复后 organizer 将自动/手动继续：
+
+- 全量单测与 universal 编译：因 `ci.yml` 仅在 push `main` 或 **PR→main** 时触发，对 `restore-*` 基线的 PR 不触发；可选方案：① 给 `ci.yml` 增加 `workflow_dispatch`（小改动，推荐，便于反复验证）；② 临时推 `custom-*` 分支跑 `build-arm64.yml`（armsolo debug 编译 + 仅 CharacterCardCodecTest）；③ 开 PR 到 `main` 触发完整 `testUniversalDebugUnitTest`（diff 会包含 restore 基线历史提交）。
+- arm64 Debug 产物独立复核（用户要求）：下载 `skimd-arm64-debug` artifact，用 `aapt2 dump badging` 核对包名/versionCode（≥1690 口径）/ABI，用 `apksigner verify --verbose --print-certs` 核对 v1/v2 与签名证书，`sha256sum` 留痕；产物路径、哈希、CDN 下载信息回填本文件第 9 节。
+- 若 CI 暴露编译/测试失败：在本特性分支追加修复提交并重新推送（不改动 Room/迁移/versionCode）。
+
+### 8.3 已做的静态集成核对（非执行结果）
+
+- 新增工具的抽象契约齐备：`AgentTool` 的 name/description/parameters/execute 均实现；`effectiveCapabilities` 对 inspect 返回 `READ_WORKSPACE`、patch 返回 `WRITE_WORKSPACE+MODIFY_APK`。
+- 注册链路：`AgentModule.provideToolRegistry` 增加 `register("apk_smali_patch", …)`；`ToolCatalogMetadata` 增加条目；`ToolCatalogMetadataContractTest` 期望列表已由 15 改为 16，关联工具 `UnpackApk/DexForgeDump/LogHunterControl` 均存在。
+- 权限/台账：`MODIFY_APK` 进入 `NON_REMEMBERABLE_CAPABILITIES` 与不可记忆文案；`SideEffectNatureClassifier` 将其列为不可逆写能力，`apk` 加入路径参数键。
+- DI：`SmaliModule` 以 `@Binds` 绑定 5 个 Android 服务接口，`SmaliPatchEngine` 由 `@Provides` 构造（无重复 `@Inject` 绑定），`SmaliPatcher` 绑定到引擎；工具经 `@Inject` 注入。
+- 越界扫描：提交不含 Room/迁移/`versionCode` 改动、不含 `.so/.zip` 二进制或 revc 产物、不改 Gradle wrapper；`MIN_DEBUG_VERSION_CODE` 仍为 1690。
+
+### 8.4 待回填（CI 成功后）
+
+| 项 | 值 |
+|---|---|
+| CI run（universal 单测） | 待填 |
+| CI run（arm64 debug） | 待填 |
+| artifact 文件名/大小 | 待填 |
+| 本地保存路径 | 待填 |
+| SHA-256 | 待填 |
+| aapt2 包名/versionCode/ABI | 待填 |
+| apksigner 方案/证书指纹 | 待填 |
+| CDN/交付链接 | 待填 |
+
+> 本轮未在本地执行 Gradle、未打包、未下载或执行用户上传的 revc 二进制；工作树中其他 `verify-out/` 历史报告为未跟踪文件，未纳入本次提交。
