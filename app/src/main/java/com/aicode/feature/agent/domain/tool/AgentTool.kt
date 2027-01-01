@@ -2,11 +2,13 @@ package com.aicode.feature.agent.domain.tool
 
 import com.aicode.feature.agent.domain.model.AgentImage
 import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 
 @Serializable
 sealed class ToolResult {
@@ -19,7 +21,13 @@ sealed class ToolResult {
 
     @Serializable
     @SerialName("error")
-    data class Error(val message: String, val code: String = "UNKNOWN") : ToolResult()
+    data class Error(
+        val message: String,
+        val code: String = "UNKNOWN",
+        /** 机器可读的结构化错误细节（候选定位、reason、索引等）；null 时不写入 JSON。 */
+        @EncodeDefault(EncodeDefault.Mode.NEVER)
+        val details: JsonObject? = null
+    ) : ToolResult()
 
     @Serializable
     @SerialName("partial")

@@ -1,0 +1,86 @@
+{
+  "tool": "apk_axml_patch",
+  "phase": 2,
+  "status": "experimental",
+  "description": "Inspect binary AndroidManifest.xml (and res/**/*.xml) and edit existing string-pool values; re-encode to valid AXML; reuse phase-1 APK repack/sign/export pipeline.",
+  "actions": ["inspect", "patch"],
+  "parameters": {
+    "action": {"type": "string", "required": true, "enum": ["inspect", "patch"]},
+    "apk": {"type": "string", "required": true, "description": "content:// URI (SAF) or workspace/private path"},
+    "entry": {"type": "string", "required": false, "default": "AndroidManifest.xml", "pattern": "^(AndroidManifest\\.xml|res/.+\\.xml)$"},
+    "nodePath": {"type": "string", "required": false, "description": "canonical path, e.g. manifest/application/activity[1]"},
+    "attrName": {"type": "string", "required": false},
+    "attrIndex": {"type": "integer", "required": false},
+    "textIndex": {"type": "integer", "required": false},
+    "stringIndex": {"type": "integer", "required": false},
+    "oldValue": {"type": "string", "required": false, "description": "unique exact current value; empty string is treated as absent"},
+    "newValue": {"type": "string", "required": false, "description": "replacement; empty string allowed for locator edits"},
+    "outputName": {"type": "string", "required": false},
+    "limit": {"type": "integer", "required": false, "default": 50, "maximum": 200},
+    "offset": {"type": "integer", "required": false, "default": 0},
+    "timeoutMs": {"type": "integer", "required": false, "default": 120000, "minimum": 1000, "maximum": 300000}
+  },
+  "locatorRules": {
+    "uniqueOldValue": "exactly one editable slot with matching value -> edit; 0 -> NO_MATCH; >1 -> AMBIGUOUS_MATCH",
+    "locator": "nodePath + (attrName|attrIndex) for attributes, or textIndex for text, or direct stringIndex",
+    "oldValuePlusLocator": "when both supplied, located value must equal oldValue or NO_MATCH",
+    "stringPoolDedup": "one stringIndex may back multiple slots; replacement updates all usages; sharedStringIndex=true and warnings carry this"
+  },
+  "successResult": {
+    "fields": ["success", "action", "apkPath", "outputApk", "outputUri", "sha256", "entry", "nodePath", "stringIndex", "replacedSlots", "sharedStringIndex", "originalSize", "patchedSize", "outputSize", "outputBackup", "elapsedMs", "warnings", "inspect"],
+    "inspect": {
+      "fields": ["entry", "entries", "stringCount", "utf8", "totalNodes", "limit", "offset", "truncated", "nodes"],
+      "node": ["nodeIndex", "path", "tag", "depth", "namespace", "attributes", "texts"],
+      "attribute": ["attrIndex", "name", "prefix", "namespace", "value", "stringIndex", "valueType", "valueTypeName", "editable", "blockedReason"],
+      "text": ["textIndex", "value", "stringIndex", "editable"],
+      "entryView": ["name", "size", "stringCount", "utf8", "binary"]
+    }
+  },
+  "errorResult": {
+    "transport": "ToolResult.Error { message, code, details? }",
+    "details": "machine-readable map; never present on success",
+    "invariants": [
+      "failure => outputApk/outputUri/sha256 are null (export best-effort degradation is the only partial case and is reported via warnings)",
+      "no half-written APK is left in the final output directory; original.apk backup is retained"
+    ]
+  },
+  "errorCodes": [
+    "APK_NOT_FOUND", "APK_READ_FAILED", "UNSUPPORTED_INPUT",
+    "AXML_ENTRY_NOT_FOUND", "AXML_ENTRY_UNSUPPORTED", "AXML_NOT_BINARY", "AXML_CORRUPT",
+    "NO_MATCH", "AMBIGUOUS_MATCH", "NODE_NOT_FOUND", "ATTRIBUTE_NOT_FOUND",
+    "NOT_SUPPORTED", "REPACK_FAILED", "SIGN_FAILED", "SIGN_VERIFY_FAILED", "ALIGN_FAILED",
+    "EXPORT_FAILED", "PATH_ESCAPE", "URI_FORBIDDEN", "CANCELLED", "TIMEOUT",
+    "PERMISSION_DENIED", "BAD_ARGS", "INTERNAL_ERROR"
+  ],
+  "notSupportedReasons": [
+    "non_string_typed_value",
+    "structural_string",
+    "styled_string_length_change",
+    "add_string_index",
+    "add_node_or_attribute",
+    "add_resource_file",
+    "resources_arsc",
+    "resource_reference_remap",
+    "unsupported_entry",
+    "string_index_out_of_range"
+  ],
+  "boundaries": {
+    "allowed": [
+      "replace an existing editable string-pool value of an attribute (dataType=0x03) or text/CDATA",
+      "equal-record in-place overwrite; otherwise rebuild the string pool preserving count, order, offsets table size, resource map and styles bytes",
+      "default target AndroidManifest.xml; also res/**/*.xml"
+    ],
+    "forbidden": [
+      "add/delete/reorder string indices, resource IDs, nodes, attributes, resource files",
+      "edit resources.arsc or remap theme/resource references",
+      "edit integer(0x10/0x11)/boolean(0x12)/reference(0x01) typed attributes",
+      "edit element/attribute names, namespace prefix/URI, or resource-map strings",
+      "AAB/split/native so/IR-CFG/full method editor/revc binary integration"
+    ]
+  },
+  "pipeline": {
+    "reuse": "AlignedApkPacker (order-preserving, remove META-INF *.SF/*.RSA/*.DSA/*.EC, strip MANIFEST.MF, STORED 4-byte alignment) -> SmaliApkSigner v1+v2 (minSdk 24) -> SmaliExporter best-effort -> SmaliArtifactStore backup under filesDir/axml-patch/<sha256>/<ts>/",
+    "defaultOutputSuffix": "-axml-debug.apk",
+    "r8": "not triggered (debug only)"
+  }
+}

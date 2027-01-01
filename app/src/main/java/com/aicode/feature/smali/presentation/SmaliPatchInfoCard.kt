@@ -57,7 +57,8 @@ fun SmaliPatchInfoCard(modifier: Modifier = Modifier) {
             )
             Text(
                 "暂不支持（会明确报错且不产出 APK）：AAB、split 分包合并、compact dex(cdex)、" +
-                    "native/.so 与 resources.arsc/AXML 编辑、Flutter/IL2CPP、IR/CFG 可视化。",
+                    "native/.so 与 resources.arsc 编辑、Flutter/IL2CPP、IR/CFG 可视化。" +
+                    "二进制 AXML 字符串/属性值编辑请使用下方 apk_axml_patch 卡片。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error
             )

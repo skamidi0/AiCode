@@ -11,7 +11,7 @@ class ToolCatalogMetadataContractTest {
         val expected = listOf(
             "Root", "Shizuku", "UnpackApk", "UnpackDiagnose", "ReverseTriage", "RuntimeTrace",
             "R2", "DexSql", "Ddc", "Dae", "DexFinder", "DexForgeDump", "DexForgeControl",
-            "LogHunterControl", "LogHunterLogs", "apk_smali_patch"
+            "LogHunterControl", "LogHunterLogs", "apk_smali_patch", "apk_axml_patch"
         )
 
         assertEquals(expected.size, ToolCatalogMetadata.registry.size)

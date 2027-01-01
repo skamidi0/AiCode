@@ -175,7 +175,30 @@ object ToolCatalogMetadata {
                 "ok", "status", "outputApk", "outputUri", "sha256", "packageName",
                 "versionName", "changedFiles", "warnings", "errorCode", "message", "data"
             ),
-            relatedTools = listOf("UnpackApk", "DexForgeDump", "LogHunterControl")
+            relatedTools = listOf("UnpackApk", "DexForgeDump", "LogHunterControl", "apk_axml_patch")
+        ),
+        "apk_axml_patch" to ToolMetadata(
+            group = "reverse-patching",
+            summary = "实验性二进制 AXML 字符串/属性值编辑：inspect AndroidManifest.xml 与 res/**/*.xml 的节点、属性、文本和字符串索引，仅替换已有字符串池值并重编码、对齐、签名导出。",
+            prerequisites = listOf(
+                "输入为单包普通 APK（content:// 或工作区路径）；仅支持二进制 AXML 条目 AndroidManifest.xml 与 res/**/*.xml。",
+                "只能修改已有字符串池中的字符串值，不支持新增 resource ID/节点/属性/字符串索引/资源文件、resources.arsc 或主题/资源引用重映射；整数/布尔/引用类型与结构串会被拒绝。",
+                "patch 为不可逆写操作，需要用户单次确认；原 APK 备份到 filesDir/axml-patch/<sha256>/<时间戳>/original.apk，默认仅 debug、不触发 R8。"
+            ),
+            exampleInput = mapOf(
+                "action" to "patch",
+                "apk" to "content://... 或工作区内 base.apk",
+                "entry" to "AndroidManifest.xml",
+                "nodePath" to "manifest/application/activity[1]",
+                "attrName" to "android:label",
+                "newValue" to "新的应用显示名"
+            ),
+            outputFields = listOf(
+                "success", "code", "message", "details", "entry", "nodePath", "stringIndex",
+                "replacedSlots", "sharedStringIndex", "outputApk", "outputUri", "sha256",
+                "originalSize", "patchedSize", "outputSize", "warnings", "inspect"
+            ),
+            relatedTools = listOf("apk_smali_patch", "UnpackApk", "ReverseTriage")
         )
     )
 
