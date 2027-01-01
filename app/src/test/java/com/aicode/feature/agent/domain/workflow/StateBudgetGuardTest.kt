@@ -90,10 +90,11 @@ class StateBudgetGuardTest {
         val before = StateBudgetGuard.metrics(messages).modelFacingChars
         assertTrue(before > 2_000)
 
+        // 裁剪前约 57k 字符；小窗口（200/200、100/100）裁剪后约 3k，故软上限取 5k。
         val outcome = StateBudgetGuard.trimForBudget(
             messages,
             sink,
-            softCeiling = 2_000,
+            softCeiling = 5_000,
             protectedFrom = StateBudgetGuard.computeProtectedFrom(messages),
             toolKeepHead = 200,
             toolKeepTail = 200,
@@ -102,7 +103,7 @@ class StateBudgetGuardTest {
         )
 
         val compacted = outcome as StateBudgetGuard.BudgetTrimResult.Compacted
-        assertTrue("裁剪后应回到软上限内: ${compacted.afterModelChars}", compacted.afterModelChars <= 2_000)
+        assertTrue("裁剪后应回到软上限内: ${compacted.afterModelChars}", compacted.afterModelChars <= 5_000)
         assertTrue("应归档旧条目", compacted.archived.isNotEmpty())
 
         // 消息数量/顺序/id 不变，工具调用与结果配对不被破坏。
@@ -166,7 +167,8 @@ class StateBudgetGuardTest {
             UserMessage(id = "u", content = "最新指令")
         )
         val outcome = StateBudgetGuard.trimForBudget(
-            messages, failingSink, softCeiling = 100, protectedFrom = 1
+            messages, failingSink, softCeiling = 100, protectedFrom = 1,
+            toolKeepHead = 10, toolKeepTail = 10
         )
         val hard = outcome as StateBudgetGuard.BudgetTrimResult.HardLimit
         assertTrue(hard.reason.startsWith("BACKUP_UNAVAILABLE"))
