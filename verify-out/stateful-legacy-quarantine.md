@@ -328,3 +328,64 @@ StreamAccumulator 透传），或 (b) 估算/窗口口径在该 fixture 下偏�
    mergeState=UNSTABLE、check conclusion=FAILURE。PR #2 仍 OPEN/DRAFT、base=`restore-dexforge-78d84e22`、
    mergeable=MERGEABLE/CLEAN。上游 `jieapi/AiCode` 未发现 PR #2/#3。未合并、未改 main。
 4. 压缩过程用户可见提示仍未实现；如做 UI/资源/状态持久化，应独立提交并保持 CI 绿。
+
+## 10. 第三轮全量失败收口（2027-01-02，HEAD `9c9ba3c7`）
+
+> 状态：**未全绿、未恢复任何 quarantine、未把失败计为通过。**
+> 本轮推送 `2cb198bb` 后首个 Run `53182295510` 因测试源码编译错误失败（`StatefulAgentWorkflowGuardTest.kt` 引用了不存在的 `FakeWorkflowClock`），无 JUnit XML；立即由 `9c9ba3c7` 修正为 `WorkflowClock.SystemDefault` 并推送。以下账目来自修正后的权威 Run。
+
+### 10.1 提交、Run 与 JUnit 聚合
+
+| Commit | 内容 |
+|---|---|
+| `2cb198bb2b4c292d94ada2ff784a832398be2076` | 修迁移测试 SQL 字面量；调度器支持“单写后读”提升为写链；FileChangeHub 容量满时保留当前层已存在 watch 的复用遍历；Stateful 增加 `maxWorkflowTurns` 测试接缝并把 MAX_TURNS 夹具缩为 3 轮；NO_PROGRESS 夹具使用大上下文/大状态阈值；Workspace 推送测试显式 `runCurrent()`。 |
+| `9c9ba3c78d3d941e273ca47566296f7674ef0687` | 修正 Guard 测试中不存在的 `FakeWorkflowClock` 引用。 |
+
+- 镜像分支 `custom-axml-patch-phase2` 已推送至同一 HEAD。
+- 权威 Run：**53184174776**（[GitHub Actions](https://github.com/skamidi0/AiCode/actions/runs/53184174776)），conclusion=**failure**，完成时间 2027-01-01T19:16:21Z。
+- JUnit artifact：`smali-unit-test-reports`（artifact id `18420481513`）；本地聚合目录 `/tmp/run-53184174776/test-results/testArmsoloDebugUnitTest`。
+- XML 文件：**271** 个；聚合结果：**2589 tests / 4 failures / 0 errors / 0 skipped**。
+- 隔离数：**0**。`scripts/ci/quarantine-broken-legacy-tests.sh` 已删除，两个 workflow 无 quarantine 引用；当前没有默认隔离门禁。
+
+### 10.2 本轮 6 个候选失败的处置分类
+
+| # | 用例 | 本轮 XML 结果 | 分类与证据 |
+|---|---|---:|---|
+| 1 | `StatefulAgentWorkflowGuardTest.repeatedIdenticalToolCallsTerminateWithNoProgressCode` | FAIL：`UncompletedCoroutinesError: After waiting for 1m, the test body did not run to completion` | **未闭环：测试异步完成/协程悬挂或生产循环未终止尚不能二选一。** 已把上下文与状态阈值抬到 10,000,000，预算前置不再是当前显式失败点；但 `runTest` 60s 超时没有业务异常栈，不能据此宣称 NO_PROGRESS 已修复。下一步需确认工具回调/持久化 `CompletableDeferred`、取消传播或实际循环轮数；禁止用 sleep 或提高超时掩盖。 |
+| 2 | `StatefulAgentWorkflowTest.toolCallLoopBeyondTurnCapTerminatesWithMaxTurnsReason` | FAIL：`UncompletedCoroutinesError: After waiting for 1m, the test body did not run to completion` | **未闭环：夹具时序/持久化等待或生产悬挂待定位。** 已新增默认 60 的 `maxWorkflowTurns` 接缝并在夹具中设为 3，同时抬高 token/状态阈值、让每轮 path/call id 变化；仍超时，说明问题不再只是“60 轮真实工具调度太慢”，需要抓取超时前最后事件、工具完成信号和持久化 ID 回填状态。MAX_TURNS、审计终态、预算快照、取消/在途工具断言仍保留。 |
+| 3 | `MigrationTest.downgrade_73_to_72_preserves_core_rows_and_removes_audit_objects` | **PASS（XML 无失败）** | **测试夹具 SQL 字面量 bug 已修。** 原错误是 SQLite 不接受 Kotlin 长整型后缀 `123L`/`1L`/`2L`；已改为 `123`/`1`/`2`。本次未改 73→72 迁移 SQL；真实降级对象删除顺序仍由该测试后续断言覆盖，CI 已通过。 |
+| 4 | `FileChangeHubTest.watchLimitStillTraversesToExistingSharedDirectory` | FAIL：`File(#137).listFiles()) was not called`；调用记录仅 `isDirectory()`、`getAbsolutePath()`，栈位于 `FileChangeHub.registerTree` | **生产遍历剪枝仍不完整（当前修复未命中测试意图）。** 现有容量分支只在列举 root 的直接 child 后检查该 child 是否已有 watch；当 `overflow` 自身尚未注册、但其下 `shared` 已被另一订阅监听时，不会再列举 `overflow`，因此无法发现 `shared`。下一步应在容量满时对“当前层目录”做有界的一层子项列举以识别已存在 watch，同时仍禁止对未知新目录无限递归/新增 watch；不能只重跑或弱化 `overflow.listFiles()` 与 shared 复用断言。 |
+| 5 | `ToolDependencySchedulerTest.readerSharingWriteResourceAppendsAfterWriteChain` | **PASS（XML 无失败）** | **生产调度规则 bug 已修。** 原实现只把写引用计数 >1 的 writer 建链，单 writer 先进入并行组，后续 reader 找不到 `chainByRef`。现增加 `parallelWriteByRef`，后续同资源 reader 到达时把该 writer 提升为写链首元素；不同资源 writer、无依赖 reader 和未知资源保守串行语义未删除。 |
+| 6 | `WorkspaceRepositoryTest.initialize_registerModeEmptyList_doesNotCreateLocalFallbackAndReactsToPush` | FAIL：`TimeoutCancellationException: Timed out after 2s of _virtual_ time`，栈顶为 StateFlow 等待 | **未闭环：测试确定性推进不足或生产 registry→current 链路存在未完成/不匹配，尚不能定性。** 已在 `pluginWorkspaceRegistry.set(...)` 后增加 `runCurrent()`，仍超时；下一步需核对 `adapter.id` 与 registry key/instanceId 归一化、`initialize()` 与 collector 启动/取消、`operation.mutex` 释放、`restoreAndActivate` 是否挂在插件 `backend.wsSelect`，并以 workspace 列表事件/持久化或 current 状态的确定性条件替代裸 `first { it == pushed }`。禁止 sleep、禁止删除 push 响应与不创建本地 fallback 断言。 |
+
+### 10.3 与目标类相关的真实账目
+
+- `StatefulAgentWorkflowTest`：**17 tests / 1 failure / 0 errors / 0 skipped**（剩余 MAX_TURNS 超时）。
+- `StatefulAgentWorkflowGuardTest`：**4 tests / 1 failure / 0 errors / 0 skipped**（剩余 NO_PROGRESS 超时）。
+- `ToolDependencySchedulerTest`、`MigrationTest`：本轮权威 XML 中均无失败。
+- 全量其他失败：`FileChangeHubTest` 1 个、`WorkspaceRepositoryTest` 1 个；无 error、无 skipped。
+- 此前 Run 53178206147 中出现的 17 个 Robolectric `classMethod` 依赖拉取失败，本轮未复现；仍应作为独立 CI/依赖缓存/Robolectric 版本治理项跟踪，不能计作业务通过。
+
+### 10.4 新 APK 独立核验（Run 53184174776，artifact `skimd-arm64-debug`）
+
+- 文件：`app-armsolo-debug.apk`，大小 **71,479,467 B**
+- SHA-256：`8cdd858d08d7f46a09e5f643eefe8d49a7b9fe6f33d7452b24f510f5ef0bbc01`
+- aapt2 badging：包名 `com.skimd.debug`，versionCode **1720**，
+  versionName `1.7.0-dev+rollback-point-ba950977-67-g9c9ba3c7`，minSdk 26，ABI `arm64-v8a`
+- zipalign：`Verification succesful`（exit 0）
+- apksigner：v1=**false**，v2=**true**，v3=false，v3.1/v4=false；
+  证书 SHA-256 `df4860e2726fd8b3ec2fd3b4ca287bc7eca64bfd3d4daa5ca5ef794fbe32cca9`
+- 结论：签名/对齐/坏包检查通过，但同 Run 单测失败，**该 APK 不能称为全绿可发布产物**；仅作为失败 CI 的构建证据。
+
+### 10.5 PR / remote 状态（只读）
+
+- PR **#3**：OPEN/DRAFT，`feature/axml-patch-phase2` @ `9c9ba3c7` → base `feature/smali-apk-export-phase1`；GitHub 实时 `mergeable=MERGEABLE`、`mergeStateStatus=UNSTABLE`、check conclusion=FAILURE。
+- 未合并 PR、未改 `main`；PR #2 状态本轮未刷新，沿用此前只读记录。
+
+### 10.6 仍需用户决策或下一轮修复的边界
+
+1. **预算/状态硬上限与 NO_PROGRESS/MAX_TURNS 优先级**：当前实现仍是 token 预算前置、状态硬上限/备份不可恢复拦截，NO_PROGRESS 与 MAX_TURNS 在响应后判定。若要求循环保护优先于预算，需改生产顺序并补预算、轮次、no-progress、状态硬上限跨路径回归；这会改变对外 reasonCode、UI 文案、审计和续段行为。本轮没有擅自改顺序。
+2. **两个 Agent 超时不能靠测试 sleep/放宽断言收口**：需要事件/工具完成/持久化 ID/取消传播的确定性诊断；若证实生产协程泄漏、取消未传播或回调未完成，应修生产并补回归。
+3. **FileChangeHub 容量剪枝**需继续修“容量满时仍有界列举当前层以发现已存在共享目录”；当前补丁只覆盖直接子项已在 `dirWatches` 的情形，未覆盖 `overflow -> shared` 这种中间目录自身未 watch 的路径。
+4. **Workspace push 超时**需先区分测试虚拟时间/真实 IO 调度与生产事件未发射、backend/instance 归一化或插件选择挂起；不能把 timeout 直接记为既有 flaky。
+5. 若后续认定某失败为连续 CI 可复现的环境/flaky，必须有复现条件、连续 Run 证据、问题单或 `verify-out` 后续任务；不得恢复静默 quarantine。
