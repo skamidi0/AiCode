@@ -270,7 +270,7 @@ class StatefulAgentWorkflowTest {
 
         val auditRecords = mutableListOf<com.aicode.feature.agent.data.local.entity.AgentContinuationRecordEntity>()
         coEvery { auditPersistence.persistContinuationRecord(any()) } answers {
-            auditRecords += firstArg()
+            auditRecords += firstArg<com.aicode.feature.agent.data.local.entity.AgentContinuationRecordEntity>()
         }
 
         val events = collectEvents()
