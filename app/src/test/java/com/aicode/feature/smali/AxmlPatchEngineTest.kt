@@ -160,11 +160,30 @@ class AxmlPatchEngineTest {
                 .map { it.name }
             assertTrue("未对齐: $misaligned", misaligned.isEmpty())
 
-            // 5) apksig v1+v2 校验通过。
+            // 5) 签名校验。真实 manifest 的 minSdk>=24，apksig 默认按目标 SDK 只核验/报告
+            //    v2（v1 签名块仍会生成）。因此：默认校验必须 verified+v2；v1 以签名元数据
+            //    存在 + 强制低平台核验来证明其有效，而不是要求高 minSdk 下默认报告 v1。
             val verify = SmaliApkSigner.verify(out)
             assertTrue("errors=${verify.errors}", verify.verified)
-            assertTrue(verify.v1)
-            assertTrue(verify.v2)
+            assertTrue("v2=${verify.v2} errors=${verify.errors}", verify.v2)
+            val signedNames = SmaliTestFixtures.entryNames(out)
+            assertTrue(
+                "必须生成 v1 JAR 签名 .SF",
+                signedNames.any { it.uppercase().endsWith(".SF") }
+            )
+            assertTrue(
+                "必须生成 v1 JAR 签名块 .RSA/.DSA/.EC",
+                signedNames.any { n ->
+                    val u = n.uppercase()
+                    u.endsWith(".RSA") || u.endsWith(".DSA") || u.endsWith(".EC")
+                }
+            )
+            val lowSdkVerify = com.android.apksig.ApkVerifier.Builder(out)
+                .setMinCheckedPlatformVersion(21)
+                .build()
+                .verify()
+            assertTrue("低版本核验 errors=${lowSdkVerify.errors}", lowSdkVerify.isVerified)
+            assertTrue("强制低平台(API21)下 v1 必须有效", lowSdkVerify.isVerifiedUsingV1Scheme)
 
             // 6) 备份保留。
             val backup = File(filesDir, "axml-patch").walkTopDown()
@@ -317,9 +336,29 @@ class AxmlPatchEngineTest {
 
         // 旧 v1 签名条目被删除。
         assertTrue(result.removedSignatureEntries.containsAll(listOf("META-INF/CERT.SF", "META-INF/CERT.RSA")))
+        val originalNames = SmaliTestFixtures.entryNames(apk)
         val names = SmaliTestFixtures.entryNames(unsigned)
         assertFalse(names.any { isSignature(it) })
         assertEquals(listOf("AndroidManifest.xml"), result.changedEntries)
+
+        // 未签名重打包阶段：除被删除的旧签名条目外，原始条目相对顺序严格保持（MANIFEST.MF 原位裁剪）。
+        val expectedPackOrder = originalNames.filter { !isSignature(it) }
+        assertEquals("pack 阶段必须严格保序", expectedPackOrder, names)
+
+        // 除目标 AXML 与有意裁剪的 MANIFEST.MF 外，其余所有条目解压字节必须与原包一致。
+        originalNames
+            .filter { n ->
+                !isSignature(n) &&
+                    !n.equals("META-INF/MANIFEST.MF", ignoreCase = true) &&
+                    n != "AndroidManifest.xml"
+            }
+            .forEach { n ->
+                assertArrayEquals(
+                    "非目标条目 $n 字节必须保持",
+                    SmaliTestFixtures.readEntry(apk, n),
+                    SmaliTestFixtures.readEntry(unsigned, n)
+                )
+            }
         assertArrayEquals(blob, SmaliTestFixtures.readEntry(unsigned, "res/raw/blob.bin"))
 
         // STORED 条目 4 字节对齐（签名前阶段）。

@@ -299,7 +299,7 @@ class AxmlPatchEngine(
         val message = if (exportWarning != null) {
             "AXML 值已修改、签名生成，但公共目录导出失败，可使用分享功能导出。"
         } else {
-            "AXML 字符串值已修改并重编码，APK 已对齐并通过 v1/v2 签名校验。"
+            "AXML 字符串值已修改并重编码，APK 已对齐并通过 apksig 签名校验（v2 生效，并生成 v1 兼容签名块）。"
         }
         return AxmlPatchOutcome(
             action = "patch",
