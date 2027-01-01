@@ -150,3 +150,85 @@ ci.yml 全量 job 同样在 isolate 步骤移动该文件后跑其余全部单�
 3. 压缩过程的用户可见提示（“正在压缩历史上下文并备份/完成字符数与备份位置”）未在本批实现，
    留作独立 UI 增量；不影响当前测试与打包。
 4. 真机安装、v1 签名（当前仅 v2）、完整 smali/AXML 交互与资源引用重映射等边界仍未覆盖。
+
+## 8. 第二轮收口调查（2027-01-01，HEAD `de3d2407`，文档 Run 53144281894 success）
+
+本轮对两个残留失败做了静态数据流追踪；**未在无本地 Gradle 的情况下提交未验证的生产改动**，
+避免以猜测换绿。隔离维持：Stateful 16 例文件级隔离（14 已验证通过 / 2 残留），不计通过。
+
+### 8.1 失败 1：MAX_TURNS 被 input_budget_exceeded 抢先（需产品/测量决策）
+
+已确认的判定顺序（结构事实）：
+
+- token 预算是**模型调用前的硬前置**：`executeLlmCall` 在 `StatefulAgentWorkflow.kt:1365`
+  判定 `predictedInput >= inputBudget`，直接返回 `LlmError("","input_budget_exceeded")`（:1376），
+  该错误在 reduce 的 `LlmError` 分支（:474-478）落成终态 `errorCode=input_budget_exceeded`。
+- 轮次上限是**拿到模型响应后**的分支：`LlmResponse` 中 `nextIterations > MAX_WORKFLOW_TURNS`
+  （:443-450）才产生 `MAX_TURNS_CODE`。
+- 因此当某次请求真实越预算时，预算优先是现有实现的确定行为；`calibrated`
+  （`ContextTokenEstimator.kt:51-56`）在 `baselineUsage==0` 时直接返回原始估算，
+  预算窗口 `effectiveInputBudget`（`ModelContextPolicy.kt:34-38`）对 128k 上下文约 120k。
+
+**未决疑点（需一次带数值的诊断 CI 才能定性）**：该用例每轮仅空工具调用 + 短文本，
+静态看远低于 120k；实测却命中预算。可能是 (a) 某轮 `baselineUsage` 被 provider 响应的
+`inputTokens` 放大（用例 `AIResponse` 未显式给 usage，理论为 0，需确认 relaxed mock 与
+StreamAccumulator 透传），或 (b) 估算/窗口口径在该 fixture 下偏小，或 (c) 轮次循环在
+`MAX_WORKFLOW_TURNS` 前累积的消息/工具 schema 实际偏大。
+
+两个方案（用户需确认对外终止语义）：
+
+- **方案 A：预算优先（推荐若产品确认为安全护栏）**。保留“越预算即停”，修正测试构造使其
+  确定性地到达轮次上限：为该用例显式给足 `ModelMetadata` 窗口/输出预留、并断言
+  `input_budget_exceeded` 与预算快照；轮次上限分支改用独立的“预算不越界”夹具覆盖
+  （显式 `contextTokens` 大窗口 + 可控 usage），**不删除原用例的 MAX_TURNS 意图**，
+  拆成“预算优先”与“轮次上限”两个 characterization 用例。
+- **方案 B：轮次上限优先（若产品认为循环失控应先报 MAX_TURNS）**。调整判定顺序：
+  在调用前用 `state.iterations/nextIterations` 先判轮次上限（或在预算 LlmError 映射时
+  对“工具调用循环已达上限”的情形优先 MAX_TURNS），并补“预算在其他路径仍生效”的回归。
+  影响面：所有工具循环终止原因与 UI 文案、审计 code、可能的重试/续段行为；属对外契约变更。
+
+推荐：**A**（预算是成本/上下文安全护栏，前置拦截合理；MAX_TURNS 用独立大窗口夹具覆盖），
+但前提是先拿到真实 `predictedInput/inputBudget/baselineUsage` 数值排除校准缺陷；
+若数值显示是校准 bug，则应修生产（方案 B 的根因修复），而非放宽测试。
+
+### 8.2 失败 2：第二轮请求缺 AssistantMessage（倾向测试异步/捕获口径，需 CI 验证）
+
+静态追踪（生产状态线程正确）：
+
+1. 首轮 `LlmResponse` 在 `reduce` 中**无条件** `messages = state.messages + assistantMsg`
+   （`StatefulAgentWorkflow.kt:405-419`），`assistantMsg.toolCalls` 来自响应。
+2. 权限/拒绝分支只把结果记入 `rejectedToolResults` 或补发拒绝 ToolResult，不删除 assistant；
+   `ToolBatchFinished` 再按原序合并 ToolResultMessage（:548-579）并发出下一次 `CallLlm`。
+3. 主循环每轮先 `state = newState`（:929），`CallLlm` 用当前 `state` 调 `executeLlmCall`
+   （:1082-1097）；`executeLlmCall` 内 `compactedMessages` 初始化为 `state.messages`（:1311），
+   未压缩时 `compactIfNeeded` 返回首参（消息列表）；`sanitizeImagesForModel` 对
+   `AssistantMessage` 原样返回（:2189）。
+
+即按代码，第二轮 `completeStream` 的 `messages` 应包含首轮带 toolCalls 的 AssistantMessage。
+`requests[1]` 为空更可能是：
+
+- 测试在 `collectEvents` 中仅对 `AssistantText/ToolCallFinished` 完成 `event.persisted`，
+  而工作流在工具批次/持久化 ID 回填上存在等待；第二轮请求的捕获时机或 `capture` 列表索引
+  与“持久化完成”信号不一致（fixture 时序），或
+- relaxed `policy.evaluate` 的默认 `EvalResult` 裁决导致走了与用例假设不同的权限分支，
+  使被捕获的“第二轮”并非预期的工具观察续段（需打印 `requests.size` 与各消息类型确认）。
+
+建议的确定性修法（不 sleep、不弱化 id/toolCall 断言）：
+
+- 用例改为等待确定性完成条件：在收集侧对 `ToolCallFinished`（含持久化 id 非空）与
+  最终 `Completed` 做同步等待后再断言；对 `completeStream` 的消息捕获改为按
+  “包含首个 toolCall id 的 AssistantMessage”定位（`requests.first { it.anyIsAssistantWith(call.id) }`），
+  而非固定下标 `[1]`，避免额外请求/索引漂移。
+- 若 CI 诊断显示生产确实在 assistant 落库/ID 回填前就发起下一轮请求，则属真实状态一致性缺陷，
+  应修生产（在工具观察续段前保证 assistant 消息已并入内存态并完成必要持久化），并补回归；
+  不能仅靠改测试绕过。
+
+### 8.3 本轮处置
+
+- 未改生产、未改这 2 个断言、未删用例；Stateful 继续整类隔离（16 例，14 过/2 残留）。
+- 下一步建议（每个约 0.5–1 人日，需一次带诊断日志的 CI 迭代）：
+  1. 加临时诊断输出（predictedInput/inputBudget/baselineUsage、requests 各轮消息类型与 size），
+     推送取真实数值，定性失败 1；据此选 A 或 B。
+  2. 失败 2 按 §8.2 先做捕获/等待确定性改造；若证明是生产时序缺陷则修生产并补回归。
+  3. 两类全部通过后，删除 quarantine 脚本接入（脚本可保留为默认不启用的应急工具），
+     恢复 build-arm64.yml/ci.yml 正常聚合与 `--tests` 过滤，更新本报告终态账目。
