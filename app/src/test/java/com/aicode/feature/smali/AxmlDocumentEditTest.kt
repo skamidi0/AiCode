@@ -71,7 +71,7 @@ class AxmlDocumentEditTest {
         val target = d.slots
             .filter { it.value.isNotEmpty() }
             .groupBy { it.value }
-            .first { it.value.size == 1 }
+            .entries.first { it.value.size == 1 }
             .value.first()
 
         val newVal = target.value + "-变长后缀-测试"
@@ -136,7 +136,7 @@ class AxmlDocumentEditTest {
         val repeated = d.slots
             .filter { it.value.isNotEmpty() }
             .groupBy { it.value }
-            .firstOrNull { it.value.size > 1 }
+            .entries.firstOrNull { it.value.size > 1 }
             ?: error("真实夹具应存在被多个属性引用的重复字符串值")
 
         val ex = assertThrows(AxmlErrorCode.AMBIGUOUS_MATCH) {

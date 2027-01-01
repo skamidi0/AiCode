@@ -84,7 +84,7 @@ class AxmlPatchEngineTest {
     private fun uniqueEditableValue(): Pair<String, String> {
         val doc = AxmlDocument.parse("AndroidManifest.xml", manifestBytes)
         val grouped = doc.slots.filter { it.value.isNotEmpty() }.groupBy { it.value }
-        val (value, slots) = grouped.first { it.value.size == 1 }
+        val (value, slots) = grouped.entries.first { it.value.size == 1 }
         return value to slots.first().stringIndex.toString()
     }
 
