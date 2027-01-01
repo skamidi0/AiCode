@@ -50,21 +50,32 @@ class SmaliDexRoundtripTest {
         val smali = smaliFile.readText()
         assertTrue(smali.contains(".method public onButtonClick"))
 
-        // 修改 onButtonClick 中唯一的 const 指令后重新汇编
-        // 该夹具中 const/4 v0, 1 唯一；String.replace 第三参是 ignoreCase（无 count 重载）。
-        val modified = smali.replace("const/4 v0, 1", "nop\n    const/4 v0, 1", false)
+        // 从实际反汇编文本提取 const 指令（baksmali 可能把立即数渲染成 0x1），
+        // 在其前插入一条使用空闲寄存器 v1 的真实指令；不依赖裸 nop 是否被保留。
+        val constLine = SmaliTestFixtures.firstInstructionLine(smali, "const/4")
+        val modified = smali.replace(
+            constLine,
+            "const/4 v1, 0\n    $constLine",
+            false
+        )
         smaliFile.writeText(modified)
         val out = File(tmp.root, "new.dex")
         SmaliDexRoundtrip.assemble(SmaliDexRoundtrip.collectSmaliFiles(disDir), out, 28)
         SmaliDexRoundtrip.verifyDex(out)
         assertTrue(out.length() > 0)
 
-        // 目标方法指令确实增加
+        // 目标方法指令确实由 2 条增加为 3 条，且含两条 const
         val loaded = org.jf.dexlib2.DexFileFactory.loadDexFile(out, org.jf.dexlib2.Opcodes.forApi(28))
         val cls = loaded.classes.first { it.type == "Lcom/foo/Bar;" }
         val method = cls.methods.first { it.name == "onButtonClick" }
-        val opcodes = method.implementation!!.instructions.map { it.opcode.name }
-        assertTrue("指令应包含 nop：$opcodes", opcodes.any { it.contains("NOP") })
+        val instructions = method.implementation!!.instructions.toList()
+        val opcodes = instructions.map { it.opcode.name }
+        assertEquals(3, instructions.size)
+        assertEquals(
+            "应含两条 const 指令：$opcodes",
+            2,
+            opcodes.count { it.uppercase().contains("CONST") }
+        )
     }
 
     @Test fun assemble_badSyntax_classifiedAsBadSmali() {

@@ -127,6 +127,10 @@ class ApkSmaliPatchToolTest {
             SmaliTestFixtures.BAR_SMALI, File(tmp.root, "classes.dex")
         )
         SmaliTestFixtures.buildApk(apk, mapOf("classes.dex" to dex.readBytes()))
+        // oldText 与 baksmali 字面量渲染解耦：取实际反汇编出的 const 行并改立即数。
+        val constLine = SmaliTestFixtures.firstInstructionLine(
+            SmaliTestFixtures.disassembledClassText(dex, "Lcom/foo/Bar;"), "const/4"
+        )
         val resolver = SmaliInputResolver { _, _ ->
             SmaliInputResolver.Resolved(apk, "base.apk", false)
         }
@@ -135,8 +139,8 @@ class ApkSmaliPatchToolTest {
             args(
                 "action" to "patch", "apk" to apk.absolutePath,
                 "className" to "com.foo.Bar",
-                "oldText" to "const/4 v0, 1",
-                "newText" to "nop\n    const/4 v0, 1"
+                "oldText" to constLine,
+                "newText" to SmaliTestFixtures.replaceImmediate(constLine, "2")
             )
         )
         assertTrue("${result::class.simpleName}: $result", result is ToolResult.Success)

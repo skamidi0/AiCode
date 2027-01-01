@@ -25,7 +25,6 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 class SmaliPatchEngineTest {
 
@@ -33,18 +32,29 @@ class SmaliPatchEngineTest {
     private lateinit var filesDir: File
     private lateinit var barDex: ByteArray
     private lateinit var otherDex: ByteArray
+    private lateinit var barDexFile: File
+    private lateinit var otherDexFile: File
     private val keyPair by lazy { SelfSignedCert.ensure(tmp.root) }
 
     @Before fun setUp() {
         filesDir = tmp.newFolder("files")
-        val bar = SmaliTestFixtures.assembleDex(
-            SmaliTestFixtures.BAR_SMALI, File(tmp.root, "classes.dex")
-        )
+        barDexFile = File(tmp.root, "classes.dex")
+        val bar = SmaliTestFixtures.assembleDex(SmaliTestFixtures.BAR_SMALI, barDexFile)
         barDex = bar.readBytes()
-        val other = SmaliTestFixtures.assembleDex(
-            SmaliTestFixtures.OTHER_SMALI, File(tmp.root, "classes2.dex")
-        )
+        otherDexFile = File(tmp.root, "classes2.dex")
+        val other = SmaliTestFixtures.assembleDex(SmaliTestFixtures.OTHER_SMALI, otherDexFile)
         otherDex = other.readBytes()
+    }
+
+    /** 从实际反汇编文本取 Bar/Other 的 const 指令行，规避 baksmali 字面量渲染差异。 */
+    private fun barConstLine(): String {
+        val text = SmaliTestFixtures.disassembledClassText(barDexFile, "Lcom/foo/Bar;")
+        return SmaliTestFixtures.firstInstructionLine(text, "const/4")
+    }
+
+    private fun otherConstLine(): String {
+        val text = SmaliTestFixtures.disassembledClassText(otherDexFile, "Lcom/foo/Other;")
+        return SmaliTestFixtures.firstInstructionLine(text, "const/4")
     }
 
     private fun engine(
@@ -77,12 +87,14 @@ class SmaliPatchEngineTest {
 
     @Test fun success_textReplace_producesSignedApkWithCorrectHashAndChangedFile() = runBlocking {
         val apk = buildSingleApk()
+        // oldText 取实际反汇编行（可能是 0x1 等渲染），仅改立即数，保证汇编合法且字节变化。
+        val oldLine = barConstLine()
         val req = SmaliPatchRequest(
             action = "patch",
             apk = apk.absolutePath,
             className = "Lcom/foo/Bar;",
-            oldText = "const/4 v0, 1",
-            newText = "nop\n    const/4 v0, 1"
+            oldText = oldLine,
+            newText = SmaliTestFixtures.replaceImmediate(oldLine, "2")
         )
         val outcome = engine(apk).execute(req)
 
@@ -106,8 +118,11 @@ class SmaliPatchEngineTest {
         )
         val method = parsed.classes.first { it.type == "Lcom/foo/Bar;" }
             .methods.first { it.name == "onButtonClick" }
-        val names = method.implementation!!.instructions.map { it.opcode.name }
-        assertTrue("应包含 nop: $names", names.any { it.contains("NOP") })
+        val instructions = method.implementation!!.instructions.toList()
+        val names = instructions.map { it.opcode.name }
+        // 仅立即数变化，指令条数不变；const 指令仍在且可被 dexlib2 解析。
+        assertEquals(2, instructions.size)
+        assertTrue("应包含 const 指令: $names", names.any { it.uppercase().contains("CONST") })
     }
 
     @Test fun success_methodReplace_andExporterUri() = runBlocking {
@@ -121,7 +136,8 @@ class SmaliPatchEngineTest {
             smaliPath = "com/foo/Bar.smali",
             methodName = "onButtonClick",
             methodSignature = "(Landroid/view/View;)V",
-            newText = "nop\n    return-void",
+            // 方法体需显式声明寄存器数（含 this + View 两个参数），仅 return-void。
+            newText = ".registers 2\n    return-void",
             outputName = "my-patched"
         )
         val outcome = engine(apk, exporter = exporter).execute(req)
@@ -137,11 +153,12 @@ class SmaliPatchEngineTest {
         SmaliTestFixtures.buildApk(
             apk, mapOf("classes.dex" to barDex, "classes2.dex" to otherDex)
         )
+        val oldLine = otherConstLine()
         val req = SmaliPatchRequest(
             action = "patch", apk = apk.absolutePath,
             className = "Lcom/foo/Other;",
-            oldText = "const/4 v0, 1",
-            newText = "const/4 v0, 2"
+            oldText = oldLine,
+            newText = SmaliTestFixtures.replaceImmediate(oldLine, "2")
         )
         val outcome = engine(apk).execute(req)
         assertTrue(outcome.message, outcome.ok)
@@ -204,10 +221,14 @@ class SmaliPatchEngineTest {
 
     @Test fun cancel_returnsCancelled() = runBlocking {
         val apk = buildSingleApk()
-        val entered = CountDownLatch(1)
+        // entered 用协程可挂起的 CompletableDeferred，避免在 runBlocking 事件循环线程上
+        // 阻塞等待（否则 async 子协程无法被调度到 IO，resolver 永远不进入）。
+        val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
+        // 阻塞源可被线程中断唤醒；父协程取消时 withContext(IO) 会中断该等待。
+        val blocker = CountDownLatch(1)
         val resolver = SmaliInputResolver { _, _ ->
-            entered.countDown()
-            Thread.sleep(5000)
+            entered.complete(Unit)
+            blocker.await()
             SmaliInputResolver.Resolved(apk, apk.name, false)
         }
         val keys = SmaliKeyProvider { SmaliSigningKey(keyPair.first, keyPair.second) }
@@ -220,7 +241,7 @@ class SmaliPatchEngineTest {
             className = "Lcom/foo/Bar;", oldText = "x", newText = "y"
         )
         val deferred = async { eng.execute(req) }
-        assertTrue(entered.await(2, TimeUnit.SECONDS))
+        kotlinx.coroutines.withTimeout(2_000L) { entered.await() }
         deferred.cancel()
         // 引擎遵循协作式取消：父取消以 CancellationException 传播，由工具层映射 CANCELLED。
         val thrown = runCatching { deferred.await() }.exceptionOrNull()
@@ -229,9 +250,12 @@ class SmaliPatchEngineTest {
 
     @Test fun packageInfoMissing_doesNotFailAndAddsWarning() = runBlocking {
         val apk = buildSingleApk()
+        val oldLine = barConstLine()
         val req = SmaliPatchRequest(
             action = "patch", apk = apk.absolutePath,
-            className = "Lcom/foo/Bar;", oldText = "const/4 v0, 1", newText = "nop\nconst/4 v0, 1"
+            className = "Lcom/foo/Bar;",
+            oldText = oldLine,
+            newText = SmaliTestFixtures.replaceImmediate(oldLine, "2")
         )
         val outcome = engine(apk, packageReader = SmaliPackageInfoReader { null }).execute(req)
         assertTrue(outcome.ok)

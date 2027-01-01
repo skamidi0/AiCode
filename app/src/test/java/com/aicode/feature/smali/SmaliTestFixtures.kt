@@ -1,5 +1,6 @@
 package com.aicode.feature.smali
 
+import com.aicode.feature.smali.domain.SmaliDexRoundtrip
 import org.jf.smali.Smali
 import org.jf.smali.SmaliOptions
 import java.io.ByteArrayOutputStream
@@ -95,8 +96,11 @@ object SmaliTestFixtures {
                 zos.closeEntry()
             }
             write("AndroidManifest.xml", manifest.toByteArray(), stored = false)
+            // MANIFEST.MF 是 v1 签名的输入，即使没有旧签名条目也应存在；
+            // 仅 .SF/.RSA 这类旧签名文件受 includeOldSignature 控制（其内容为伪造字节，
+            // 供“重打包清理旧签名”测试使用，不应被签名路径解析）。
+            write("META-INF/MANIFEST.MF", manifest.toByteArray(), stored = false)
             if (includeOldSignature) {
-                write("META-INF/MANIFEST.MF", manifest.toByteArray(), stored = false)
                 write("META-INF/CERT.SF", "Signature-Version: 1.0\n".toByteArray(), stored = false)
                 write("META-INF/CERT.RSA", byteArrayOf(0x30.toByte(), 0x82.toByte(), 0x01.toByte()), stored = false)
             }
@@ -123,6 +127,39 @@ object SmaliTestFixtures {
         val kpg = KeyPairGenerator.getInstance("RSA")
         kpg.initialize(2048)
         return kpg.generateKeyPair()
+    }
+
+    /**
+     * 反汇编 [dexFile] 并返回 [className]（如 Lcom/foo/Bar;）对应的 smali 文本。
+     * 用于让测试的 oldText 与 baksmali 实际渲染（十进制/十六进制立即数、缩进）解耦。
+     */
+    fun disassembledClassText(dexFile: File, className: String, apiLevel: Int = 28): String {
+        val outDir = File(
+            dexFile.parentFile,
+            "dis-${dexFile.nameWithoutExtension}-${System.nanoTime()}"
+        )
+        SmaliDexRoundtrip.disassemble(
+            dexFile, outDir, apiLevel, classFilter = listOf(className)
+        )
+        val relative = className.removePrefix("L").removeSuffix(";")
+        return File(outDir, "$relative.smali").readText(Charsets.UTF_8)
+    }
+
+    /** 取 smali 文本中第一条以 [opcode] 开头的指令行（去除首尾空白）。 */
+    fun firstInstructionLine(smaliText: String, opcode: String): String =
+        smaliText.lineSequence()
+            .map { it.trim() }
+            .first { it.startsWith(opcode) }
+
+    /**
+     * 把指令行末尾的立即数替换为 [newLiteral]，保留 baksmali 的渲染格式
+     * （十进制或 0x 十六进制）。例如 `const/4 v0, 0x1` -> `const/4 v0, 2`。
+     */
+    fun replaceImmediate(line: String, newLiteral: String): String {
+        val trimmed = line.trimEnd()
+        val lastSpace = trimmed.lastIndexOf(' ')
+        require(lastSpace >= 0) { "无法从指令行解析立即数：$line" }
+        return trimmed.substring(0, lastSpace + 1) + newLiteral
     }
 
     /** 生成一个带 .aab 后缀/ bundle 结构的文件。 */

@@ -1,6 +1,5 @@
 package com.aicode.feature.smali.domain
 
-import java.io.BufferedOutputStream
 import java.io.File
 import java.io.OutputStream
 import java.util.zip.CRC32
@@ -48,8 +47,12 @@ object AlignedApkPacker {
 
         ZipFile(originalApk).use { zf ->
             outputApk.outputStream().use { rawOut ->
+                // 不能在 CountingOutputStream 外再包 BufferedOutputStream：
+                // 缓冲未 flush 时 counting.count 会滞后于真实文件偏移，导致 STORED
+                // 条目对齐 extra 计算错误。ZipOutputStream 自身已对 DEFLATED 做缓冲，
+                // STORED 按整块字节写入，无需额外外层缓冲。
                 val counting = CountingOutputStream(rawOut)
-                ZipOutputStream(BufferedOutputStream(counting)).use { zos ->
+                ZipOutputStream(counting).use { zos ->
                     val entries = zf.entries().asSequence().toList()
                     for (entry in entries) {
                         val name = entry.name

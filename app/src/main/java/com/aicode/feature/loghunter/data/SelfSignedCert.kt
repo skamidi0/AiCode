@@ -77,16 +77,21 @@ object SelfSignedCert {
         val notAfter = Date(System.currentTimeMillis() + 10_000L * 86_400_000L) // 约 27 年
 
         val tbs = seq(
-            // version v3 = [0] EXPLICIT INTEGER 2
-            explicit(0, seq(intBytes(byteArrayOf(2)))),
+            // version v3 = [0] EXPLICIT INTEGER 2（注意：EXPLICIT 内直接是 INTEGER，
+            // 不能再套一层 SEQUENCE，否则严格解析器会在 serialNumber 处报
+            // "DerValue.getBigIntegerInternal, not expected 48"）。
+            explicit(0, intBytes(byteArrayOf(2))),
             // serialNumber：128 位随机正数
             intBytes(randomSerial()),
             // signature AlgorithmIdentifier（外层与 TBS 内一致）
             seq(OID_SHA256_RSA, nullVal()),
-            // issuer / subject：CN=日志猎手注入版
+            // issuer：CN=日志猎手注入版
             name(CN),
             // validity
             seq(utcTime(notBefore), utcTime(notAfter)),
+            // subject：自签名证书 issuer==subject（X.509 TBS 中 validity 之后、
+            // subjectPublicKeyInfo 之前必须有独立的 subject Name）。
+            name(CN),
             // subjectPublicKeyInfo（原样内嵌）
             raw(spki),
             // extensions [3]：subjectKeyIdentifier = SHA-1(publicKey BIT STRING 内容)

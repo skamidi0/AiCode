@@ -25,9 +25,12 @@ class SmaliApkSignerTest {
 
     @Before fun setUp() {
         unsigned = File(tmp.root, "unsigned.apk")
+        // 生产链路中 AlignedApkPacker 会先剥离旧 v1 签名条目再交给 SmaliApkSigner；
+        // 这里不写入伪造的 META-INF/CERT.RSA，避免 apksig 解析非法证书。
         SmaliTestFixtures.buildApk(
             unsigned,
-            dexEntries = mapOf("classes.dex" to "dex-bytes".toByteArray())
+            dexEntries = mapOf("classes.dex" to "dex-bytes".toByteArray()),
+            includeOldSignature = false
         )
         signed = File(tmp.root, "signed.apk")
         SmaliApkSigner.sign(unsigned, signed, keyPair.first, keyPair.second)
