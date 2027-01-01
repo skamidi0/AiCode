@@ -127,7 +127,8 @@ class SmaliPatchEngineTest {
         val outcome = engine(apk, exporter = exporter).execute(req)
         assertTrue(outcome.ok)
         assertEquals("content://media/1", outcome.outputUri)
-        assertEquals("/fake/Download/patched.apk", outcome.outputApk!!.absolutePath)
+        // outputName 经 normalizeOutputName 补 .apk 后缀后传给导出器，导出路径沿用该名。
+        assertEquals("/fake/Download/my-patched.apk", outcome.outputApk!!.absolutePath)
         assertTrue(outcome.outputApk!!.name.startsWith("my-patched"))
     }
 

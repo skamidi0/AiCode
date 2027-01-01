@@ -67,7 +67,7 @@ object SmaliDexRoundtrip {
                 name = m.name,
                 signature = methodSignature(m),
                 returnType = m.returnType,
-                parameters = m.parameterTypes.map { it.type }
+                parameters = m.parameters.map { it.type }
             )
         }.sortedWith(compareBy({ it.name }, { it.signature }))
         val total = all.size
@@ -77,7 +77,7 @@ object SmaliDexRoundtrip {
     }
 
     fun methodSignature(m: org.jf.dexlib2.iface.Method): String {
-        val params = m.parameterTypes.joinToString("") { it.type }
+        val params = m.parameters.joinToString("") { it.type }
         return "($params)${m.returnType}"
     }
 

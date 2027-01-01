@@ -27,17 +27,15 @@ class SmaliPatchEngine(
     override suspend fun execute(request: SmaliPatchRequest): SmaliPatchOutcome {
         validate(request)?.let { return it }
         val action = request.action
-        return try {
-            val timeout = request.timeoutMs.coerceIn(
-                1_000L, SmaliPatchRequest.MAX_TIMEOUT_MS
-            )
-            val result = withTimeoutOrNull(timeout) {
-                withContext(Dispatchers.IO) { runBlocking(request) }
-            }
-            // 超时返回 TIMEOUT；父协程取消时 CancellationException 自然向上传播，
-            // 由工具边界映射为错误码 CANCELLED（避免吞掉结构化取消信号）。
-            result ?: SmaliPatchOutcome.cancelled(action, timeout = true)
+        val timeout = request.timeoutMs.coerceIn(
+            1_000L, SmaliPatchRequest.MAX_TIMEOUT_MS
+        )
+        val result = withTimeoutOrNull(timeout) {
+            withContext(Dispatchers.IO) { runBlocking(request) }
         }
+        // 超时返回 TIMEOUT；父协程取消时 CancellationException 自然向上传播，
+        // 由工具边界映射为错误码 CANCELLED（避免吞掉结构化取消信号）。
+        return result ?: SmaliPatchOutcome.cancelled(action, timeout = true)
     }
 
     private fun validate(request: SmaliPatchRequest): SmaliPatchOutcome? {

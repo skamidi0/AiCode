@@ -185,7 +185,7 @@ class ApkSmaliPatchToolTest {
         val t = tool(SmaliInputResolver { _, _ -> error("unused") })
         assertEquals("apk_smali_patch", t.name)
         assertTrue(t.metadata.summary.isNotBlank())
-        assertTrue(t.metadata.description.isNotBlank())
+        assertTrue(t.description.isNotBlank())
         assertTrue(t.parameters.containsKey("action"))
         assertTrue(t.parameters.containsKey("methodSignature"))
         assertTrue(t.parameters.containsKey("timeoutMs"))
