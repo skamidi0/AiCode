@@ -90,21 +90,27 @@ jobs:
           path: app/build/outputs/apk/armsolo/${{ env.BUILD_VARIANT }}/*.apk
           retention-days: 14
 
+      # P0 可追溯隔离：两个在当前 main 上即编译不过、与 smali/AXML 改动无关的遗留测试（共 70 个 @Test）。
+      # Gradle 源集/任务 exclude 在当前 AGP+KGP 下无法从 Kotlin 编译剔除（见脚本注释与报告），
+      # 故由提交的隔离脚本移动到 build/ci-quarantine（记录 SHA-256、测后还原）；不删除/不篡改断言。
+      - name: Quarantine known-broken legacy tests
+        if: env.BUILD_VARIANT == 'debug'
+        run: ISOLATE_BROKEN_LEGACY_TESTS=1 bash scripts/ci/quarantine-broken-legacy-tests.sh isolate
+
       # 一期 smali 补丁导出闭环的 JVM 单测（仅 debug 快速迭代；R8 变体不重复跑）。
       # APK 已在上一步上传，单测失败不影响已产出的安装包，只让本次运行标红并留报告。
       - name: Smali patch unit tests
         if: env.BUILD_VARIANT == 'debug'
         run: |
-          # 两个在本 fork base 上即编译不过、与 smali/AXML 改动无关的遗留测试（共 70 个 @Test）：
-          #  - ToolPermissionPolicyEngineTest（54）：引用已移除的 RootSettings/RootSettingsRepository
-          #  - StatefulAgentWorkflowTest（16）：StreamAccumulator 构造器漂移（缺 emit/WorkflowClock）
-          # 经 Gradle 属性 isolateBrokenLegacyTests 在“测试编译源集”层排除（见 app/build.gradle.kts），
-          # 不删除/不篡改源文件；修复另行立项。本 job 同时用 --tests 仅跑 com.aicode.feature.smali*，
-          # 故 CI success 仅代表该包子集通过，不等于全量单测通过。明细见 verify-out/phase2-p0-and-roadmap.md。
+          # 本 job 用 --tests 仅跑 com.aicode.feature.smali*，故 CI success 仅代表该包子集通过，
+          # 不等于全量单测通过；被隔离的 2 类 70 例未执行。明细见 verify-out/phase2-p0-and-roadmap.md。
           ./gradlew :app:testArmsoloDebugUnitTest \
-            -PisolateBrokenLegacyTests=true \
             --tests "com.aicode.feature.smali*" \
             --console=plain
+
+      - name: Restore quarantined legacy tests
+        if: always() && env.BUILD_VARIANT == 'debug'
+        run: bash scripts/ci/quarantine-broken-legacy-tests.sh restore
 
       - name: Upload smali unit test reports
         if: always()
