@@ -95,7 +95,8 @@ jobs:
       # 故由提交的隔离脚本移动到 build/ci-quarantine（记录 SHA-256、测后还原）；不删除/不篡改断言。
       - name: Quarantine known-broken legacy tests
         if: env.BUILD_VARIANT == 'debug'
-        run: ISOLATE_BROKEN_LEGACY_TESTS=1 bash scripts/ci/quarantine-broken-legacy-tests.sh isolate
+        # DIAGNOSTIC: 临时关闭隔离以获取两个遗留类的真实编译/测试错误；修复后移除本脚本接入。
+        run: ISOLATE_BROKEN_LEGACY_TESTS=0 bash scripts/ci/quarantine-broken-legacy-tests.sh isolate
 
       # 一期 smali 补丁导出闭环 + 状态预算本地裁剪的 JVM 单测（仅 debug 快速迭代；R8 变体不重复跑）。
       # APK 已在上一步上传，单测失败不影响已产出的安装包，只让本次运行标红并留报告。
@@ -108,6 +109,8 @@ jobs:
           ./gradlew :app:testArmsoloDebugUnitTest \
             --tests "com.aicode.feature.smali*" \
             --tests "com.aicode.feature.agent.domain.workflow.StateBudgetGuardTest" \
+            --tests "com.aicode.feature.agent.domain.permission.ToolPermissionPolicyEngineTest" \
+            --tests "com.aicode.feature.agent.domain.workflow.StatefulAgentWorkflowTest" \
             --console=plain
 
       - name: Restore quarantined legacy tests

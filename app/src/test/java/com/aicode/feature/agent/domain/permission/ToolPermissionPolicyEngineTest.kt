@@ -5,6 +5,8 @@ import com.aicode.R
 import com.aicode.feature.agent.domain.model.AgentMode
 import com.aicode.feature.agent.domain.tool.AgentTool
 import com.aicode.feature.agent.domain.tool.ToolCapability
+import com.aicode.feature.phonecontrol.data.PhoneControlSettings
+import com.aicode.feature.phonecontrol.data.PhoneControlSettingsRepository
 import com.aicode.feature.settings.data.repository.ToolSafetySettingsRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -45,9 +47,9 @@ class ToolPermissionPolicyEngineTest {
         coEvery { repo.loadEffectiveForCurrentProject() } returns rules.toList()
         val safety = mockk<ToolSafetySettingsRepository>(relaxed = true)
         coEvery { safety.isSafetyInterceptionDisabled() } returns safetyDisabled
-        val root = mockk<com.aicode.feature.root.domain.RootSettingsRepository>(relaxed = true)
-        every { root.current() } returns com.aicode.feature.root.domain.RootSettings()
-        return ToolPermissionPolicyEngine(repo, safety, root, appContext())
+        val phone = mockk<PhoneControlSettingsRepository>(relaxed = true)
+        coEvery { phone.currentSettings() } returns PhoneControlSettings()
+        return ToolPermissionPolicyEngine(repo, safety, phone, appContext())
     }
 
     private fun tool(vararg caps: ToolCapability): AgentTool {
@@ -620,7 +622,7 @@ class ToolPermissionPolicyEngineTest {
             PermissionRule("Bash", "git pull")
         )
         coEvery { repo.loadEffectiveForCurrentProject() } returns listOf(PermissionRule("writeFile", "*"))
-        val e = ToolPermissionPolicyEngine(repo, mockk(relaxed = true), rootSettings(), appContext())
+        val e = ToolPermissionPolicyEngine(repo, mockk(relaxed = true), phoneSettings(), appContext())
         val captured = e.captureProject("/project-a")
 
         val write = e.evaluate(tool(ToolCapability.WRITE_WORKSPACE), "writeFile", emptyMap(), AgentMode.BUILD, captured)
@@ -636,7 +638,7 @@ class ToolPermissionPolicyEngineTest {
     fun explicitProjectRemember_dedupesAndWritesOnlyCapturedProject() = runTest {
         val repo = mockk<PermissionRulesRepository>(relaxed = true)
         val project = mockk<PermissionRulesRepository.ProjectContext>()
-        val e = ToolPermissionPolicyEngine(repo, mockk(relaxed = true), rootSettings(), appContext())
+        val e = ToolPermissionPolicyEngine(repo, mockk(relaxed = true), phoneSettings(), appContext())
 
         e.remember("Bash", listOf("git pull", "git pull", "ls"), project)
 
@@ -652,7 +654,7 @@ class ToolPermissionPolicyEngineTest {
     fun remember_dedupesAndAddsEach() = runTest {
         val repo = mockk<PermissionRulesRepository>(relaxed = true)
         coEvery { repo.add(any(), any()) } just runs
-        val e = ToolPermissionPolicyEngine(repo, mockk(relaxed = true), rootSettings(), appContext())
+        val e = ToolPermissionPolicyEngine(repo, mockk(relaxed = true), phoneSettings(), appContext())
 
         e.remember("Bash", listOf("git pull", "git pull", "ls"), PermissionScope.PROJECT)
 
@@ -662,9 +664,13 @@ class ToolPermissionPolicyEngineTest {
     }
 }
 
-    /** 测试用 Root 设置：跳过逐次确认关闭，走正常评估分支。 */
-    private fun rootSettings(): com.aicode.feature.root.domain.RootSettingsRepository {
-        val root = mockk<com.aicode.feature.root.domain.RootSettingsRepository>(relaxed = true)
-        every { root.current() } returns com.aicode.feature.root.domain.RootSettings()
-        return root
+    /**
+     * 测试用手机控制设置：返回带默认确认策略的 [PhoneControlSettings]，
+     * 走正常评估分支。旧实现使用已移除的 RootSettingsRepository.current()，
+     * 引擎构造器第三参现已演进为 PhoneControlSettingsRepository（见 ToolPermissionPolicyEngine）。
+     */
+    private fun phoneSettings(): PhoneControlSettingsRepository {
+        val phone = mockk<PhoneControlSettingsRepository>(relaxed = true)
+        coEvery { phone.currentSettings() } returns PhoneControlSettings()
+        return phone
     }
