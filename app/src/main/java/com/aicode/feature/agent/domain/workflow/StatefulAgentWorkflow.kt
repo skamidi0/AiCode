@@ -630,15 +630,14 @@ class StatefulAgentWorkflow @Inject constructor(
         val costUsd: Double = 0.0
     )
 
-    /** 历史消息文本规模估算（字符数）；不做分词，只作为状态大小护栏口径。 */
-    private fun estimateStateChars(messages: List<AgentMessage>): Int = messages.sumOf { message ->
-        when (message) {
-            is AgentMessage.UserMessage -> message.content.length
-            is AgentMessage.AssistantMessage -> message.content.length + message.reasoning.length +
-                message.toolCalls.sumOf { it.name.length + it.arguments.toString().length }
-            is AgentMessage.ToolResultMessage -> message.result.length
-        }
-    }
+    /**
+     * 历史消息文本规模估算（字符数）；不做分词，只作为状态大小护栏口径。
+     * 已修正为与实际喂模型一致的 [StateBudgetGuard.metrics] 模型口径：
+     * 工具结果优先取 `modelResult`，并计入 Anthropic 回传必需的 signature/thinkingBlocks。
+     * UI/Room 全量口径见 [StateBudgetGuard.metrics] 的 `persistedChars`，二者不相加、不双算。
+     */
+    private fun estimateStateChars(messages: List<AgentMessage>): Int =
+        StateBudgetGuard.metrics(messages).modelFacingChars
 
     /** 返回超限原因；未超限返回 null。阈值集中在 companion object，保守默认。 */
     private fun budgetViolation(snapshot: BudgetSnapshot): String? = when {
@@ -647,6 +646,19 @@ class StatefulAgentWorkflow @Inject constructor(
         snapshot.stateChars > MAX_STATE_CHARS -> "状态大小（历史消息字符数）超过上限"
         snapshot.pendingIrreversible > MAX_PENDING_IRREVERSIBLE -> "在途不可逆副作用数量超过上限"
         else -> null
+    }
+
+    /** 状态字符本地裁剪后仍不可恢复时的稳定用户文案：错误码、可操作建议、备份位置与恢复路径。 */
+    private fun buildStateHardLimitError(stateChars: Int, reason: String, backupDir: String?): String {
+        val backupHint = if (!backupDir.isNullOrBlank()) {
+            "被裁剪的早期工具输出/思考原文已归档在：$backupDir（含 manifest.jsonl）。"
+        } else {
+            "当前无法写入本地备份目录，为避免静默丢失原文未执行裁剪。"
+        }
+        return "运行预算超限：历史消息字符数已达 $stateChars，本地安全裁剪后仍无法降到安全范围" +
+            "（错误码 ${StopReason.BUDGET_STATE_HARD_LIMIT_CODE}，原因=$reason）。" +
+            "$backupHint 可导出/备份当前会话后新建会话继续，或减少单次工具返回的超长文本；" +
+            "若当前轮已有写操作/文件修改/推送在途，不会被中断，待其确认后再恢复。"
     }
 
     // ---- G1 / G2 状态包摘要与续段记录落库 ----
@@ -883,6 +895,17 @@ class StatefulAgentWorkflow @Inject constructor(
         )
         // 压缩失败后本轮（本次用户请求内）不再重复尝试压缩，避免每次 LLM 调用都白试一次。
         var compactionAttemptFailed = false
+        // 状态字符预算的本地确定性裁剪每轮只尝试一次；裁剪后仍超限则走可恢复硬上限错误。
+        var budgetLocalTrimAttempted = false
+        // 原文归档目录：裁剪前把旧工具结果/思考全文落盘，保证可恢复、可审计。目录不可用时不做有损裁剪。
+        val budgetBackupSink: StateBudgetGuard.FileBudgetBackupSink? = runCatching {
+            StateBudgetGuard.FileBudgetBackupSink(
+                java.io.File(appContext.filesDir, "agent-budget-backup/${currentContext.sessionId ?: "default"}")
+            )
+        }.getOrElse {
+            FileLogger.w(TAG, "budget_backup_sink_unavailable", it)
+            null
+        }
         val metadata = modelMetadataService.resolve(aiProvider.providerId, when (aiProvider) {
             is AnthropicAdapter -> ProviderType.ANTHROPIC
             is GeminiAdapter -> ProviderType.GEMINI
@@ -939,11 +962,83 @@ class StatefulAgentWorkflow @Inject constructor(
                             costUsd = cumCostUsd
                         )
                         val budgetExceeded = budgetViolation(budgetSnapshot)
+                        // 仅“状态字符大小”这一维度允许先做本地确定性压缩；时长/token/在途副作用仍直接终止。
+                        val isStateSizeViolation = budgetExceeded != null &&
+                            budgetSnapshot.stateChars > StateBudgetGuard.SOFT_STATE_CHARS &&
+                            budgetExceeded.contains("状态大小")
+                        var terminalBudgetCode: String? = null
+                        var terminalBudgetError: String? = null
+
                         if (budgetExceeded != null) {
+                            when {
+                                // 可自动压缩：无在途不可逆副作用、本轮尚未裁剪、备份 sink 可用。
+                                isStateSizeViolation &&
+                                    !budgetLocalTrimAttempted &&
+                                    pendingIrreversible.get() == 0 &&
+                                    budgetBackupSink != null -> {
+                                    val trimOutcome = withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                        StateBudgetGuard.trimForBudget(state.messages, budgetBackupSink)
+                                    }
+                                    when (trimOutcome) {
+                                        is StateBudgetGuard.BudgetTrimResult.Compacted -> {
+                                            budgetLocalTrimAttempted = true
+                                            state = state.copy(messages = trimOutcome.messages)
+                                            FileLogger.i(
+                                                TAG,
+                                                "budget_auto_compacted before=${trimOutcome.beforeModelChars} " +
+                                                    "after=${trimOutcome.afterModelChars} " +
+                                                    "archived=${trimOutcome.archived.size} " +
+                                                    "backupDir=${budgetBackupSink.dir.absolutePath}"
+                                            )
+                                            // 不 break：使用裁剪后的 messages 继续本轮 LLM 调用。
+                                        }
+                                        is StateBudgetGuard.BudgetTrimResult.HardLimit -> {
+                                            terminalBudgetCode = StopReason.BUDGET_STATE_HARD_LIMIT_CODE
+                                            terminalBudgetError = buildStateHardLimitError(
+                                                stateChars = budgetSnapshot.stateChars,
+                                                reason = trimOutcome.reason,
+                                                backupDir = trimOutcome.backupDir
+                                            )
+                                        }
+                                        is StateBudgetGuard.BudgetTrimResult.AlreadyWithin -> {
+                                            terminalBudgetCode = StopReason.BUDGET_EXCEEDED_CODE
+                                            terminalBudgetError = "运行预算超限：$budgetExceeded，流程已停止。"
+                                        }
+                                    }
+                                }
+                                // 已尝试过裁剪仍超限，或备份不可用：状态维度终态硬上限。
+                                // 若存在在途不可逆副作用，或属于时长/token 等其他维度，沿用原 BUDGET_EXCEEDED。
+                                else -> {
+                                    val stateCompressionBlocked = isStateSizeViolation &&
+                                        pendingIrreversible.get() == 0 &&
+                                        (budgetLocalTrimAttempted || budgetBackupSink == null)
+                                    terminalBudgetCode = if (stateCompressionBlocked) {
+                                        StopReason.BUDGET_STATE_HARD_LIMIT_CODE
+                                    } else {
+                                        StopReason.BUDGET_EXCEEDED_CODE
+                                    }
+                                    terminalBudgetError = if (stateCompressionBlocked) {
+                                        buildStateHardLimitError(
+                                            stateChars = budgetSnapshot.stateChars,
+                                            reason = if (budgetBackupSink == null) {
+                                                "BACKUP_UNAVAILABLE"
+                                            } else {
+                                                "STILL_OVER_SOFT_LIMIT"
+                                            },
+                                            backupDir = budgetBackupSink?.dir?.absolutePath
+                                        )
+                                    } else {
+                                        "运行预算超限：$budgetExceeded，流程已停止。"
+                                    }
+                                }
+                            }
+                        }
+
+                        if (terminalBudgetCode != null) {
                             state = state.copy(
                                 isFinished = true,
-                                error = "运行预算超限：$budgetExceeded，流程已停止。",
-                                errorCode = StopReason.BUDGET_EXCEEDED_CODE
+                                error = terminalBudgetError,
+                                errorCode = terminalBudgetCode
                             )
                             persistContinuationRecord(
                                 state = state,
@@ -957,10 +1052,10 @@ class StatefulAgentWorkflow @Inject constructor(
                                 outputTokens = lastOutputTokens,
                                 pendingIrreversible = pendingIrreversible.get(),
                                 runStartedAtMs = runStartedAtMs,
-                                terminalReasonCode = StopReason.BUDGET_EXCEEDED_CODE,
+                                terminalReasonCode = terminalBudgetCode,
                                 costUsd = cumCostUsd
                             )
-                            persistSessionStopReason(currentContext, state, StopReason.BUDGET_EXCEEDED_CODE)
+                            persistSessionStopReason(currentContext, state, terminalBudgetCode)
                             terminalRecordPersisted = true
                             break
                         }

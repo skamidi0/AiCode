@@ -97,15 +97,17 @@ jobs:
         if: env.BUILD_VARIANT == 'debug'
         run: ISOLATE_BROKEN_LEGACY_TESTS=1 bash scripts/ci/quarantine-broken-legacy-tests.sh isolate
 
-      # 一期 smali 补丁导出闭环的 JVM 单测（仅 debug 快速迭代；R8 变体不重复跑）。
+      # 一期 smali 补丁导出闭环 + 状态预算本地裁剪的 JVM 单测（仅 debug 快速迭代；R8 变体不重复跑）。
       # APK 已在上一步上传，单测失败不影响已产出的安装包，只让本次运行标红并留报告。
-      - name: Smali patch unit tests
+      - name: Smali patch and budget-guard unit tests
         if: env.BUILD_VARIANT == 'debug'
         run: |
-          # 本 job 用 --tests 仅跑 com.aicode.feature.smali*，故 CI success 仅代表该包子集通过，
-          # 不等于全量单测通过；被隔离的 2 类 70 例未执行。明细见 verify-out/phase2-p0-and-roadmap.md。
+          # 本 job 用 --tests 仅跑 smali 包子集与 StateBudgetGuardTest，故 CI success 仅代表该子集通过，
+          # 不等于全量单测通过；被隔离的 2 类 70 例未执行。明细见 verify-out/phase2-p0-and-roadmap.md
+          # 与 verify-out/budget-state-compaction.md。
           ./gradlew :app:testArmsoloDebugUnitTest \
             --tests "com.aicode.feature.smali*" \
+            --tests "com.aicode.feature.agent.domain.workflow.StateBudgetGuardTest" \
             --console=plain
 
       - name: Restore quarantined legacy tests
