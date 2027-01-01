@@ -340,23 +340,29 @@ android {
     // 故挂在 debug 变体上：迁移测试只跑 universalDebug，release 包不会带上 schema。
     sourceSets {
         getByName("debug").assets.srcDir("$projectDir/schemas")
+    }
+}
 
-        // P0 可追溯隔离（仅 CI 显式传 -PisolateBrokenLegacyTests=true 时生效）：
-        // 以下两个遗留测试在当前 main 上即无法编译，且与 AXML/smali 补丁无关：
-        //  - ToolPermissionPolicyEngineTest：引用已移除的 RootSettings/RootSettingsRepository（54 个 @Test）
-        //  - StatefulAgentWorkflowTest：StreamAccumulator 构造器已漂移，缺 emit/WorkflowClock（16 个 @Test）
-        // 不删除、不篡改源文件；默认（本地/未传属性）仍参与编译并真实报错以暴露债务。
-        // 修复需恢复已删除设置子系统或重写有状态工作流测试，另行立项。
-        // 原因、数量与下一步见 verify-out/phase2-p0-and-roadmap.md。
-        if (project.findProperty("isolateBrokenLegacyTests")?.toString()?.toBoolean() == true) {
-            getByName("test").java.exclude(
+
+// P0 可追溯隔离（仅 CI 显式传 -PisolateBrokenLegacyTests=true 时生效）：
+// 以下两个遗留测试在当前 main 上即无法编译，且与 AXML/smali 补丁无关：
+//  - ToolPermissionPolicyEngineTest：引用已移除的 RootSettings/RootSettingsRepository（54 个 @Test）
+//  - StatefulAgentWorkflowTest：StreamAccumulator 构造器已漂移，缺 emit/WorkflowClock（16 个 @Test）
+// 通过编译任务的 SourceTask exclude 从单元测试 Kotlin 编译输入中剔除；不删除、不篡改源文件。
+// 默认（本地/未传属性）仍参与编译并真实报错以暴露债务；修复需恢复已删除设置子系统或
+// 重写有状态工作流测试，另行立项。原因/数量/下一步见 verify-out/phase2-p0-and-roadmap.md。
+if (project.findProperty("isolateBrokenLegacyTests")?.toString()?.toBoolean() == true) {
+    tasks.withType(org.gradle.api.tasks.SourceTask::class.java)
+        .matching {
+            it.name.startsWith("compile") && it.name.endsWith("UnitTestKotlin")
+        }
+        .configureEach {
+            exclude(
                 "**/agent/domain/permission/ToolPermissionPolicyEngineTest.kt",
                 "**/agent/domain/workflow/StatefulAgentWorkflowTest.kt"
             )
         }
-    }
 }
-
 
 // 彻底禁用 lintVital<Flavor>Release 任务（三 flavor 各一个），
 // 使其不进入 assembleRelease 的任务图——比 lint.checkReleaseBuilds=false 更省构建开销与内存。
