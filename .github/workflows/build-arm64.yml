@@ -89,3 +89,23 @@ jobs:
           name: skimd-arm64-${{ env.BUILD_VARIANT }}
           path: app/build/outputs/apk/armsolo/${{ env.BUILD_VARIANT }}/*.apk
           retention-days: 14
+
+      # 一期 smali 补丁导出闭环的 JVM 单测（仅 debug 快速迭代；R8 变体不重复跑）。
+      # APK 已在上一步上传，单测失败不影响已产出的安装包，只让本次运行标红并留报告。
+      - name: Smali patch unit tests
+        if: env.BUILD_VARIANT == 'debug'
+        run: |
+          ./gradlew :app:testArmsoloDebugUnitTest \
+            --tests "com.aicode.feature.smali*" \
+            --console=plain
+
+      - name: Upload smali unit test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smali-unit-test-reports
+          path: |
+            app/build/reports/tests/testArmsoloDebugUnitTest
+            app/build/test-results/testArmsoloDebugUnitTest
+          if-no-files-found: warn
+          retention-days: 14
