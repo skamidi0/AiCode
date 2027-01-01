@@ -224,7 +224,7 @@ class StatefulAgentWorkflowTest {
     fun toolCycleKeepsStreamAndPersistedIdsAndCreatesNewIdForNextCall() = runTest {
         val requests = mutableListOf<List<AgentMessage>>()
         val toolCall = ToolCall("call", "readFile", emptyMap())
-        every { provider.completeStream(any(), capture(requests), any(), any()) } returnsMany listOf(
+        every { provider.completeStream(any(), capture(requests), any(), any(), any()) } returnsMany listOf(
             flowOf(
                 AIStreamChunk.ReasoningDelta("thinking"),
                 AIStreamChunk.TextDelta("checking"),
@@ -257,8 +257,14 @@ class StatefulAgentWorkflowTest {
 
     @Test
     fun toolCallLoopBeyondTurnCapTerminatesWithMaxTurnsReason() = runTest {
+        // 预算前置是既有安全护栏（executeLlmCall 在模型调用前判定）。本用例只覆盖
+        // 轮次上限分支：给足窗口，避免合成的多轮工具结果在到达 MAX_TURNS 前触发预算停止。
+        coEvery { metadata.resolve(any(), any(), any()) } returns ModelMetadata(
+            id = "model",
+            contextTokens = 10_000_000
+        )
         val toolCall = ToolCall("call", "readFile", emptyMap())
-        every { provider.completeStream(any(), any(), any(), any()) } returns flow {
+        every { provider.completeStream(any(), any(), any(), any(), any()) } returns flow {
             emit(AIStreamChunk.Final(AIResponse("", toolCalls = listOf(toolCall))))
         }
 
@@ -266,6 +272,34 @@ class StatefulAgentWorkflowTest {
         val failed = events.filterIsInstance<AgentEvent.Failed>()
         assertEquals(1, failed.size)
         assertEquals("MAX_TURNS", failed.single().reasonCode)
+        val lastUsage = events.filterIsInstance<AgentEvent.ContextUsage>().last()
+        assertTrue(lastUsage.inputBudget > lastUsage.inputTokens)
+    }
+
+    @Test
+    fun inputBudgetExceededPrecedesToolTurnCapWhenProviderUsageAnchorsOverBudget() = runTest {
+        val toolCall = ToolCall("call", "readFile", emptyMap())
+        every { provider.completeStream(any(), any(), any(), any(), any()) } returns flow {
+            emit(
+                AIStreamChunk.Final(
+                    AIResponse(
+                        content = "",
+                        toolCalls = listOf(toolCall),
+                        inputTokens = 120_000
+                    )
+                )
+            )
+        }
+
+        val events = collectEvents()
+        val failed = events.filterIsInstance<AgentEvent.Failed>()
+        assertEquals(1, failed.size)
+        assertEquals("input_budget_exceeded", failed.single().reasonCode)
+
+        val usage = events.filterIsInstance<AgentEvent.ContextUsage>().last()
+        assertEquals(119_808, usage.inputBudget)
+        assertTrue(usage.inputTokens >= 120_000)
+        assertTrue(!usage.estimated)
     }
 
     @Test

@@ -455,6 +455,10 @@ class StatefulAgentWorkflow @Inject constructor(
                     // G3：本轮模型产生了新工具动作；与上一轮动作签名比对，判定是否空转。
                     val progressed = evaluateProgress(state, newState.messages, toolCalls)
                     newState = progressed.copy(
+                        // evaluateProgress 只回写进度指纹/计数；必须保留本轮已追加的
+                        // AssistantMessage(toolCalls)，否则下一轮工具观察请求会缺少
+                        // assistant 消息，且工具结果会变成无前置 tool_call 的孤立消息。
+                        messages = newState.messages,
                         batchToolCalls = toolCalls,
                         pendingPermissionCalls = toolCalls,
                         approvedToolCalls = emptyList(),

@@ -90,31 +90,10 @@ jobs:
           path: app/build/outputs/apk/armsolo/${{ env.BUILD_VARIANT }}/*.apk
           retention-days: 14
 
-      # P0 可追溯隔离（应急/审计机制）：ToolPermissionPolicyEngineTest 54 例已修复并进入正常聚合；
-      # StatefulAgentWorkflowTest 16 例中 14 例已修复通过，仍有 2 例运行时语义失败（见
-      # verify-out/stateful-legacy-quarantine.md），在根因/产品决策完成前整类移动到 build/ci-quarantine
-      # （记录 SHA-256、测后还原），不删除/不篡改断言、不把隔离计为通过。
-      - name: Quarantine known-broken legacy tests
+      # APK 已在上一步上传；debug 包的 JVM 单测在出包后执行，失败仍让本次运行标红并保留报告。
+      - name: Run arm64 debug unit tests
         if: env.BUILD_VARIANT == 'debug'
-        run: ISOLATE_BROKEN_LEGACY_TESTS=1 bash scripts/ci/quarantine-broken-legacy-tests.sh isolate
-
-      # 一期 smali 补丁导出闭环 + 状态预算本地裁剪 + 权限引擎的 JVM 单测（仅 debug 快速迭代）。
-      # APK 已在上一步上传，单测失败不影响已产出的安装包，只让本次运行标红并留报告。
-      - name: Smali patch and budget-guard unit tests
-        if: env.BUILD_VARIANT == 'debug'
-        run: |
-          # 本 job 用 --tests 仅跑下列子集；StatefulAgentWorkflowTest 已被隔离移动，不在此列。
-          # CI success 仅代表该子集通过，不等于全量历史单测通过；隔离账目见
-          # verify-out/stateful-legacy-quarantine.md。
-          ./gradlew :app:testArmsoloDebugUnitTest \
-            --tests "com.aicode.feature.smali*" \
-            --tests "com.aicode.feature.agent.domain.workflow.StateBudgetGuardTest" \
-            --tests "com.aicode.feature.agent.domain.permission.ToolPermissionPolicyEngineTest" \
-            --console=plain
-
-      - name: Restore quarantined legacy tests
-        if: always() && env.BUILD_VARIANT == 'debug'
-        run: bash scripts/ci/quarantine-broken-legacy-tests.sh restore
+        run: ./gradlew :app:testArmsoloDebugUnitTest --console=plain
 
       - name: Upload smali unit test reports
         if: always()

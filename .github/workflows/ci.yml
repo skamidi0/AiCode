@@ -86,21 +86,8 @@ jobs:
       - name: Build universal debug (smoke)
         run: ./gradlew :app:assembleUniversalDebug --stacktrace
 
-      # P0 可追溯隔离（应急/审计）：ToolPermissionPolicyEngineTest 54 例已修复并正常聚合；
-      # StatefulAgentWorkflowTest 16 例中 14 例已修复，仍有 2 例运行时语义失败，整类在
-      # 根因/产品决策完成前移动到 build/ci-quarantine（SHA-256 记录、测后还原），不删改断言。
-      - name: Quarantine known-broken legacy tests
-        run: ISOLATE_BROKEN_LEGACY_TESTS=1 bash scripts/ci/quarantine-broken-legacy-tests.sh isolate
-
       # 单元测试（app/src/test 下的 Kotlin 单测）。
       # 只跑 universal debug 变体：单测逻辑与 flavor 无关（flavor 仅影响 abiFilters/assets），
       # 跑全 flavor 6 变体是重复编译，无额外覆盖。
-      # 注意：本任务执行 app/src/test 下除被隔离的 StatefulAgentWorkflowTest 外的全部单测；
-      # 被隔离类未执行、不计通过，因此 CI success 不等于全量历史用例都通过。
-      # 明细见 verify-out/stateful-legacy-quarantine.md。
       - name: Run unit tests
         run: ./gradlew :app:testUniversalDebugUnitTest
-
-      - name: Restore quarantined legacy tests
-        if: always()
-        run: bash scripts/ci/quarantine-broken-legacy-tests.sh restore
