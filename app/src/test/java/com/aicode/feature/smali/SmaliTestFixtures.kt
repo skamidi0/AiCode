@@ -14,6 +14,14 @@ import java.util.zip.ZipOutputStream
 /** 纯 JVM 测试夹具：用 smali 库汇编最小 dex、拼 ZIP/APK、生成 RSA 密钥。 */
 object SmaliTestFixtures {
 
+    // apksig 校验会解析二进制 AXML 并读取 minSdk；纯文本 manifest 会被当成损坏资源。
+    // 该资源取自 CI 调试包中的真实 AndroidManifest.xml，仅作为合法 AXML 夹具。
+    private val BINARY_MANIFEST: ByteArray =
+        SmaliTestFixtures::class.java
+            .getResourceAsStream("/smali/AndroidManifest.xml")
+            ?.use { it.readBytes() }
+            ?: error("Missing test resource /smali/AndroidManifest.xml")
+
     val BAR_SMALI = """
         .class public Lcom/foo/Bar;
         .super Ljava/lang/Object;
@@ -68,11 +76,12 @@ object SmaliTestFixtures {
         return outDex
     }
 
-    /** 构造一个可被 apksig 处理的最小 APK（含 manifest 与旧 v1 签名条目）。 */
+    /** 构造一个可被 apksig 处理的最小 APK（含二进制 manifest 与旧 v1 签名条目）。 */
     fun buildApk(
         outApk: File,
         dexEntries: Map<String, ByteArray>,
-        manifest: String = DEFAULT_MANIFEST,
+        androidManifest: ByteArray = BINARY_MANIFEST,
+        jarManifest: String = DEFAULT_MANIFEST,
         includeOldSignature: Boolean = true,
         extraEntries: Map<String, ByteArray> = emptyMap(),
         storedEntries: Set<String> = emptySet()
@@ -95,11 +104,11 @@ object SmaliTestFixtures {
                 zos.write(bytes)
                 zos.closeEntry()
             }
-            write("AndroidManifest.xml", manifest.toByteArray(), stored = false)
+            write("AndroidManifest.xml", androidManifest, stored = false)
             // MANIFEST.MF 是 v1 签名的输入，即使没有旧签名条目也应存在；
             // 仅 .SF/.RSA 这类旧签名文件受 includeOldSignature 控制（其内容为伪造字节，
             // 供“重打包清理旧签名”测试使用，不应被签名路径解析）。
-            write("META-INF/MANIFEST.MF", manifest.toByteArray(), stored = false)
+            write("META-INF/MANIFEST.MF", jarManifest.toByteArray(), stored = false)
             if (includeOldSignature) {
                 write("META-INF/CERT.SF", "Signature-Version: 1.0\n".toByteArray(), stored = false)
                 write("META-INF/CERT.RSA", byteArrayOf(0x30.toByte(), 0x82.toByte(), 0x01.toByte()), stored = false)
