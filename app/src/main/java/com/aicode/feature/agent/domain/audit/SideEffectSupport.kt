@@ -55,7 +55,8 @@ object SideEffectNatureClassifier {
         ToolCapability.MODIFY_AGENT_CONFIG,
         ToolCapability.MODIFY_CONTAINER_ENV,
         ToolCapability.MODIFY_SESSION_STATE,
-        ToolCapability.MODIFY_TODO_STATE
+        ToolCapability.MODIFY_TODO_STATE,
+        ToolCapability.MODIFY_APK
     )
 
     /** 工具名命中即视为不可逆动作（删除、安装/卸载、对外发送、发布等）。 */
@@ -75,7 +76,7 @@ object SideEffectNatureClassifier {
     /** 常见文件 / 路径参数键。 */
     private val PATH_ARG_KEYS = setOf(
         "path", "file", "target", "target_path", "directory", "dir", "folder",
-        "source", "source_path", "output", "output_path", "files", "file_path"
+        "source", "source_path", "output", "output_path", "files", "file_path", "apk"
     )
 
     fun classify(tool: AgentTool?, arguments: Map<String, JsonElement>): ToolNature {

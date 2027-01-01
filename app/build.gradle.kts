@@ -482,6 +482,9 @@ dependencies {
     // 离线 APK 注入：dex 改写（dexlib2）与重新签名（apksig）。
     implementation("org.smali:dexlib2:2.5.2")
     implementation("com.android.tools.build:apksig:8.2.2")
+    // Smali 文本补丁一期：baksmali 反汇编 + smali 汇编，与 dexlib2 2.5.2 同版本同栈（Apache-2.0）。
+    implementation("org.smali:baksmali:2.5.2")
+    implementation("org.smali:smali:2.5.2")
 
     // 插件运行时在容器内以子进程执行，不再依赖设备 WebView 的 JS 沙箱。
 

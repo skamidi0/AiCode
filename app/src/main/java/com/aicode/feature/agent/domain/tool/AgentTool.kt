@@ -84,7 +84,9 @@ enum class ToolCapability {
     USER_INTERACTION,
     MODIFY_SESSION_STATE,
     MODIFY_TODO_STATE,
-    EXTERNAL_TOOL
+    EXTERNAL_TOOL,
+    /** 重打包/签名并导出修改后的 APK（不可逆写操作，默认单次确认、不可记忆）。 */
+    MODIFY_APK
 }
 
 data class PendingToolPermission(
