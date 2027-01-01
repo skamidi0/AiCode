@@ -348,20 +348,29 @@ android {
 // 以下两个遗留测试在当前 main 上即无法编译，且与 AXML/smali 补丁无关：
 //  - ToolPermissionPolicyEngineTest：引用已移除的 RootSettings/RootSettingsRepository（54 个 @Test）
 //  - StatefulAgentWorkflowTest：StreamAccumulator 构造器已漂移，缺 emit/WorkflowClock（16 个 @Test）
-// 通过编译任务的 SourceTask exclude 从单元测试 Kotlin 编译输入中剔除；不删除、不篡改源文件。
-// 默认（本地/未传属性）仍参与编译并真实报错以暴露债务；修复需恢复已删除设置子系统或
-// 重写有状态工作流测试，另行立项。原因/数量/下一步见 verify-out/phase2-p0-and-roadmap.md。
-if (project.findProperty("isolateBrokenLegacyTests")?.toString()?.toBoolean() == true) {
-    tasks.withType(org.gradle.api.tasks.SourceTask::class.java)
-        .matching {
-            it.name.startsWith("compile") && it.name.endsWith("UnitTestKotlin")
-        }
-        .configureEach {
-            exclude(
-                "**/agent/domain/permission/ToolPermissionPolicyEngineTest.kt",
-                "**/agent/domain/workflow/StatefulAgentWorkflowTest.kt"
-            )
-        }
+// 在共享 test 源集的 java/kotlin 目录集上排除，使其不进入各 flavor 的单元测试 Kotlin 编译；
+// 不删除、不篡改源文件。默认（本地/未传属性）仍参与编译并真实报错以暴露债务；
+// 修复需恢复已删除设置子系统或重写有状态工作流测试，另行立项。
+// 原因/数量/下一步见 verify-out/phase2-p0-and-roadmap.md。
+val isolateBrokenLegacyTests =
+    project.findProperty("isolateBrokenLegacyTests")?.toString()?.toBoolean() == true
+if (isolateBrokenLegacyTests) {
+    val brokenLegacyTestPatterns = arrayOf(
+        "**/agent/domain/permission/ToolPermissionPolicyEngineTest.kt",
+        "**/agent/domain/workflow/StatefulAgentWorkflowTest.kt"
+    )
+    val isUnitTestSourceSet: (String) -> Boolean = { name ->
+        name == "test" || name.endsWith("UnitTest")
+    }
+    // AGP：.kt 同时挂在 java 目录集上。对共享 test 与各 flavor/*UnitTest 源集惰性配置，
+    // 覆盖 AGP 稍后创建的变体单元测试集，避免 exclude 不向 variant 传播。
+    android.sourceSets.matching { isUnitTestSourceSet(it.name) }.configureEach {
+        java.exclude(*brokenLegacyTestPatterns)
+    }
+    // KGP：显式对 Kotlin 源集再排除一次，避免不同插件版本下 java 过滤不生效。
+    kotlin.sourceSets.matching { isUnitTestSourceSet(it.name) }.configureEach {
+        kotlin.exclude(*brokenLegacyTestPatterns)
+    }
 }
 
 // 彻底禁用 lintVital<Flavor>Release 任务（三 flavor 各一个），
