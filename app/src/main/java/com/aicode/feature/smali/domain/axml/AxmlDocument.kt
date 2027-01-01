@@ -251,8 +251,9 @@ class AxmlDocument(
                                 blockedReason = blocked
                             )
                             if (editable) {
+                                val valueIndex = stringIndex!!
                                 slots += AxmlSlot(
-                                    stringIndex = stringIndex,
+                                    stringIndex = valueIndex,
                                     nodePath = path,
                                     nodeIndex = nodeIndex,
                                     kind = "attribute",
@@ -260,7 +261,7 @@ class AxmlDocument(
                                     attrName = name,
                                     attrNamespace = nsUri,
                                     textIndex = null,
-                                    value = raw ?: pool.strings[stringIndex]
+                                    value = raw ?: pool.strings[valueIndex]
                                 )
                             }
                         }

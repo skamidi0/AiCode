@@ -178,17 +178,27 @@ class AxmlPatchTool @Inject constructor(
             return ToolResult.Error("参数解析失败：${e.message}", code = AxmlErrorCode.BAD_ARGS)
         }
 
+        // 工具层必填校验：避免无效请求进入 patcher（单测用“调用即失败”的 fake 也能稳定返回 BAD_ARGS）。
+        if (request.action !in setOf("inspect", "patch") || request.apkPath.isBlank()) {
+            return ToolResult.Error(
+                AxmlErrorCode.suggestion(AxmlErrorCode.BAD_ARGS),
+                code = AxmlErrorCode.BAD_ARGS
+            )
+        }
+
         return try {
             val outcome = patcher.execute(request)
             when {
                 outcome.success -> ToolResult.Success(outcome.toJson())
-                else -> ToolResult.Error(
-                    outcome.message.ifBlank {
-                        AxmlErrorCode.suggestion(outcome.code ?: AxmlErrorCode.INTERNAL_ERROR)
-                    },
-                    code = outcome.code ?: AxmlErrorCode.INTERNAL_ERROR,
-                    details = outcome.details.toJsonElement()
-                )
+                else -> {
+                    val errorMessage = outcome.message?.takeIf { it.isNotBlank() }
+                        ?: AxmlErrorCode.suggestion(outcome.code ?: AxmlErrorCode.INTERNAL_ERROR)
+                    ToolResult.Error(
+                        errorMessage,
+                        code = outcome.code ?: AxmlErrorCode.INTERNAL_ERROR,
+                        details = outcome.details.toJsonElement()
+                    )
+                }
             }
         } catch (ce: CancellationException) {
             ToolResult.Error(

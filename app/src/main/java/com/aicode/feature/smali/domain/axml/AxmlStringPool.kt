@@ -90,9 +90,11 @@ class AxmlStringPool private constructor(
         /** 解码单个字符串（[pos] 指向长度前缀）。 */
         fun decodeString(file: ByteArray, pos: Int, utf8: Boolean): String {
             return if (utf8) {
-                val (utf16Len, n1) = decodeLength(file, pos)
+                // UTF-8 字符串：先 UTF-16 码元数，再 UTF-8 字节数；两者均为 1/2 字节变长编码
+                // （高位 0x80 表示双字节，与 UTF-16 的 0x8000/u16 方案不同）。
+                val (utf16Len, n1) = decodeUtf8Length(file, pos)
                 val lenPos = pos + n1
-                val (byteLen, n2) = decodeLength(file, lenPos)
+                val (byteLen, n2) = decodeUtf8Length(file, lenPos)
                 val contentStart = lenPos + n2
                 if (contentStart + byteLen > file.size) {
                     throw corrupt("UTF-8 字符串内容越界")
@@ -115,13 +117,13 @@ class AxmlStringPool private constructor(
                 val utf8Bytes = value.toByteArray(Charsets.UTF_8)
                 val utf16Units = value.length
                 val out = ByteArray(
-                    lengthEncodingSize(utf16Units) +
-                        lengthEncodingSize(utf8Bytes.size) +
+                    utf8LengthSize(utf16Units) +
+                        utf8LengthSize(utf8Bytes.size) +
                         utf8Bytes.size + 1
                 )
                 var p = 0
-                p = writeLength(out, p, utf16Units)
-                p = writeLength(out, p, utf8Bytes.size)
+                p = writeUtf8Length(out, p, utf16Units)
+                p = writeUtf8Length(out, p, utf8Bytes.size)
                 System.arraycopy(utf8Bytes, 0, out, p, utf8Bytes.size)
                 p += utf8Bytes.size
                 out[p] = 0 // UTF-8 单字节 NUL
@@ -239,6 +241,32 @@ class AxmlStringPool private constructor(
         }
 
         private fun lengthEncodingSize(length: Int): Int = if (length < 0x8000) 2 else 4
+
+        /** UTF-8 字符串长度前缀：短值 1 字节，否则 2 字节（首字节高位 0x80）。 */
+        private fun utf8LengthSize(length: Int): Int = if (length < 0x80) 1 else 2
+
+        private fun writeUtf8Length(out: ByteArray, pos: Int, length: Int): Int {
+            return if (length < 0x80) {
+                out[pos] = length.toByte()
+                pos + 1
+            } else {
+                out[pos] = (0x80 or ((length ushr 8) and 0x7f)).toByte()
+                out[pos + 1] = (length and 0xff).toByte()
+                pos + 2
+            }
+        }
+
+        private fun decodeUtf8Length(data: ByteArray, pos: Int): Pair<Int, Int> {
+            if (pos >= data.size) throw corrupt("UTF-8 长度前缀越界")
+            val first = data[pos].toInt() and 0xff
+            return if (first and 0x80 == 0) {
+                first to 1
+            } else {
+                if (pos + 1 >= data.size) throw corrupt("UTF-8 双字节长度前缀越界")
+                val second = data[pos + 1].toInt() and 0xff
+                (((first and 0x7f) shl 8) or second) to 2
+            }
+        }
 
         private fun writeLength(out: ByteArray, pos: Int, length: Int): Int {
             return if (length < 0x8000) {

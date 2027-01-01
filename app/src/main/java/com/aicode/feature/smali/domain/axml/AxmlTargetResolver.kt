@@ -111,7 +111,7 @@ object AxmlTargetResolver {
                 n.attributes.filter { a -> a.name == req.attrName }.map { n to a }
             }
             when {
-                matches.isEmpty() -> throw attributeNotFound(req, emptyList())
+                matches.isEmpty() -> throw attributeNotFound(req, null)
                 matches.size > 1 -> throw ambiguousAttribute(req, matches)
                 else -> {
                     val (n, a) = matches.first()
@@ -121,7 +121,9 @@ object AxmlTargetResolver {
         }
 
         val attr = when {
-            req.attrIndex != null -> node.attributes.firstOrNull { it.attrIndex == req.attrIndex }
+            req.attrIndex != null ->
+                node.attributes.firstOrNull { it.attrIndex == req.attrIndex }
+                    ?: throw attributeNotFound(req, node)
             !req.attrName.isNullOrBlank() -> {
                 val byName = node.attributes.filter { it.name == req.attrName }
                 when {
@@ -229,7 +231,8 @@ object AxmlTargetResolver {
         if (editable.size > 1) {
             throw SmaliPatchException(
                 AxmlErrorCode.AMBIGUOUS_MATCH,
-                "oldValue 匹配到 ${editable.size} 个字符串值，请补充 nodePath/attrName/attrIndex 或 stringIndex 定位。",
+                "oldValue 在多处匹配到 ${editable.size} 个可编辑字符串值，定位信息不足；" +
+                    "请补充 nodePath/attrName/attrIndex 或直接使用 stringIndex 精确定位。",
                 mapOf("oldValue" to oldValue, "candidates" to candidateJson(editable.map { slotCandidate(it) }))
             )
         }

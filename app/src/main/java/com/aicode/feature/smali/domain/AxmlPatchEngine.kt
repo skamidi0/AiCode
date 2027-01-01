@@ -40,7 +40,8 @@ class AxmlPatchEngine(
         validate(request)?.let { return it }
         val action = request.action
         val started = System.currentTimeMillis()
-        val timeout = request.timeoutMs.coerceIn(1_000L, AxmlPatchRequest.MAX_TIMEOUT_MS)
+        val timeout = (request.timeoutMs ?: AxmlPatchRequest.DEFAULT_TIMEOUT_MS)
+            .coerceIn(1_000L, AxmlPatchRequest.MAX_TIMEOUT_MS)
         val result = withTimeoutOrNull(timeout) {
             try {
                 runInterruptible(Dispatchers.IO) { runBlocking(request) }
@@ -117,7 +118,7 @@ class AxmlPatchEngine(
         } catch (e: SmaliPatchException) {
             return fail(action, e.code, e.message ?: "", e.details, started)
         } catch (t: Throwable) {
-            return fail(action, AxmlErrorCode.APK_READ_FAILED, "复制/读取 APK 失败：${t.message}", elapsed = started)
+            return fail(action, AxmlErrorCode.APK_READ_FAILED, "复制/读取 APK 失败：${t.message}", started = started)
         }
         runCatching { scratch.listFiles()?.forEach { it.delete() } }
 
@@ -235,13 +236,13 @@ class AxmlPatchEngine(
             return fail("patch", e.code, e.message ?: "", e.details, started)
         } catch (t: Throwable) {
             cleanupWork(runDir)
-            return fail("patch", AxmlErrorCode.REPACK_FAILED, "重打包异常：${t.message}", elapsed = started)
+            return fail("patch", AxmlErrorCode.REPACK_FAILED, "重打包异常：${t.message}", started = started)
         }
         if (packResult.changedEntries != listOf(entryName)) {
             cleanupWork(runDir)
             return fail(
                 "patch", AxmlErrorCode.REPACK_FAILED,
-                "重打包替换条目异常：${packResult.changedEntries}", elapsed = started
+                "重打包替换条目异常：${packResult.changedEntries}", started = started
             )
         }
         val misaligned = runCatching {
@@ -253,7 +254,7 @@ class AxmlPatchEngine(
             cleanupWork(runDir)
             return fail(
                 "patch", AxmlErrorCode.ALIGN_FAILED,
-                "以下 STORED 条目未完成 4 字节对齐：${misaligned.joinToString(", ")}", elapsed = started
+                "以下 STORED 条目未完成 4 字节对齐：${misaligned.joinToString(", ")}", started = started
             )
         }
 
@@ -460,7 +461,7 @@ class AxmlPatchEngine(
         )
     }
 
-    private fun AxmlDocument.toView(): AxmlNodeView = AxmlNodeView(
+    private fun AxmlNode.toView(): AxmlNodeView = AxmlNodeView(
         nodeIndex = nodeIndex,
         path = path,
         tag = tag,

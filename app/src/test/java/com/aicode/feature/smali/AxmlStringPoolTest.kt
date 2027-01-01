@@ -77,8 +77,9 @@ class AxmlStringPoolTest {
         // 但多字节 UTF-8 字节长度与 UTF-16 码元长度必须分别编码。
         val rec = AxmlStringPool.encodeRecord("应用", utf8 = true)
         // "应"=E5 BA 94 (3B), "用"=E7 94 A8 (3B) => 6 字节内容；UTF-16 码元数=2。
-        // 布局：utf16Len(2) + utf8Len(2) + 6 内容 + NUL(1)
-        assertEquals(2 + 2 + 6 + 1, rec.size)
+        // 标准 UTF-8 AXML 长度前缀为 1/2 字节变长：两个长度均 <0x80，各 1 字节；
+        // 布局：utf16Len(1) + utf8Len(1) + 6 内容 + NUL(1) = 9。
+        assertEquals(1 + 1 + 6 + 1, rec.size)
     }
 
     private fun prependTopHeader(poolChunk: ByteArray): ByteArray {
