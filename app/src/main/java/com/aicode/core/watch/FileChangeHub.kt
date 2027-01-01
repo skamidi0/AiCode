@@ -394,6 +394,35 @@ class FileChangeHub internal constructor(
             dirWatches.size >= MAX_WATCHED_DIRS
         }
 
+        private fun isWatched(dir: File): Boolean = synchronized(dirLock) {
+            dirWatches.containsKey(dir.absolutePath)
+        }
+
+        /**
+         * 容量耗尽时，对一个被剪枝的父目录只做一层文件列举；直接子项中已存在的 watch 可被当前
+         * 订阅复用。更深层的既有 watch 通过路径前缀索引接入，避免递归遍历大量未知新目录。
+         */
+        private fun attachExistingWatchedChildren(parent: File, reportNew: Boolean) {
+            val directChildren = parent.listFiles().orEmpty()
+            for (child in directChildren) {
+                subscriptionJob.ensureActive()
+                if (child.isDirectory && isWatched(child)) {
+                    register(child, reportNew)
+                }
+            }
+
+            val prefix = parent.absolutePath.trimEnd(File.separatorChar) + File.separator
+            val descendants = synchronized(dirLock) {
+                dirWatches.keys
+                    .filter { it.startsWith(prefix) }
+                    .map { File(it) }
+            }
+            for (descendant in descendants) {
+                subscriptionJob.ensureActive()
+                register(descendant, reportNew)
+            }
+        }
+
         /** 递归注册目录；剪枝只针对父路径段，故先判后注册。[reportNew] 为真时对新挂上的目录补报其存量直接子项。 */
         private fun registerTree(dir: File, reportNew: Boolean) {
             subscriptionJob.ensureActive()
@@ -408,12 +437,14 @@ class FileChangeHub internal constructor(
                 if (!child.isDirectory) continue
 
                 if (atCapacity()) {
-                    // 容量上限只阻止新增 inotify watch；仍需列举当前层，以复用其他订阅已经
-                    // 建立的目录监听，避免“共享子目录早已在 dirWatches 中”却因提前剪枝漏遍历。
-                    val alreadyWatched = synchronized(dirLock) {
-                        dirWatches.containsKey(child.absolutePath)
+                    // 容量上限只阻止新增 inotify watch；仍需有界探测当前层，并复用其他订阅
+                    // 已经建立的目录监听。不能为了发现深层共享目录而无限递归未知目录。
+                    val alreadyWatched = isWatched(child)
+                    if (alreadyWatched) {
+                        register(child, reportNew)
+                    } else {
+                        attachExistingWatchedChildren(child, reportNew)
                     }
-                    if (alreadyWatched) register(child, reportNew)
                     continue
                 }
                 registerTree(child, reportNew)
