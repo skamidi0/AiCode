@@ -28,12 +28,34 @@ import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+
+private const val WORKFLOW_DIAGNOSTIC_TIMEOUT_MS = 15_000L
+
+private fun AgentEvent.diagnosticLine(): String = when (this) {
+    is AgentEvent.AssistantText ->
+        "AssistantText(messageId=$messageId, tools=${toolCalls.map { "${it.id}:${it.name}" }}, " +
+            "inputTokens=$inputTokens, outputTokens=$outputTokens, persisted=${persisted?.isCompleted})"
+    is AgentEvent.ToolCallStarted ->
+        "ToolCallStarted(id=$id, tool=$toolName)"
+    is AgentEvent.ToolCallFinished ->
+        "ToolCallFinished(id=$id, tool=$toolName, isError=$isError, resultChars=${result.length}, " +
+            "persisted=${persisted?.isCompleted})"
+    is AgentEvent.ContextUsage ->
+        "ContextUsage(inputTokens=$inputTokens, inputBudget=$inputBudget, estimated=$estimated)"
+    is AgentEvent.Failed -> "Failed(reasonCode=$reasonCode, error=${error.take(300)})"
+    is AgentEvent.Completed -> "Completed"
+    else -> toString().take(500)
+}
+
+private fun List<AgentEvent>.diagnosticSummary(): String =
+    "eventCount=$size; lastEvents=${takeLast(50).joinToString(" | ") { it.diagnosticLine() }}"
 
 /**
  * 审计 G3 / G7：无进展空转终止与预算护栏的工作流级回归测试。
@@ -132,18 +154,25 @@ class StatefulAgentWorkflowGuardTest {
 
     private suspend fun collectEvents(
         runContext: AgentContext = context,
-        testWorkflow: StatefulAgentWorkflow = workflow
+        testWorkflow: StatefulAgentWorkflow = workflow,
+        extraDiagnostics: () -> String = { "" }
     ): List<AgentEvent> {
         val events = mutableListOf<AgentEvent>()
-        testWorkflow.executeEvents("request", runContext, emptyList()).collect { event ->
-            events.add(event)
-            when (event) {
-                is AgentEvent.AssistantText -> event.persisted?.complete(Unit)
-                is AgentEvent.ToolCallFinished -> event.persisted?.complete(Unit)
-                else -> Unit
+        val result = withTimeoutOrNull(WORKFLOW_DIAGNOSTIC_TIMEOUT_MS) {
+            testWorkflow.executeEvents("request", runContext, emptyList()).collect { event ->
+                events.add(event)
+                when (event) {
+                    is AgentEvent.AssistantText -> event.persisted?.complete(Unit)
+                    is AgentEvent.ToolCallFinished -> event.persisted?.complete(Unit)
+                    else -> Unit
+                }
             }
+            events
         }
-        return events
+        return result ?: error(
+            "Workflow did not reach terminal state within $WORKFLOW_DIAGNOSTIC_TIMEOUT_MS ms: " +
+                "${events.diagnosticSummary()}; ${extraDiagnostics()}"
+        )
     }
 
     // ---- 场景 2：连续无新事实 / 动作 / 证据 → NO_PROGRESS 终止 ----
@@ -158,13 +187,22 @@ class StatefulAgentWorkflowGuardTest {
             stateBudgetSoftChars = 10_000_000,
             maxStateChars = 10_000_000
         )
-        every { provider.completeStream(any(), any(), any(), any()) } returns flowOf(
+        every { provider.completeStream(any(), any(), any(), any(), any()) } returns flowOf(
             AIStreamChunk.Final(AIResponse("", toolCalls = listOf(toolCall)))
         )
+        val auditRecords = mutableListOf<AgentContinuationRecordEntity>()
+        coEvery { auditPersistence.persistContinuationRecord(any()) } answers {
+            auditRecords += firstArg()
+        }
 
         val events = collectEvents(
             runContext = context.copy(sessionId = "session"),
-            testWorkflow = noProgressWorkflow
+            testWorkflow = noProgressWorkflow,
+            extraDiagnostics = {
+                "audits=${auditRecords.map {
+                    "iteration=${it.iteration}, reason=${it.reasonCode}, terminal=${it.terminalReasonCode}, budget=${it.budgetSnapshotJson}"
+                }}"
+            }
         )
         val failed = events.filterIsInstance<AgentEvent.Failed>()
 
