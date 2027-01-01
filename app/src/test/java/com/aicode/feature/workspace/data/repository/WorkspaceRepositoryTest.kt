@@ -45,7 +45,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
@@ -235,10 +234,13 @@ class WorkspaceRepositoryTest {
         pluginWorkspaceRegistry.set(adapter.id, listOf(pushed))
         runCurrent()
 
-        val current = withTimeoutOrNull(2_000) {
-            repo.current.first { it == expectedPushed }
+        // 仓库初始化与插件调用会切到真实 Dispatchers.IO；这里等待明确的注册 ID 状态，
+        // 不用虚拟时间超时误判 IO 调度尚未完成。
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            repo.current.first { it?.id == pushed.id }
         }
-        if (current == null) {
+        val current = repo.current.value
+        if (current != expectedPushed) {
             val registrySnapshot = pluginWorkspaceRegistry.workspacesByBackend.value.mapValues { (_, items) ->
                 items.map {
                     "Workspace(id=${it.id}, name=${it.name}, backendId=${it.backendId}, " +
@@ -246,7 +248,7 @@ class WorkspaceRepositoryTest {
                 }
             }
             error(
-                "Timed out waiting for pushed workspace: pushed=$pushed; " +
+                "Pushed workspace did not normalize: pushed=$pushed; " +
                     "repo.workspaces=${repo.workspaces.value}; repo.current=${repo.current.value}; " +
                     "registry=$registrySnapshot; adapter.id=${adapter.id}, adapter.instanceId=${adapter.instanceId}"
             )

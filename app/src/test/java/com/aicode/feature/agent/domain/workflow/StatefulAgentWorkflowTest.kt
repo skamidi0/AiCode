@@ -166,6 +166,11 @@ class StatefulAgentWorkflowTest {
                 }
             }
         } catch (cancellation: kotlin.coroutines.cancellation.CancellationException) {
+            cancellation.addSuppressed(
+                IllegalStateException(
+                    "Workflow collection cancelled: ${events.diagnosticSummary()}; ${extraDiagnostics()}"
+                )
+            )
             throw cancellation
         } catch (throwable: Throwable) {
             throw IllegalStateException(
