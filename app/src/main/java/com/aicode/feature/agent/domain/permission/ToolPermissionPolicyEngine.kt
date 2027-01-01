@@ -66,8 +66,12 @@ class ToolPermissionPolicyEngine @Inject constructor(
         const val TERMINAL_SHELL_ACTION = "start"
         val NON_REMEMBERABLE_CAPABILITIES = setOf(
             ToolCapability.MODIFY_AGENT_CONFIG,
-            ToolCapability.MODIFY_CONTAINER_ENV
+            ToolCapability.MODIFY_CONTAINER_ENV,
+            ToolCapability.MODIFY_APK
         )
+
+        // smali 补丁的 patch 动作通过 MODIFY_APK 能力进入「不可记忆」单次确认；
+        // inspect 仅 READ_WORKSPACE，走通用只读规则。
 
         /**
          * 合并后的子代理工具：只读与发消息操作（read/list/send）自动放行，无需弹窗；
@@ -418,10 +422,15 @@ class ToolPermissionPolicyEngine @Inject constructor(
         if (whole.any { it.decision == PermissionDecision.DENY }) return EvalResult(Verdict.DENY, emptyList(), denyReason = appContext.getString(R.string.tool_permission_rule_denied))
         if (whole.any { it.decision == PermissionDecision.ALLOW }) return EvalResult(Verdict.ALLOW, emptyList())
         if (capabilities.any { it in NON_REMEMBERABLE_CAPABILITIES }) {
+            val reason = if (ToolCapability.MODIFY_APK in capabilities) {
+                "smali 补丁会重打包、签名并导出修改版 APK，属于不可逆写操作，仅支持单次放行"
+            } else {
+                "该工具会修改 Agent 配置、容器环境或调用外部动态工具，为降低误授权风险，仅支持单次放行"
+            }
             return EvalResult(
                 Verdict.ASK,
                 rememberablePatterns = emptyList(),
-                rememberDisabledReason = "该工具会修改 Agent 配置、容器环境或调用外部动态工具，为降低误授权风险，仅支持单次放行"
+                rememberDisabledReason = reason
             )
         }
         return EvalResult(Verdict.ASK, listOf(PermissionRule.WHOLE_TOOL))

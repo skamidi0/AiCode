@@ -77,16 +77,21 @@ object SelfSignedCert {
         val notAfter = Date(System.currentTimeMillis() + 10_000L * 86_400_000L) // 约 27 年
 
         val tbs = seq(
-            // version v3 = [0] EXPLICIT INTEGER 2
-            explicit(0, seq(intBytes(byteArrayOf(2)))),
+            // version v3 = [0] EXPLICIT INTEGER 2（注意：EXPLICIT 内直接是 INTEGER，
+            // 不能再套一层 SEQUENCE，否则严格解析器会在 serialNumber 处报
+            // "DerValue.getBigIntegerInternal, not expected 48"）。
+            explicit(0, intBytes(byteArrayOf(2))),
             // serialNumber：128 位随机正数
             intBytes(randomSerial()),
             // signature AlgorithmIdentifier（外层与 TBS 内一致）
             seq(OID_SHA256_RSA, nullVal()),
-            // issuer / subject：CN=日志猎手注入版
+            // issuer：CN=日志猎手注入版
             name(CN),
             // validity
             seq(utcTime(notBefore), utcTime(notAfter)),
+            // subject：自签名证书 issuer==subject（X.509 TBS 中 validity 之后、
+            // subjectPublicKeyInfo 之前必须有独立的 subject Name）。
+            name(CN),
             // subjectPublicKeyInfo（原样内嵌）
             raw(spki),
             // extensions [3]：subjectKeyIdentifier = SHA-1(publicKey BIT STRING 内容)
@@ -169,12 +174,16 @@ object SelfSignedCert {
     private fun raw(data: ByteArray): ByteArray = data
 
     private fun utcTime(d: Date): ByteArray {
-        val s = java.text.SimpleDateFormat("yyMMddHHmmss", java.util.Locale.US).apply {
-            timeZone = java.util.TimeZone.getTimeZone("UTC")
-        }.format(d)
-        return tlv(0x17, s.toByteArray())
+        val utc = java.util.TimeZone.getTimeZone("UTC")
+        val year = java.util.Calendar.getInstance(utc).apply { time = d }.get(java.util.Calendar.YEAR)
+        // UTCTime 只覆盖两位年份且必须带 Z；2050 年起改用 GeneralizedTime。
+        val generalized = year >= 2050
+        val pattern = if (generalized) "yyyyMMddHHmmss'Z'" else "yyMMddHHmmss'Z'"
+        val s = java.text.SimpleDateFormat(pattern, java.util.Locale.US).apply { timeZone = utc }.format(d)
+        return tlv(if (generalized) 0x18 else 0x17, s.toByteArray(Charsets.US_ASCII))
     }
 
     private fun name(cn: String): ByteArray =
-        seq(set(seq(OID_CN, tlv(0x13, cn.toByteArray())))) // PrintableString
+        // CN 含中文，使用 UTF8String；PrintableString 不能编码非 ASCII 字符。
+        seq(set(seq(OID_CN, tlv(0x0C, cn.toByteArray(Charsets.UTF_8)))))
 }
