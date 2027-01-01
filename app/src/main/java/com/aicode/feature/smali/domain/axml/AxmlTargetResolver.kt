@@ -108,7 +108,9 @@ object AxmlTargetResolver {
         } else {
             // 仅给属性名时，在整棵树里找；多处则歧义。
             val matches = doc.nodes.flatMap { n ->
-                n.attributes.filter { a -> a.name == req.attrName }.map { n to a }
+                n.attributes
+                    .filter { attr -> attr.name == req.attrName }
+                    .map { attr -> n to attr }
             }
             when {
                 matches.isEmpty() -> throw attributeNotFound(req, null)
