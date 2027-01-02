@@ -19,7 +19,7 @@ interface YuCaptureConfigStore {
 /** 本机 MCP 地址与 token 配置。token 使用 Android Keystore AES-GCM 加密后落盘。 */
 class YuCaptureSettingsRepository(context: Context) : YuCaptureConfigStore {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    private val secretStore = YuCaptureSecretStore()
+    private val secretStore = YuCaptureSecretStore(prefs)
 
     override fun current(): YuCaptureConfig {
         val url = prefs.getString(KEY_BASE_URL, YUCAPTURE_DEFAULT_BASE_URL)
@@ -64,7 +64,7 @@ class YuCaptureSettingsRepository(context: Context) : YuCaptureConfigStore {
         return url.trimEnd('/')
     }
 
-    private class YuCaptureSecretStore {
+    private class YuCaptureSecretStore(private val prefs: android.content.SharedPreferences) {
         private val keyStore: KeyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
 
         fun save(token: String) {

@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Call
@@ -63,7 +64,6 @@ class YuCaptureMcpClient(
                     })
                 }
             )
-            sessionId = response.header("Mcp-Session-Id") ?: sessionId
             initialized = true
         }
     }
@@ -112,7 +112,7 @@ class YuCaptureMcpClient(
         val response = execute(requestBuilder.post(
             json.encodeToString(JsonObject.serializer(), envelope)
                 .toRequestBody("application/json".toMediaType())
-        ))
+        ).build())
 
         response.use {
             val body = it.body?.string().orEmpty()
@@ -170,6 +170,9 @@ class YuCaptureMcpClient(
                 }
 
                 override fun onResponse(call: Call, response: Response) {
+                    response.header("Mcp-Session-Id")
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { sessionId = it }
                     continuation.resume(response)
                 }
             })

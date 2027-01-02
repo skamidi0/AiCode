@@ -66,17 +66,20 @@ class YuCaptureBridge @Inject constructor(
         }
         val raw = transport.callTool("status", JsonObject(emptyMap()))
         val obj = parseObject(raw)
-        YuCaptureStatus(
-            installed = true,
-            serviceReachable = true,
-            capturing = obj.bool("capturing") ?: false,
-            paused = obj.bool("paused") ?: false,
-            recordCount = obj.int("records") ?: 0,
-            mode = obj.string("mode").orEmpty(),
-            proxyPort = obj.int("proxyPort") ?: 0,
-            boundPort = obj.int("boundPort") ?: 0,
-            mcpPort = obj.int("mcpPort") ?: 0,
-            rawJson = raw
+        YuCaptureResult.success(
+            YuCaptureStatus(
+                installed = true,
+                serviceReachable = true,
+                capturing = obj.bool("capturing") ?: false,
+                paused = obj.bool("paused") ?: false,
+                recordCount = obj.int("records") ?: 0,
+                mode = obj.string("mode").orEmpty(),
+                proxyPort = obj.int("proxyPort") ?: 0,
+                boundPort = obj.int("boundPort") ?: 0,
+                mcpPort = obj.int("mcpPort") ?: 0,
+                rawJson = raw
+            ),
+            "YuCapture 状态已读取"
         )
     }
 
