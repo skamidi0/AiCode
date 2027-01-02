@@ -67,7 +67,6 @@ class StatefulAgentWorkflowGuardTest {
 
     private fun buildWorkflow(
         clock: WorkflowClock = WorkflowClock.SystemDefault,
-        stateBudgetSoftChars: Int = StateBudgetGuard.SOFT_STATE_CHARS,
         maxStateChars: Int = 200_000,
     ): StatefulAgentWorkflow =
         StatefulAgentWorkflow(
@@ -98,7 +97,6 @@ class StatefulAgentWorkflowGuardTest {
             appContext = mockk(relaxed = true),
             modelCostCalculator = mockk(relaxed = true),
             clock = clock,
-            stateBudgetSoftChars = stateBudgetSoftChars,
             maxStateChars = maxStateChars
         )
 
@@ -156,7 +154,6 @@ class StatefulAgentWorkflowGuardTest {
             ModelMetadata(id = "model", contextTokens = 10_000_000)
         val noProgressWorkflow = buildWorkflow(
             clock = WorkflowClock.SystemDefault,
-            stateBudgetSoftChars = 10_000_000,
             maxStateChars = 10_000_000
         )
         every { provider.completeStream(any(), any(), any(), any(), any()) } returns flowOf(
@@ -220,7 +217,7 @@ class StatefulAgentWorkflowGuardTest {
     }
 
     @Test
-    fun oversizedStateHistoryTerminatesWithHardLimitCodeAndStateCharsSnapshot() = runTest {
+    fun oversizedStateHistoryTerminatesWithBudgetExceededCodeAndStateCharsSnapshot() = runTest {
         val persisted = mutableListOf<AgentContinuationRecordEntity>()
         coEvery { auditPersistence.persistContinuationRecord(any()) } answers {
             persisted.add(firstArg())
@@ -239,12 +236,11 @@ class StatefulAgentWorkflowGuardTest {
         val failed = events.filterIsInstance<AgentEvent.Failed>()
 
         assertEquals(1, failed.size)
-        // 超长 UserMessage 不包含可裁剪的旧工具输出/思考字段；本地压缩无法降到安全范围时，
-        // 现行状态护栏映射为可恢复的 BUDGET_STATE_HARD_LIMIT，而不是泛化的 BUDGET_EXCEEDED。
-        assertEquals(StopReason.BUDGET_STATE_HARD_LIMIT_CODE, failed.single().reasonCode)
+        // 超长 UserMessage 触发通用状态大小预算终止；预算快照仍记录 stateChars。
+        assertEquals(StopReason.BUDGET_EXCEEDED_CODE, failed.single().reasonCode)
 
         val terminal = persisted.lastOrNull {
-            it.terminalReasonCode == StopReason.BUDGET_STATE_HARD_LIMIT_CODE
+            it.terminalReasonCode == StopReason.BUDGET_EXCEEDED_CODE
         }
         assertNotNull(terminal)
         assertTrue(terminal!!.budgetSnapshotJson!!.contains("stateChars"))

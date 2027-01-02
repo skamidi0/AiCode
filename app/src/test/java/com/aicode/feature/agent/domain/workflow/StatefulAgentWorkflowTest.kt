@@ -68,7 +68,6 @@ class StatefulAgentWorkflowTest {
     private val workflow = buildWorkflow()
 
     private fun buildWorkflow(
-        stateBudgetSoftChars: Int = StateBudgetGuard.SOFT_STATE_CHARS,
         maxStateChars: Int = 200_000,
         maxWorkflowTurns: Int = 60,
     ): StatefulAgentWorkflow = StatefulAgentWorkflow(
@@ -98,7 +97,6 @@ class StatefulAgentWorkflowTest {
         auditPersistence = auditPersistence,
         appContext = mockk(relaxed = true),
         modelCostCalculator = mockk(relaxed = true),
-        stateBudgetSoftChars = stateBudgetSoftChars,
         maxStateChars = maxStateChars,
         maxWorkflowTurns = maxWorkflowTurns
     )
@@ -275,7 +273,6 @@ class StatefulAgentWorkflowTest {
         // 缩到 3，避免合成循环在 CI 中跑满 60 个真实工具调度/持久化事件；生产默认值仍为
         // 200_000/400_000 与 60。每轮 path/call id 不同，避免 NO_PROGRESS 守卫抢先终止。
         val turnWorkflow = buildWorkflow(
-            stateBudgetSoftChars = 10_000_000,
             maxStateChars = 10_000_000,
             maxWorkflowTurns = 3
         )
@@ -322,51 +319,6 @@ class StatefulAgentWorkflowTest {
         assertTrue(lastUsage.inputBudget > lastUsage.inputTokens)
     }
 
-
-    @Test
-    fun stateBudgetOverflowInvokesForceCompactionBeforeHardStopAndContinues() = runTest {
-        val oldHistory = (0 until 80).map { i ->
-            AgentMessage.ToolResultMessage(
-                id = "old-tool-$i",
-                messageId = "old-tool-$i",
-                toolName = "readFile",
-                result = "MEDIUM_TOOL_RESULT_${i}_".repeat(20)
-            )
-        }
-        val compactedHistory = listOf(
-            AgentMessage.UserMessage(id = "summary", content = "早期上下文已语义压缩为交接摘要。")
-        )
-        val budgetWorkflow = buildWorkflow(
-            stateBudgetSoftChars = 1_000,
-            maxStateChars = 1_000,
-            maxWorkflowTurns = 3
-        )
-        coEvery { metadata.resolve(any(), any(), any()) } returns ModelMetadata(
-            id = "model",
-            contextTokens = 10_000_000
-        )
-        coEvery {
-            compactor.compactIfNeeded(
-                any(), any(), any(), any(), any(), any(), any(), any(), any(), any()
-            )
-        } answers { CompactionResult(compactedHistory, compacted = true) }
-        every { provider.completeStream(any(), any(), any(), any(), any()) } returns flowOf(
-            AIStreamChunk.Final(AIResponse("done"))
-        )
-
-        val events = collectEvents(
-            context.copy(sessionId = "session", history = oldHistory),
-            budgetWorkflow
-        )
-
-        assertTrue(events.any { it is AgentEvent.Completed })
-        assertTrue(events.none { it is AgentEvent.Failed })
-        io.mockk.coVerify(atLeast = 1) {
-            compactor.compactIfNeeded(
-                any(), any(), any(), any(), any(), any(), any(), any(), any(), any()
-            )
-        }
-    }
 
     @Test
     fun inputBudgetExceededPrecedesToolTurnCapWhenProviderUsageAnchorsOverBudget() = runTest {

@@ -143,7 +143,6 @@ class StatefulAgentWorkflow @Inject constructor(
     private val modelCostCalculator: ModelCostCalculator? = null,
     private val clock: WorkflowClock = WorkflowClock.SystemDefault,
     // 仅用于确定性测试夹具；生产默认值与 G7 阈值保持一致，不提供用户配置入口。
-    private val stateBudgetSoftChars: Int = StateBudgetGuard.SOFT_STATE_CHARS,
     private val maxStateChars: Int = MAX_STATE_CHARS,
     private val maxWorkflowTurns: Int = MAX_WORKFLOW_TURNS
 ) : AgentWorkflow {
@@ -643,55 +642,23 @@ class StatefulAgentWorkflow @Inject constructor(
         val costUsd: Double = 0.0
     )
 
-    /**
-     * 历史消息文本规模估算（字符数）；不做分词，只作为状态大小护栏口径。
-     * 已修正为与实际喂模型一致的 [StateBudgetGuard.metrics] 模型口径：
-     * 工具结果优先取 `modelResult`，并计入 Anthropic 回传必需的 signature/thinkingBlocks。
-     * UI/Room 全量口径见 [StateBudgetGuard.metrics] 的 `persistedChars`，二者不相加、不双算。
-     */
-    private fun estimateStateChars(messages: List<AgentMessage>): Int =
-        StateBudgetGuard.metrics(messages).modelFacingChars
-
-    /** 返回超限原因；未超限返回 null。阈值集中在 companion object，保守默认。 */
-    private fun budgetViolation(snapshot: BudgetSnapshot, stateLimitChars: Int = maxStateChars): String? = when {
-        snapshot.elapsedMs > MAX_RUN_DURATION_MS -> "运行时长超过上限"
-        snapshot.inputTokens + snapshot.outputTokens > MAX_CUMULATIVE_TOKENS -> "累计 token 超过上限"
-        snapshot.stateChars > stateLimitChars -> "状态大小（历史消息字符数）超过上限"
-        snapshot.pendingIrreversible > MAX_PENDING_IRREVERSIBLE -> "在途不可逆副作用数量超过上限"
-        else -> null
+    /** 历史消息文本规模估算（字符数）；不做分词，只作为状态大小护栏口径。 */
+    private fun estimateStateChars(messages: List<AgentMessage>): Int = messages.sumOf { message ->
+        when (message) {
+            is AgentMessage.UserMessage -> message.content.length
+            is AgentMessage.AssistantMessage -> message.content.length + message.reasoning.length +
+                message.toolCalls.sumOf { it.name.length + it.arguments.toString().length }
+            is AgentMessage.ToolResultMessage -> message.result.length
+        }
     }
 
-    /** 状态字符本地裁剪后仍不可恢复时的稳定用户文案：错误码、分类字符、备份位置与恢复路径。 */
-    private fun buildStateHardLimitError(
-        stateChars: Int,
-        reason: String,
-        backupDir: String?,
-        metrics: StateBudgetGuard.BudgetMetrics? = null,
-        beforeChars: Int? = null,
-        fullArchive: StateBudgetGuard.FullStateArchive? = null,
-    ): String {
-        val backupHint = when {
-            fullArchive != null ->
-                "完整旧 head 已归档：${fullArchive.path}（${fullArchive.bytes} bytes，" +
-                    "${fullArchive.messageCount} 条消息；manifest=${fullArchive.manifestPath ?: fullArchive.path}）。"
-            !backupDir.isNullOrBlank() ->
-                "被裁剪的早期工具输出/思考原文已归档在：$backupDir（含 manifest.jsonl）。"
-            else ->
-                "当前无法写入本地备份目录，为避免静默丢失原文未执行裁剪。"
-        }
-        val categoryText = metrics?.categoryChars?.entries?.joinToString(", ") { (key, value) ->
-            "$key=$value"
-        }.orEmpty()
-        val beforeAfter = if (beforeChars != null && metrics != null) {
-            "裁剪前模型字符=$beforeChars，裁剪后模型字符=${metrics.modelFacingChars}；"
-        } else {
-            ""
-        }
-        return "运行预算超限：历史消息字符数已达 $stateChars，本地安全裁剪/语义压缩/全量归档后仍无法降到安全范围" +
-            "（错误码 ${StopReason.BUDGET_STATE_HARD_LIMIT_CODE}，原因=$reason）。" +
-            "${beforeAfter}分类字符数：$categoryText。" +
-            "$backupHint 可从归档路径导出/恢复，或备份当前会话后新建会话继续；" +
-            "若当前轮已有写操作/文件修改/推送在途，不会被中断，待其确认后再恢复。"
+    /** 返回超限原因；未超限返回 null。阈值集中在 companion object，保守默认。 */
+    private fun budgetViolation(snapshot: BudgetSnapshot): String? = when {
+        snapshot.elapsedMs > MAX_RUN_DURATION_MS -> "运行时长超过上限"
+        snapshot.inputTokens + snapshot.outputTokens > MAX_CUMULATIVE_TOKENS -> "累计 token 超过上限"
+        snapshot.stateChars > maxStateChars -> "状态大小（历史消息字符数）超过上限"
+        snapshot.pendingIrreversible > MAX_PENDING_IRREVERSIBLE -> "在途不可逆副作用数量超过上限"
+        else -> null
     }
 
     // ---- G1 / G2 状态包摘要与续段记录落库 ----
@@ -928,17 +895,6 @@ class StatefulAgentWorkflow @Inject constructor(
         )
         // 压缩失败后本轮（本次用户请求内）不再重复尝试压缩，避免每次 LLM 调用都白试一次。
         var compactionAttemptFailed = false
-        // 状态字符预算的本地确定性裁剪每轮只尝试一次；裁剪后仍超限则走可恢复硬上限错误。
-        var budgetLocalTrimAttempted = false
-        // 原文归档目录：裁剪前把旧工具结果/思考全文落盘，保证可恢复、可审计。目录不可用时不做有损裁剪。
-        val budgetBackupSink: StateBudgetGuard.FileBudgetBackupSink? = runCatching {
-            StateBudgetGuard.FileBudgetBackupSink(
-                java.io.File(appContext.filesDir, "agent-budget-backup/${currentContext.sessionId ?: "default"}")
-            )
-        }.getOrElse {
-            FileLogger.w(TAG, "budget_backup_sink_unavailable", it)
-            null
-        }
         val metadata = modelMetadataService.resolve(aiProvider.providerId, when (aiProvider) {
             is AnthropicAdapter -> ProviderType.ANTHROPIC
             is GeminiAdapter -> ProviderType.GEMINI
@@ -995,197 +951,11 @@ class StatefulAgentWorkflow @Inject constructor(
                             costUsd = cumCostUsd
                         )
                         val budgetExceeded = budgetViolation(budgetSnapshot)
-                        // 仅“状态字符大小”这一维度允许先做本地确定性压缩；时长/token/在途副作用仍直接终止。
-                        val isStateSizeViolation = budgetExceeded != null &&
-                            budgetSnapshot.stateChars > stateBudgetSoftChars &&
-                            budgetExceeded.contains("状态大小")
                         var terminalBudgetCode: String? = null
                         var terminalBudgetError: String? = null
-                        var budgetRecovered = false
-                        var semanticBudgetCompactionAttempted = false
-                        var fullBudgetArchiveAttempted = false
-                        var lastBudgetMetrics: StateBudgetGuard.BudgetMetrics? = null
-                        var lastBudgetBeforeChars: Int? = null
-                        var lastFullStateArchive: StateBudgetGuard.FullStateArchive? = null
-
-                        // 语义压缩前移：本地规则裁剪无法处理“多条中等工具结果 / 大量正文 /
-                        // toolArgs”时，在硬终止前强制复用既有 ContextCompactor 试一次。
-                        if (budgetExceeded != null &&
-                            isStateSizeViolation &&
-                            pendingIrreversible.get() == 0 &&
-                            !semanticBudgetCompactionAttempted &&
-                            !compactionAttemptFailed
-                        ) {
-                            semanticBudgetCompactionAttempted = true
-                            val semanticEstimate = withContext(kotlinx.coroutines.Dispatchers.Default) {
-                                ContextTokenEstimator.estimate(systemPrompt, state.messages, currentTools)
-                            }
-                            val semanticResult = contextCompactor.compactIfNeeded(
-                                messages = state.messages,
-                                aiProvider = aiProvider,
-                                sessionId = currentContext.sessionId.takeIf { currentContext.turn == null },
-                                force = true,
-                                windowProvider = aiProvider,
-                                systemPrompt = systemPrompt,
-                                tools = currentTools,
-                                currentInputTokens = semanticEstimate,
-                                onEvent = { event ->
-                                    if (event is AgentEvent.CompactionFailed) {
-                                        compactionAttemptFailed = true
-                                    }
-                                    send(event)
-                                },
-                                persistence = currentContext.turn?.persistence
-                            )
-                            if (semanticResult.compacted) {
-                                state = state.copy(messages = semanticResult.messages)
-                                compactionAttemptFailed = false
-                                FileLogger.i(
-                                    TAG,
-                                    "budget_semantic_compaction before=${budgetSnapshot.stateChars} " +
-                                        "after=${estimateStateChars(state.messages)}"
-                                )
-                                if (estimateStateChars(state.messages) <= stateBudgetSoftChars) {
-                                    budgetRecovered = true
-                                } else {
-                                    // 压缩已执行但没有把状态降到安全线，本轮及后续请求不再重复语义压缩。
-                                    compactionAttemptFailed = true
-                                }
-                            } else {
-                                compactionAttemptFailed = true
-                            }
-                        }
-
-                        // 语义压缩失败/无收益时，把旧 head 全量序列化归档，并替换为带 manifest
-                        // 的结构化交接摘要；当前活跃工具单元与 Room 原文均不处理。
-                        if (!budgetRecovered &&
-                            budgetExceeded != null &&
-                            isStateSizeViolation &&
-                            pendingIrreversible.get() == 0 &&
-                            !fullBudgetArchiveAttempted &&
-                            budgetBackupSink != null
-                        ) {
-                            fullBudgetArchiveAttempted = true
-                            val archiveOutcome = withContext(kotlinx.coroutines.Dispatchers.Default) {
-                                StateBudgetGuard.archiveOldHeadForBudget(
-                                    messages = state.messages,
-                                    sink = budgetBackupSink,
-                                    softCeiling = stateBudgetSoftChars
-                                )
-                            }
-                            when (archiveOutcome) {
-                                is StateBudgetGuard.BudgetTrimResult.FullArchiveCompacted -> {
-                                    state = state.copy(messages = archiveOutcome.messages)
-                                    budgetRecovered = true
-                                    FileLogger.i(
-                                        TAG,
-                                        "budget_full_state_archive before=${archiveOutcome.beforeModelChars} " +
-                                            "after=${archiveOutcome.afterModelChars} " +
-                                            "bytes=${archiveOutcome.archive.bytes} path=${archiveOutcome.archive.path}"
-                                    )
-                                }
-                                is StateBudgetGuard.BudgetTrimResult.HardLimit -> {
-                                    lastBudgetMetrics = archiveOutcome.metrics
-                                    lastBudgetBeforeChars = archiveOutcome.beforeModelChars
-                                    lastFullStateArchive = archiveOutcome.fullArchive
-                                }
-                                else -> Unit
-                            }
-                        }
-
-                        if (budgetExceeded != null && !budgetRecovered && terminalBudgetCode == null) {
-                            when {
-                                // 可自动压缩：无在途不可逆副作用、本轮尚未裁剪、备份 sink 可用。
-                                isStateSizeViolation &&
-                                    !budgetLocalTrimAttempted &&
-                                    pendingIrreversible.get() == 0 &&
-                                    budgetBackupSink != null -> {
-                                    val trimOutcome = withContext(kotlinx.coroutines.Dispatchers.Default) {
-                                        StateBudgetGuard.trimForBudget(state.messages, budgetBackupSink)
-                                    }
-                                    when (trimOutcome) {
-                                        is StateBudgetGuard.BudgetTrimResult.Compacted -> {
-                                            budgetLocalTrimAttempted = true
-                                            state = state.copy(messages = trimOutcome.messages)
-                                            FileLogger.i(
-                                                TAG,
-                                                "budget_auto_compacted before=${trimOutcome.beforeModelChars} " +
-                                                    "after=${trimOutcome.afterModelChars} " +
-                                                    "archived=${trimOutcome.archived.size} " +
-                                                    "backupDir=${budgetBackupSink.dir.absolutePath}"
-                                            )
-                                            // 不 break：使用裁剪后的 messages 继续本轮 LLM 调用。
-                                        }
-                                        is StateBudgetGuard.BudgetTrimResult.HardLimit -> {
-                                            budgetLocalTrimAttempted = true
-                                            lastBudgetMetrics = trimOutcome.metrics
-                                            lastBudgetBeforeChars = trimOutcome.beforeModelChars
-                                            terminalBudgetCode = StopReason.BUDGET_STATE_HARD_LIMIT_CODE
-                                            terminalBudgetError = buildStateHardLimitError(
-                                                stateChars = budgetSnapshot.stateChars,
-                                                reason = trimOutcome.reason,
-                                                backupDir = trimOutcome.backupDir,
-                                                metrics = trimOutcome.metrics,
-                                                beforeChars = trimOutcome.beforeModelChars,
-                                                fullArchive = trimOutcome.fullArchive
-                                            )
-                                        }
-                                        is StateBudgetGuard.BudgetTrimResult.FullArchiveCompacted -> {
-                                            budgetLocalTrimAttempted = true
-                                            budgetRecovered = true
-                                            state = state.copy(messages = trimOutcome.messages)
-                                            lastBudgetMetrics = StateBudgetGuard.metrics(trimOutcome.messages)
-                                            lastBudgetBeforeChars = trimOutcome.beforeModelChars
-                                            lastFullStateArchive = trimOutcome.archive
-                                        }
-                                        is StateBudgetGuard.BudgetTrimResult.AlreadyWithin -> {
-                                            terminalBudgetCode = StopReason.BUDGET_EXCEEDED_CODE
-                                            terminalBudgetError = "运行预算超限：$budgetExceeded，流程已停止。"
-                                        }
-                                    }
-                                }
-                                // 已尝试过裁剪仍超限，或备份不可用：状态维度终态硬上限。
-                                // 若存在在途不可逆副作用，或属于时长/token 等其他维度，沿用原 BUDGET_EXCEEDED。
-                                else -> {
-                                    val stateCompressionBlocked = isStateSizeViolation &&
-                                        pendingIrreversible.get() == 0 &&
-                                        (budgetLocalTrimAttempted || budgetBackupSink == null)
-                                    terminalBudgetCode = if (stateCompressionBlocked) {
-                                        StopReason.BUDGET_STATE_HARD_LIMIT_CODE
-                                    } else {
-                                        StopReason.BUDGET_EXCEEDED_CODE
-                                    }
-                                    terminalBudgetError = if (stateCompressionBlocked) {
-                                        buildStateHardLimitError(
-                                            stateChars = budgetSnapshot.stateChars,
-                                            reason = if (budgetBackupSink == null) {
-                                                "BACKUP_UNAVAILABLE"
-                                            } else {
-                                                "STILL_OVER_SOFT_LIMIT"
-                                            },
-                                            backupDir = budgetBackupSink?.dir?.absolutePath,
-                                            metrics = lastBudgetMetrics,
-                                            beforeChars = lastBudgetBeforeChars,
-                                            fullArchive = lastFullStateArchive
-                                        )
-                                    } else {
-                                        "运行预算超限：$budgetExceeded，流程已停止。"
-                                    }
-                                }
-                            }
-                        }
-
-                        if (lastFullStateArchive != null && terminalBudgetCode != null) {
-                            terminalBudgetCode = StopReason.BUDGET_STATE_HARD_LIMIT_CODE
-                            terminalBudgetError = buildStateHardLimitError(
-                                stateChars = lastBudgetMetrics?.modelFacingChars
-                                    ?: budgetSnapshot.stateChars,
-                                reason = "FULL_ARCHIVE_STILL_OVER_SOFT_LIMIT",
-                                backupDir = budgetBackupSink?.dir?.absolutePath,
-                                metrics = lastBudgetMetrics,
-                                beforeChars = lastBudgetBeforeChars,
-                                fullArchive = lastFullStateArchive
-                            )
+                        if (budgetExceeded != null) {
+                            terminalBudgetCode = StopReason.BUDGET_EXCEEDED_CODE
+                            terminalBudgetError = "运行预算超限：$budgetExceeded，流程已停止。"
                         }
 
                         if (terminalBudgetCode != null) {

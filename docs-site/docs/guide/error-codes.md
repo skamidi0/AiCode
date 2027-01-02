@@ -46,28 +46,6 @@ AI 调用工具失败时，聊天里的工具卡片会显示失败原因，其�
 | `MULTIPLE_MATCHES` | 要替换的原文在文件中出现多次，无法确定改哪一处 | AI 会补充更多上下文后重试 |
 | `FILE_EXISTS` | 写入时目标已存在且不允许覆盖 | 正常保护行为，AI 会改用 `editFile` 局部修改 |
 
-## 二进制 AXML 补丁工具（`apk_axml_patch`）
-
-实验性工具 `apk_axml_patch` 仅修改二进制 `AndroidManifest.xml` / `res/**/*.xml` 中**已有字符串池值**，并复用一期重打包、对齐、v1/v2 签名与导出链路。失败时不会产出半截 APK，`outputApk` 为 `null`；错误载荷带机器可读 `details`。
-
-| 错误码 | 含义 | 处理建议 |
-| --- | --- | --- |
-| `AXML_ENTRY_NOT_FOUND` | APK 中没有指定的 XML 条目 | 先不带 `entry` 调 `inspect`，从返回的 `entries` 中选择真实条目名 |
-| `AXML_ENTRY_UNSUPPORTED` | 条目不是 `AndroidManifest.xml` 或 `res/**/*.xml` | 只编辑上述二进制 XML；`resources.arsc`、图片/so/dex 等不支持 |
-| `AXML_NOT_BINARY` | 目标是纯文本 XML 或不是二进制 AXML | 本期只处理编译后的二进制 AXML；源码工程请直接改源码 |
-| `AXML_CORRUPT` | AXML 被截断、chunk/字符串池偏移越界或重编码自检失败 | 使用未被二次处理的原始 APK 重试；不要手动破坏条目 |
-| `NO_MATCH` | 没有可编辑字符串匹配 `oldValue`（或索引越界） | 用 `inspect` 复制精确当前值、`nodePath`、`attrIndex` 或 `stringIndex` |
-| `AMBIGUOUS_MATCH` | 多处匹配且定位信息不足 | 补充 `nodePath`+`attrName`/`attrIndex`/`textIndex`，或直接给 `stringIndex`；候选见 `details.candidates` |
-| `NODE_NOT_FOUND` | `nodePath` 未命中节点 | 从 `inspect` 复制规范路径（同名兄弟带 `[序号]`，如 `manifest/application/activity[1]`） |
-| `ATTRIBUTE_NOT_FOUND` | 节点上不存在该属性 | 用 `inspect` 查看该节点的 `attrIndex`/属性名（含命名空间前缀） |
-| `NOT_SUPPORTED` | 命中明确不支持的修改边界 | 见 `details.reason`：`non_string_typed_value`（整数/布尔/引用类型）、`structural_string`（元素名/属性名/命名空间/资源映射）、`add_string_index`、`add_node_or_attribute`、`add_resource_file`、`resources_arsc`、`resource_reference_remap`、`styled_string_length_change` 等 |
-| `UNSUPPORTED_INPUT` | 容器形态或输入不被支持（如 AAB/split） | 选择单个 base APK；AAB、split、native so、resources.arsc 编辑不在本期范围 |
-| `PATH_ESCAPE` | `entry`/输出名含 `..`、绝对路径、反斜杠、盘符等逃逸形态 | 使用 ZIP 内相对条目名与安全输出文件名 |
-| `REPACK_FAILED` / `ALIGN_FAILED` / `SIGN_FAILED` / `SIGN_VERIFY_FAILED` / `EXPORT_FAILED` | 重打包、4 字节对齐、签名、签名自检或公共目录导出失败 | 失败不产出可用 APK；导出失败时应用内产物仍可经 FileProvider 分享，详见 `details`/`message` |
-| `TIMEOUT` / `CANCELLED` | 超时或任务被取消 | 可增大 `timeoutMs` 重试；取消后原 APK 备份保留 |
-
-> 注意：即使定位到的字符串索引被多个属性/文本共用（字符串池去重），一次替换会更新所有引用；工具会在 `sharedStringIndex=true` 与 `warnings` 中明确提示。新增字符串索引、节点、属性、资源文件或资源 ID 重映射均不被允许。
-
 ## 多会话同时改同一个文件
 
 AiCode 支持多个会话（含子代理）并行工作。两个会话同时修改同一个文件时，如果放任不管，后写入的一方会**静默覆盖**前一方的改动，且双方都以为成功了。

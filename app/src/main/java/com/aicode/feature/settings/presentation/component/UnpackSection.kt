@@ -39,8 +39,6 @@ import com.aicode.feature.unpack.PackerHit
 import com.aicode.feature.unpack.UnpackAppInfo
 import com.aicode.feature.unpack.UnpackEngine
 import com.aicode.feature.unpack.UnpackToolCatalog
-import com.aicode.feature.smali.presentation.AxmlPatchInfoCard
-import com.aicode.feature.smali.presentation.SmaliPatchInfoCard
 import com.aicode.feature.settings.presentation.UnpackToolsViewModel
 import kotlinx.coroutines.launch
 import java.io.File
@@ -95,10 +93,6 @@ fun UnpackSection() {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-
-        SmaliPatchInfoCard()
-
-        AxmlPatchInfoCard()
 
         DownloadEnvironmentCard(
             config = toolState.config,
