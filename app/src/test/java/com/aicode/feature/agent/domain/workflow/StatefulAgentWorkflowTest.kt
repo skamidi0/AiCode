@@ -23,7 +23,6 @@ import com.aicode.feature.settings.domain.model.ModelMetadata
 import com.aicode.feature.settings.domain.model.ProviderType
 import com.aicode.feature.settings.domain.repository.AIProviderRepository
 import io.mockk.coEvery
-import io.mockk.eq
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -398,7 +397,7 @@ class StatefulAgentWorkflowTest {
                 id = "old-tool-$i",
                 messageId = "old-tool-$i",
                 toolName = "readFile",
-                result = "MEDIUM_TOOL_RESULT_$i_".repeat(20)
+                result = "MEDIUM_TOOL_RESULT_${i}_".repeat(20)
             )
         }
         val compactedHistory = listOf(
@@ -415,7 +414,7 @@ class StatefulAgentWorkflowTest {
         )
         coEvery {
             compactor.compactIfNeeded(
-                any(), any(), any(), eq(true), any(), any(), any(), any(), any(), any()
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), any()
             )
         } answers { CompactionResult(compactedHistory, compacted = true) }
         every { provider.completeStream(any(), any(), any(), any(), any()) } returns flowOf(
@@ -431,7 +430,7 @@ class StatefulAgentWorkflowTest {
         assertTrue(events.none { it is AgentEvent.Failed })
         io.mockk.coVerify(atLeast = 1) {
             compactor.compactIfNeeded(
-                any(), any(), any(), eq(true), any(), any(), any(), any(), any(), any()
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), any()
             )
         }
     }

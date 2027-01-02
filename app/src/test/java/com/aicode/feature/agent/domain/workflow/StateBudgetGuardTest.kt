@@ -267,7 +267,7 @@ class StateBudgetGuardTest {
         // 每条 2,000 字符，低于默认单条头尾裁剪阈值；20 条总量约 40k。
         repeat(20) { i ->
             messages += assistant("old_a$i", content = "a$i")
-            messages += toolResult("old_t$i", "MEDIUM_RESULT_$i_".repeat(100))
+            messages += toolResult("old_t$i", "MEDIUM_RESULT_${i}_".repeat(100))
         }
         messages += UserMessage(id = "current_user", content = "当前轮指令")
         val original = messages.toList()
