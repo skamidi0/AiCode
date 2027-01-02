@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.aicode.feature.agent.data.local.database.AgentDatabase
 import com.aicode.feature.agent.data.local.dao.AgentMessageDao
 import com.aicode.feature.agent.data.local.entity.AgentMessageEntity
+import com.aicode.feature.agent.domain.model.AgentMessage
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -64,7 +65,11 @@ class MessagePersistenceUseCaseHistoryCacheTest {
         val rebuilt = useCase.buildHistory("s1", "pending")
         assertNotSame("超出上限后最早使用的会话必须被淘汰并重建", activeHistory, rebuilt)
         assertEquals(activeHistory, rebuilt)
-        assertEquals("淘汰缓存不能修改已交给活动流程的不可变列表", listOf("c1"), activeHistory.map { it.content })
+        val activeContents = activeHistory.map { message ->
+            require(message is AgentMessage.UserMessage) { "expected user history message" }
+            message.content
+        }
+        assertEquals("淘汰缓存不能修改已交给活动流程的不可变列表", listOf("c1"), activeContents)
 
         val latest = useCase.buildHistory("s5", "pending")
         assertSame("最近使用的会话仍在缓存中", latest, useCase.buildHistory("s5", "pending"))
