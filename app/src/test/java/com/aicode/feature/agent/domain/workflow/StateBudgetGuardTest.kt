@@ -289,7 +289,8 @@ class StateBudgetGuardTest {
         val compacted = archived as StateBudgetGuard.BudgetTrimResult.FullArchiveCompacted
         assertTrue(compacted.beforeModelChars > 30_000)
         assertTrue(compacted.afterModelChars <= 30_000)
-        assertEquals(20, compacted.archive.messageCount)
+        // 每条中等工具结果前有一条 assistant 消息，因此旧 head 共 40 条。
+        assertEquals(40, compacted.archive.messageCount)
         assertTrue(compacted.archive.bytes > 0)
 
         // 只替换旧 head：当前用户消息保留，旧 tool result 的 Room 全量原文仍在入参中。
@@ -308,7 +309,8 @@ class StateBudgetGuardTest {
         val messages = listOf(
             UserMessage(id = "old_user", content = "旧用户"),
             assistant("old_a", content = "旧助手"),
-            toolResult("old_t", "旧工具结果"),
+            toolResult("old_t", "旧工具结果".repeat(500)),
+            UserMessage(id = "current_user", content = "当前轮指令"),
             assistant("active_a", content = "当前工具调用", withCall = true),
             toolResult("active_t", "当前工具结果")
         )
@@ -316,7 +318,7 @@ class StateBudgetGuardTest {
         val outcome = StateBudgetGuard.archiveOldHeadForBudget(
             messages = messages,
             sink = sink,
-            softCeiling = 10,
+            softCeiling = 1_000,
             protectedFrom = StateBudgetGuard.computeProtectedFrom(messages)
         )
         val compacted = outcome as StateBudgetGuard.BudgetTrimResult.FullArchiveCompacted

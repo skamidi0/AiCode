@@ -577,8 +577,9 @@ class StatefulAgentWorkflow @Inject constructor(
                     )
                 }
                 val mergedMessages = state.messages + appendedMessages
-                // G3：比对本轮工具结果指纹与动作签名，判定是否产生新事实 / 新证据。
-                val progressed = evaluateProgress(state, mergedMessages, emptyList())
+                // G3：工具结果阶段必须沿用刚执行批次的动作签名；传空列表会把签名清零，
+                // 被 ProgressGuard 误判为“新动作”，导致连续相同工具调用永远无法累积 NO_PROGRESS。
+                val progressed = evaluateProgress(state, mergedMessages, state.batchToolCalls)
                 newState = progressed.copy(
                     messages = mergedMessages,
                     batchToolCalls = emptyList(),

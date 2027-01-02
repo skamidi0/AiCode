@@ -35,25 +35,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-private fun AgentEvent.diagnosticLine(): String = when (this) {
-    is AgentEvent.AssistantText ->
-        "AssistantText(messageId=$messageId, tools=${toolCalls.map { "${it.id}:${it.name}" }}, " +
-            "inputTokens=$inputTokens, outputTokens=$outputTokens, persisted=${persisted?.isCompleted})"
-    is AgentEvent.ToolCallStarted ->
-        "ToolCallStarted(id=$id, tool=$toolName)"
-    is AgentEvent.ToolCallFinished ->
-        "ToolCallFinished(id=$id, tool=$toolName, isError=$isError, resultChars=${result.length}, " +
-            "persisted=${persisted?.isCompleted})"
-    is AgentEvent.ContextUsage ->
-        "ContextUsage(inputTokens=$inputTokens, inputBudget=$inputBudget, estimated=$estimated)"
-    is AgentEvent.Failed -> "Failed(reasonCode=$reasonCode, error=${error.take(300)})"
-    is AgentEvent.Completed -> "Completed"
-    else -> toString().take(500)
-}
-
-private fun List<AgentEvent>.diagnosticSummary(): String =
-    "eventCount=$size; lastEvents=${takeLast(50).joinToString(" | ") { it.diagnosticLine() }}"
-
 /**
  * 审计 G3 / G7：无进展空转终止与预算护栏的工作流级回归测试。
  * 复用 [StatefulAgentWorkflowTest] 的 mockk + runTest harness；既有构造函数 mock
@@ -152,64 +133,16 @@ class StatefulAgentWorkflowGuardTest {
     private suspend fun collectEvents(
         runContext: AgentContext = context,
         testWorkflow: StatefulAgentWorkflow = workflow,
-        extraDiagnostics: () -> String = { "" }
+        @Suppress("UNUSED_PARAMETER") extraDiagnostics: () -> String = { "" }
     ): List<AgentEvent> {
         val events = mutableListOf<AgentEvent>()
-        val watchdog = Thread({
-            try {
-                Thread.sleep(20_000L)
-            } catch (_: InterruptedException) {
-                return@Thread
+        testWorkflow.executeEvents("request", runContext, emptyList()).collect { event ->
+            events.add(event)
+            when (event) {
+                is AgentEvent.AssistantText -> event.persisted?.complete(Unit)
+                is AgentEvent.ToolCallFinished -> event.persisted?.complete(Unit)
+                else -> Unit
             }
-            val snapshot = synchronized(events) {
-                buildString {
-                    append("WATCHDOG_STATEFUL_TIMEOUT\n")
-                    append(events.diagnosticSummary())
-                    append('\n').append(extraDiagnostics())
-                    append("\nTHREAD_STACKS\n")
-                    Thread.getAllStackTraces().forEach { (thread, stack) ->
-                        append("${thread.name} state=${thread.state} daemon=${thread.isDaemon}\n")
-                        stack.forEach { append("  at $it\n") }
-                    }
-                }
-            }
-            println(snapshot)
-            runCatching {
-                val candidates = listOf(
-                    java.io.File("app/build/test-results/testArmsoloDebugUnitTest"),
-                    java.io.File("build/test-results/testArmsoloDebugUnitTest")
-                )
-                val dir = candidates.firstOrNull { it.exists() }
-                    ?: java.io.File("build/test-results/testArmsoloDebugUnitTest").apply { mkdirs() }
-                java.io.File(dir, "stateful-timeout-${System.currentTimeMillis()}.txt").writeText(snapshot)
-            }
-        }, "stateful-timeout-watchdog").apply {
-            isDaemon = true
-            start()
-        }
-        try {
-            testWorkflow.executeEvents("request", runContext, emptyList()).collect { event ->
-                synchronized(events) { events.add(event) }
-                when (event) {
-                    is AgentEvent.AssistantText -> event.persisted?.complete(Unit)
-                    is AgentEvent.ToolCallFinished -> event.persisted?.complete(Unit)
-                    else -> Unit
-                }
-            }
-        } catch (cancellation: kotlin.coroutines.cancellation.CancellationException) {
-            cancellation.addSuppressed(
-                IllegalStateException(
-                    "Workflow collection cancelled: ${events.diagnosticSummary()}; ${extraDiagnostics()}"
-                )
-            )
-            throw cancellation
-        } catch (throwable: Throwable) {
-            throw IllegalStateException(
-                "Workflow collection failed: ${events.diagnosticSummary()}; ${extraDiagnostics()}",
-                throwable
-            )
-        } finally {
-            watchdog.interrupt()
         }
         return events
     }
