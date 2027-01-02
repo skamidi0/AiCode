@@ -459,6 +459,10 @@ class StatefulAgentWorkflow @Inject constructor(
                     // G3：本轮模型产生了新工具动作；与上一轮动作签名比对，判定是否空转。
                     val progressed = evaluateProgress(state, newState.messages, toolCalls)
                     newState = progressed.copy(
+                        // evaluateProgress 基于旧 state 计算指纹；这里必须显式保留本轮
+                        // 已递增的 iterations，否则工具调用分支会把轮次计数复位，
+                        // 导致 MAX_TURNS 永远无法触发。
+                        iterations = nextIterations,
                         // evaluateProgress 只回写进度指纹/计数；必须保留本轮已追加的
                         // AssistantMessage(toolCalls)，否则下一轮工具观察请求会缺少
                         // assistant 消息，且工具结果会变成无前置 tool_call 的孤立消息。
@@ -656,16 +660,36 @@ class StatefulAgentWorkflow @Inject constructor(
         else -> null
     }
 
-    /** 状态字符本地裁剪后仍不可恢复时的稳定用户文案：错误码、可操作建议、备份位置与恢复路径。 */
-    private fun buildStateHardLimitError(stateChars: Int, reason: String, backupDir: String?): String {
-        val backupHint = if (!backupDir.isNullOrBlank()) {
-            "被裁剪的早期工具输出/思考原文已归档在：$backupDir（含 manifest.jsonl）。"
-        } else {
-            "当前无法写入本地备份目录，为避免静默丢失原文未执行裁剪。"
+    /** 状态字符本地裁剪后仍不可恢复时的稳定用户文案：错误码、分类字符、备份位置与恢复路径。 */
+    private fun buildStateHardLimitError(
+        stateChars: Int,
+        reason: String,
+        backupDir: String?,
+        metrics: StateBudgetGuard.BudgetMetrics? = null,
+        beforeChars: Int? = null,
+        fullArchive: StateBudgetGuard.FullStateArchive? = null,
+    ): String {
+        val backupHint = when {
+            fullArchive != null ->
+                "完整旧 head 已归档：${fullArchive.path}（${fullArchive.bytes} bytes，" +
+                    "${fullArchive.messageCount} 条消息；manifest=${fullArchive.manifestPath ?: fullArchive.path}）。"
+            !backupDir.isNullOrBlank() ->
+                "被裁剪的早期工具输出/思考原文已归档在：$backupDir（含 manifest.jsonl）。"
+            else ->
+                "当前无法写入本地备份目录，为避免静默丢失原文未执行裁剪。"
         }
-        return "运行预算超限：历史消息字符数已达 $stateChars，本地安全裁剪后仍无法降到安全范围" +
+        val categoryText = metrics?.categoryChars?.entries?.joinToString(", ") { (key, value) ->
+            "$key=$value"
+        }.orEmpty()
+        val beforeAfter = if (beforeChars != null && metrics != null) {
+            "裁剪前模型字符=$beforeChars，裁剪后模型字符=${metrics.modelFacingChars}；"
+        } else {
+            ""
+        }
+        return "运行预算超限：历史消息字符数已达 $stateChars，本地安全裁剪/语义压缩/全量归档后仍无法降到安全范围" +
             "（错误码 ${StopReason.BUDGET_STATE_HARD_LIMIT_CODE}，原因=$reason）。" +
-            "$backupHint 可导出/备份当前会话后新建会话继续，或减少单次工具返回的超长文本；" +
+            "$beforeAfter分类字符数：$categoryText。" +
+            "$backupHint 可从归档路径导出/恢复，或备份当前会话后新建会话继续；" +
             "若当前轮已有写操作/文件修改/推送在途，不会被中断，待其确认后再恢复。"
     }
 
@@ -976,8 +1000,96 @@ class StatefulAgentWorkflow @Inject constructor(
                             budgetExceeded.contains("状态大小")
                         var terminalBudgetCode: String? = null
                         var terminalBudgetError: String? = null
+                        var budgetRecovered = false
+                        var semanticBudgetCompactionAttempted = false
+                        var fullBudgetArchiveAttempted = false
+                        var lastBudgetMetrics: StateBudgetGuard.BudgetMetrics? = null
+                        var lastBudgetBeforeChars: Int? = null
+                        var lastFullStateArchive: StateBudgetGuard.FullStateArchive? = null
 
-                        if (budgetExceeded != null) {
+                        // 语义压缩前移：本地规则裁剪无法处理“多条中等工具结果 / 大量正文 /
+                        // toolArgs”时，在硬终止前强制复用既有 ContextCompactor 试一次。
+                        if (budgetExceeded != null &&
+                            isStateSizeViolation &&
+                            pendingIrreversible.get() == 0 &&
+                            !semanticBudgetCompactionAttempted &&
+                            !compactionAttemptFailed
+                        ) {
+                            semanticBudgetCompactionAttempted = true
+                            val semanticEstimate = withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                ContextTokenEstimator.estimate(systemPrompt, state.messages, currentTools)
+                            }
+                            val semanticResult = contextCompactor.compactIfNeeded(
+                                messages = state.messages,
+                                aiProvider = aiProvider,
+                                sessionId = currentContext.sessionId.takeIf { currentContext.turn == null },
+                                force = true,
+                                windowProvider = aiProvider,
+                                systemPrompt = systemPrompt,
+                                tools = currentTools,
+                                currentInputTokens = semanticEstimate,
+                                onEvent = { event ->
+                                    if (event is AgentEvent.CompactionFailed) {
+                                        compactionAttemptFailed = true
+                                    }
+                                    send(event)
+                                },
+                                persistence = currentContext.turn?.persistence
+                            )
+                            if (semanticResult.compacted) {
+                                state = state.copy(messages = semanticResult.messages)
+                                compactionAttemptFailed = false
+                                FileLogger.i(
+                                    TAG,
+                                    "budget_semantic_compaction before=${budgetSnapshot.stateChars} " +
+                                        "after=${estimateStateChars(state.messages)}"
+                                )
+                                if (estimateStateChars(state.messages) <= stateBudgetSoftChars) {
+                                    budgetRecovered = true
+                                }
+                            } else {
+                                compactionAttemptFailed = true
+                            }
+                        }
+
+                        // 语义压缩失败/无收益时，把旧 head 全量序列化归档，并替换为带 manifest
+                        // 的结构化交接摘要；当前活跃工具单元与 Room 原文均不处理。
+                        if (!budgetRecovered &&
+                            budgetExceeded != null &&
+                            isStateSizeViolation &&
+                            pendingIrreversible.get() == 0 &&
+                            !fullBudgetArchiveAttempted &&
+                            budgetBackupSink != null
+                        ) {
+                            fullBudgetArchiveAttempted = true
+                            val archiveOutcome = withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                StateBudgetGuard.archiveOldHeadForBudget(
+                                    messages = state.messages,
+                                    sink = budgetBackupSink,
+                                    softCeiling = stateBudgetSoftChars
+                                )
+                            }
+                            when (archiveOutcome) {
+                                is StateBudgetGuard.BudgetTrimResult.FullArchiveCompacted -> {
+                                    state = state.copy(messages = archiveOutcome.messages)
+                                    budgetRecovered = true
+                                    FileLogger.i(
+                                        TAG,
+                                        "budget_full_state_archive before=${archiveOutcome.beforeModelChars} " +
+                                            "after=${archiveOutcome.afterModelChars} " +
+                                            "bytes=${archiveOutcome.archive.bytes} path=${archiveOutcome.archive.path}"
+                                    )
+                                }
+                                is StateBudgetGuard.BudgetTrimResult.HardLimit -> {
+                                    lastBudgetMetrics = archiveOutcome.metrics
+                                    lastBudgetBeforeChars = archiveOutcome.beforeModelChars
+                                    lastFullStateArchive = archiveOutcome.fullArchive
+                                }
+                                else -> Unit
+                            }
+                        }
+
+                        if (budgetExceeded != null && !budgetRecovered) {
                             when {
                                 // 可自动压缩：无在途不可逆副作用、本轮尚未裁剪、备份 sink 可用。
                                 isStateSizeViolation &&
@@ -1001,11 +1113,16 @@ class StatefulAgentWorkflow @Inject constructor(
                                             // 不 break：使用裁剪后的 messages 继续本轮 LLM 调用。
                                         }
                                         is StateBudgetGuard.BudgetTrimResult.HardLimit -> {
+                                            budgetLocalTrimAttempted = true
+                                            lastBudgetMetrics = trimOutcome.metrics
+                                            lastBudgetBeforeChars = trimOutcome.beforeModelChars
                                             terminalBudgetCode = StopReason.BUDGET_STATE_HARD_LIMIT_CODE
                                             terminalBudgetError = buildStateHardLimitError(
                                                 stateChars = budgetSnapshot.stateChars,
                                                 reason = trimOutcome.reason,
-                                                backupDir = trimOutcome.backupDir
+                                                backupDir = trimOutcome.backupDir,
+                                                metrics = trimOutcome.metrics,
+                                                beforeChars = trimOutcome.beforeModelChars
                                             )
                                         }
                                         is StateBudgetGuard.BudgetTrimResult.AlreadyWithin -> {
@@ -1033,13 +1150,29 @@ class StatefulAgentWorkflow @Inject constructor(
                                             } else {
                                                 "STILL_OVER_SOFT_LIMIT"
                                             },
-                                            backupDir = budgetBackupSink?.dir?.absolutePath
+                                            backupDir = budgetBackupSink?.dir?.absolutePath,
+                                            metrics = lastBudgetMetrics,
+                                            beforeChars = lastBudgetBeforeChars,
+                                            fullArchive = lastFullStateArchive
                                         )
                                     } else {
                                         "运行预算超限：$budgetExceeded，流程已停止。"
                                     }
                                 }
                             }
+                        }
+
+                        if (lastFullStateArchive != null && terminalBudgetCode != null) {
+                            terminalBudgetCode = StopReason.BUDGET_STATE_HARD_LIMIT_CODE
+                            terminalBudgetError = buildStateHardLimitError(
+                                stateChars = lastBudgetMetrics?.modelFacingChars
+                                    ?: budgetSnapshot.stateChars,
+                                reason = "FULL_ARCHIVE_STILL_OVER_SOFT_LIMIT",
+                                backupDir = budgetBackupSink?.dir?.absolutePath,
+                                metrics = lastBudgetMetrics,
+                                beforeChars = lastBudgetBeforeChars,
+                                fullArchive = lastFullStateArchive
+                            )
                         }
 
                         if (terminalBudgetCode != null) {

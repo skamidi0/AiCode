@@ -189,7 +189,7 @@ class StatefulAgentWorkflowGuardTest {
         }
         try {
             testWorkflow.executeEvents("request", runContext, emptyList()).collect { event ->
-                events.add(event)
+                synchronized(events) { events.add(event) }
                 when (event) {
                     is AgentEvent.AssistantText -> event.persisted?.complete(Unit)
                     is AgentEvent.ToolCallFinished -> event.persisted?.complete(Unit)

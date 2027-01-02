@@ -13,6 +13,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.io.IOException
 
 /**
  * 状态字符预算本地裁剪器的纯 JVM 回归测试。
@@ -225,5 +226,131 @@ class StateBudgetGuardTest {
         val manifest = File(dir, "manifest.jsonl").readText(Charsets.UTF_8)
         assertTrue(manifest.contains("\"kind\":\"tool_result\""))
         assertTrue(manifest.contains("\"chars\":5"))
+    }
+
+    @Test
+    fun metrics_breakDownUserAssistantToolArgsAndToolResults() {
+        val call = ToolCall(
+            id = "c1",
+            name = "readFile",
+            arguments = mapOf("path" to JsonPrimitive("/workspace/file.txt"))
+        )
+        val messages = listOf(
+            UserMessage(id = "u", content = "用户正文".repeat(10)),
+            AssistantMessage(
+                id = "a",
+                content = "助手正文".repeat(8),
+                reasoning = "思考".repeat(7),
+                signature = "sig",
+                thinkingBlocksJson = "{}",
+                toolCalls = listOf(call)
+            ),
+            toolResult("t", "工具结果".repeat(20))
+        )
+
+        val metrics = StateBudgetGuard.metrics(messages)
+
+        assertEquals("用户正文".length * 10, metrics.userChars)
+        assertEquals("助手正文".length * 8, metrics.assistantContentChars)
+        assertEquals("思考".length * 7, metrics.assistantReasoningChars)
+        assertEquals(3, metrics.assistantSignatureChars)
+        assertEquals(2, metrics.assistantThinkingChars)
+        assertEquals(call.name.length + call.arguments.toString().length, metrics.toolCallArgumentChars)
+        assertEquals("工具结果".length * 20, metrics.toolResultModelChars)
+        assertTrue(metrics.categoryChars.containsKey("tool_arguments"))
+        assertTrue(metrics.categoryChars.containsKey("assistant_thinking"))
+    }
+
+    @Test
+    fun archiveOldHead_multipleMediumToolResultsThatDoNotHitSingleTrimThreshold() {
+        val messages = mutableListOf<AgentMessage>()
+        // 每条 2,000 字符，低于默认单条头尾裁剪阈值；20 条总量约 40k。
+        repeat(20) { i ->
+            messages += assistant("old_a$i", content = "a$i")
+            messages += toolResult("old_t$i", "MEDIUM_RESULT_$i_".repeat(100))
+        }
+        messages += UserMessage(id = "current_user", content = "当前轮指令")
+        val original = messages.toList()
+
+        val trim = StateBudgetGuard.trimForBudget(
+            messages = messages,
+            sink = sink,
+            softCeiling = 30_000,
+            protectedFrom = StateBudgetGuard.computeProtectedFrom(messages)
+        )
+        val noCompressible = trim as StateBudgetGuard.BudgetTrimResult.HardLimit
+        assertEquals("NO_COMPRESSIBLE_PAYLOAD", noCompressible.reason)
+
+        val archived = StateBudgetGuard.archiveOldHeadForBudget(
+            messages = messages,
+            sink = sink,
+            softCeiling = 30_000
+        )
+        val compacted = archived as StateBudgetGuard.BudgetTrimResult.FullArchiveCompacted
+        assertTrue(compacted.beforeModelChars > 30_000)
+        assertTrue(compacted.afterModelChars <= 30_000)
+        assertEquals(20, compacted.archive.messageCount)
+        assertTrue(compacted.archive.bytes > 0)
+
+        // 只替换旧 head：当前用户消息保留，旧 tool result 的 Room 全量原文仍在入参中。
+        assertEquals("当前轮指令", compacted.messages.last().let { (it as UserMessage).content })
+        val summary = compacted.messages.first() as UserMessage
+        assertTrue(summary.content.contains("全量状态归档"))
+        assertTrue(summary.content.contains(compacted.archive.path))
+        assertEquals(original, messages)
+        val archivedJson = sink.fullPayloads[compacted.archive.path]
+        assertNotNull(archivedJson)
+        assertTrue(archivedJson!!.contains("MEDIUM_RESULT_0_"))
+    }
+
+    @Test
+    fun archiveOldHead_preservesActiveToolPairAndDoesNotArchiveCurrentTurn() {
+        val messages = listOf(
+            UserMessage(id = "old_user", content = "旧用户"),
+            assistant("old_a", content = "旧助手"),
+            toolResult("old_t", "旧工具结果"),
+            assistant("active_a", content = "当前工具调用", withCall = true),
+            toolResult("active_t", "当前工具结果")
+        )
+
+        val outcome = StateBudgetGuard.archiveOldHeadForBudget(
+            messages = messages,
+            sink = sink,
+            softCeiling = 10,
+            protectedFrom = StateBudgetGuard.computeProtectedFrom(messages)
+        )
+        val compacted = outcome as StateBudgetGuard.BudgetTrimResult.FullArchiveCompacted
+
+        // protectedFrom 指向最后一个带工具调用的 Assistant；活跃 assistant/tool result 原样保留。
+        assertTrue(compacted.messages.any { it.id == "msg_active_a" && it is AssistantMessage && it.toolCalls.isNotEmpty() })
+        assertTrue(compacted.messages.any { it.id == "msg_active_t" && it is ToolResultMessage })
+        assertEquals("当前工具结果", (compacted.messages.last() as ToolResultMessage).result)
+    }
+
+    @Test
+    fun archiveOldHead_backupFailureDoesNotMutateMessages() {
+        val failingSink = object : StateBudgetGuard.BudgetBackupSink {
+            override fun archive(messageId: String, kind: String, fullText: String): String? =
+                throw IOException("disk full")
+
+            override fun archiveFullState(
+                payload: String,
+                metadata: Map<String, String>
+            ): StateBudgetGuard.FullStateArchive? = throw IOException("disk full")
+        }
+        val messages = listOf(
+            toolResult("old", "X".repeat(5_000)),
+            UserMessage(id = "u", content = "当前指令")
+        )
+
+        val outcome = StateBudgetGuard.archiveOldHeadForBudget(
+            messages = messages,
+            sink = failingSink,
+            softCeiling = 100,
+            protectedFrom = 1
+        )
+        val hard = outcome as StateBudgetGuard.BudgetTrimResult.HardLimit
+        assertEquals("FULL_ARCHIVE_BACKUP_UNAVAILABLE", hard.reason)
+        assertEquals("X".repeat(5_000), (messages.first() as ToolResultMessage).result)
     }
 }
