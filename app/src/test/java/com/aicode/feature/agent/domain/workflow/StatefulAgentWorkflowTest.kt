@@ -166,12 +166,21 @@ class StatefulAgentWorkflowTest {
         }
     }
 
+    private val requestMessageId = "request-message"
+
     private fun anchoredBudgetContext(history: List<AgentMessage>): AgentContext =
         context.copy(
             sessionId = "session",
             history = history,
+            inputMessageId = requestMessageId,
             lastInputTokens = 120_000
         )
+
+    private fun toolHistoryContext(history: List<AgentMessage>): AgentContext =
+        context.copy(history = history, inputMessageId = requestMessageId)
+
+    private fun appendedRequest(history: List<AgentMessage>): List<AgentMessage> =
+        history + AgentMessage.UserMessage(id = requestMessageId, content = "request")
 
     private fun toolPairHistory(): List<AgentMessage> {
         val toolCall = ToolCall("call-1", "readFile", emptyMap())
@@ -495,7 +504,7 @@ class StatefulAgentWorkflowTest {
         assertEquals("input_budget_exceeded", failed.reasonCode)
         assertTrue(failed.error.orEmpty().contains("forced summary failed"))
         assertEquals(listOf(false, true), forceCalls)
-        assertEquals(history, receivedMessages.last())
+        assertEquals(appendedRequest(history), receivedMessages.last())
         assertToolPairComplete(receivedMessages.last())
         assertEquals(
             listOf("threshold summary failed", "forced summary failed"),
@@ -536,11 +545,11 @@ class StatefulAgentWorkflowTest {
             flowOf(AIStreamChunk.Final(AIResponse("done")))
         )
 
-        val events = collectEvents()
+        val events = collectEvents(toolHistoryContext(original))
 
         assertEquals(1, forceCalls.count { it })
         assertEquals(2, modelRequests.size)
-        assertEquals(original, modelRequests.first())
+        assertEquals(appendedRequest(original), modelRequests.first())
         assertEquals(compacted, modelRequests.last())
         assertTrue(events.none { it is AgentEvent.Failed })
     }
@@ -571,14 +580,14 @@ class StatefulAgentWorkflowTest {
             )
         )
 
-        val events = collectEvents()
+        val events = collectEvents(toolHistoryContext(original))
         val failed = events.filterIsInstance<AgentEvent.Failed>().single()
 
         assertEquals("model_context_window_exceeded", failed.reasonCode)
         assertTrue(failed.error.orEmpty().contains("overflow summary failed"))
         assertTrue(failed.error.orEmpty().contains("input tokens exceed window"))
         assertEquals(1, modelRequests.size)
-        assertEquals(original, receivedMessages.last())
+        assertEquals(appendedRequest(original), receivedMessages.last())
         assertToolPairComplete(receivedMessages.last())
     }
 
@@ -599,13 +608,13 @@ class StatefulAgentWorkflowTest {
             provider.completeStream(any(), any(), any(), any(), any())
         } returns flow { throw RuntimeException("context_length_exceeded") }
 
-        val events = collectEvents()
+        val events = collectEvents(toolHistoryContext(original))
         val failed = events.filterIsInstance<AgentEvent.Failed>().single()
 
         assertEquals("model_context_window_exceeded", failed.reasonCode)
         assertTrue(failed.error.orEmpty().contains("context_length_exceeded"))
         assertTrue(failed.error.orEmpty().contains("exception summary failed"))
-        assertEquals(original, receivedMessages.last())
+        assertEquals(appendedRequest(original), receivedMessages.last())
         assertToolPairComplete(receivedMessages.last())
         io.mockk.coVerify(exactly = 1) {
             provider.completeStream(any(), any(), any(), any(), any())
