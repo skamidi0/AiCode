@@ -282,6 +282,8 @@ class AIAgentViewModel @Inject constructor(
 
     private val _messageLimit = MutableStateFlow<Map<String, Int>>(emptyMap())
     private val defaultLimit = 30
+    /** 单会话聊天页允许载入的最大消息条数，避免跳转到早期消息时整页读入内存。 */
+    private val maxMessageLimit = ChatHistoryPagination.MAX_MESSAGE_LIMIT
     private val loadedMessageLimits = mutableMapOf<String, Int>()
 
     /** 聊天记录搜索：命中条数上限、输入防抖、片段上下文宽度、定位时预留的分页余量。 */
@@ -461,10 +463,12 @@ class AIAgentViewModel @Inject constructor(
         val state = messagesState.value
         if (state.sessionId != sid || !state.loaded || !state.hasMore) return
         val currentLimit = _messageLimit.value[sid] ?: defaultLimit
+        if (currentLimit >= maxMessageLimit) return
         if (loadedMessageLimits[sid] != currentLimit) return
         // 按当前上限的一定比例递增：一轮长过程折叠后可见项很少，定步长 30 条要连续补载很多次才能翻过它。
         // 单次步长封顶 90：每次补载都要重查、重转换并重建列表，步长随上限无界增长会让单次卡顿越来越长。
-        _messageLimit.value = _messageLimit.value + (sid to (currentLimit + (currentLimit / 2).coerceIn(30, 90)))
+        val nextLimit = ChatHistoryPagination.nextLoadLimit(currentLimit)
+        _messageLimit.value = _messageLimit.value + (sid to nextLimit)
     }
 
     /** 容器初始化实时进度（解压/部署/装包），AI 页底部气泡展示。 */
@@ -624,8 +628,9 @@ class AIAgentViewModel @Inject constructor(
                     agentMessageDao.countMessagesFromTimestamp(hit.sessionId, timestamp)
                 } + messageLimitMargin
                 val current = _messageLimit.value[hit.sessionId] ?: defaultLimit
-                if (needed > current) {
-                    _messageLimit.value = _messageLimit.value + (hit.sessionId to needed)
+                val target = ChatHistoryPagination.locateLimit(needed, current)
+                if (target > current) {
+                    _messageLimit.value = _messageLimit.value + (hit.sessionId to target)
                 }
             }
             _pendingScrollMessage.value = hit.sessionId to hit.messageId
@@ -647,8 +652,9 @@ class AIAgentViewModel @Inject constructor(
                 agentMessageDao.countMessagesFromTimestamp(sid, timestamp)
             } + messageLimitMargin
             val current = _messageLimit.value[sid] ?: defaultLimit
-            if (needed > current) {
-                _messageLimit.value = _messageLimit.value + (sid to needed)
+            val target = ChatHistoryPagination.locateLimit(needed, current)
+            if (target > current) {
+                _messageLimit.value = _messageLimit.value + (sid to target)
             }
             _pendingScrollMessage.value = sid to messageId
         }
@@ -1618,7 +1624,7 @@ class AIAgentViewModel @Inject constructor(
                             .map { entity -> entity.toUIMessage() }
                             .toList(),
                         loaded = true,
-                        hasMore = list.size >= limit,
+                        hasMore = list.size >= limit && limit < maxMessageLimit,
                         isLoadingMore = false,
                         limit = limit
                     )
@@ -2863,4 +2869,22 @@ internal fun resolveStartupSessionId(
     startupSessionMode == StartupSessionMode.RECENT_SESSION -> savedSessionId ?: recentSessionId
     emptyRecentSessionId != null -> emptyRecentSessionId
     else -> null
+}
+
+/** 聊天页分页上限与定位加载量的纯函数收敛，供 ViewModel 与回归测试共用。 */
+internal object ChatHistoryPagination {
+    const val MAX_MESSAGE_LIMIT = 1500
+
+    fun nextLoadLimit(currentLimit: Int): Int {
+        if (currentLimit >= MAX_MESSAGE_LIMIT) return MAX_MESSAGE_LIMIT
+        val increment = (currentLimit / 2).coerceIn(30, 90)
+        return (currentLimit + increment).coerceAtMost(MAX_MESSAGE_LIMIT)
+    }
+
+    fun locateLimit(needed: Int, currentLimit: Int): Int =
+        if (needed <= currentLimit) {
+            currentLimit
+        } else {
+            needed.coerceAtMost(MAX_MESSAGE_LIMIT)
+        }
 }
