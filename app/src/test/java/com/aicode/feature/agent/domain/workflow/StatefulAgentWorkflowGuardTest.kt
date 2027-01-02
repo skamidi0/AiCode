@@ -236,8 +236,14 @@ class StatefulAgentWorkflowGuardTest {
         coEvery {
             compactor.compactIfNeeded(any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
         } coAnswers {
-            forceCalls += arg<Boolean>(3)
-            CompactionResult(compactedHistory, compacted = true)
+            val messages = arg<List<AgentMessage>>(0)
+            val force = arg<Boolean>(3)
+            forceCalls += force
+            if (force) {
+                CompactionResult(compactedHistory, compacted = true)
+            } else {
+                CompactionResult(messages, compacted = false)
+            }
         }
         every {
             provider.completeStream(any(), capture(modelRequests), any(), any(), any())
@@ -250,9 +256,17 @@ class StatefulAgentWorkflowGuardTest {
         val failed = events.filterIsInstance<AgentEvent.Failed>()
 
         assertTrue(failed.isEmpty())
-        assertEquals(listOf(true), forceCalls)
+        assertEquals(true, forceCalls.first())
+        assertTrue(forceCalls.drop(1).none { it })
         assertEquals(2, modelRequests.size)
         assertEquals(compactedHistory, modelRequests.first())
+
+        val secondRequest = modelRequests.last()
+        val toolResultIndex = secondRequest.indexOfLast { it is AgentMessage.ToolResultMessage }
+        assertTrue(toolResultIndex > 0)
+        val toolResult = secondRequest[toolResultIndex] as AgentMessage.ToolResultMessage
+        val precedingAssistant = secondRequest[toolResultIndex - 1] as AgentMessage.AssistantMessage
+        assertTrue(precedingAssistant.toolCalls.any { it.id == toolResult.id })
         assertTrue(events.any { it is AgentEvent.Completed })
 
         // 250_000 字符历史 + 本次 "request" 用户消息；字符数仍作为审计快照落库。
