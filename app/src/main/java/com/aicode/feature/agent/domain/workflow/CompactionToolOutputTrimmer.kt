@@ -35,7 +35,7 @@ internal object CompactionToolOutputTrimmer {
         """(?i)(?:exit(?:\s+code|status)?|return\s+code|退出码)\s*[:=]?\s*(-?\d+)"""
     )
     private val pathRegex = Regex(
-        """(?:^|\s)([A-Za-z]:[\\/][^\s"',;<>|]+|/[^\s"',;<>|]+)"""
+        """(?:^|[\s=:("'])([A-Za-z]:[\\/][^\s"',;<>|]+|/[^\s"',;<>|]+)"""
     )
     private val errorRegex = Regex(
         """(?i)(error|failed|failure|exception|panic|fatal|denied|timeout|timed out|""" +
@@ -185,8 +185,11 @@ internal object CompactionToolOutputTrimmer {
             for ((key, element) in obj) {
                 if (key in jsonSignalKeys && element is JsonPrimitive) {
                     val value = element.content.take(MAX_SIGNAL_LINE_CHARS)
-                    if (!head.contains(value) && !tail.contains(value)) {
-                        result.add("$key=$value")
+                    val formatted = "$key=$value"
+                    // JSON in the retained head may use `"key":"value"` syntax rather than the
+                    // normalized `key=value` signal form. Deduplicate only the normalized form.
+                    if (!head.contains(formatted) && !tail.contains(formatted)) {
+                        result.add(formatted)
                     }
                 }
                 if (element is JsonObject) visit(element, depth + 1)
