@@ -251,6 +251,25 @@ class ContextCompactorTest {
     }
 
     @Test
+    fun compactionKeepsCurrentRequestAndCommitsSummary() = runTest {
+        prepare()
+        every { persistence.nextTimestamp() } returnsMany listOf(300L, 301L)
+        coEvery { dao.getMessagesBySessionOnce("session") } returns listOf(
+            AgentMessageEntity(id = "old", sessionId = "session", role = "USER", content = "history", timestamp = 50),
+            AgentMessageEntity(id = "answer", sessionId = "session", role = "ASSISTANT", content = "done", timestamp = 200),
+            AgentMessageEntity(id = "goal", sessionId = "session", role = "USER", content = "continue the task", timestamp = 100)
+        )
+        val original = history()
+
+        val result = compactor.compactIfNeeded(original, provider, sessionId = "session", force = true)
+
+        assertTrue(result.compacted)
+        assertSame(original.last(), result.messages.last())
+        coVerify(exactly = 1) { dao.commitCompaction(any(), any(), any(), any()) }
+        coVerify(exactly = 1) { persistence.invalidateHistory("session") }
+    }
+
+    @Test
     fun adjustedEmptyHeadFailsWithoutCallingModel() = runTest {
         prepare()
         val original = listOf(
