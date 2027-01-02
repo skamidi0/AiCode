@@ -388,42 +388,49 @@ object DexForgeFridaEngine {
         ).output
     }
 
-    private suspend fun firstExisting(paths: List<String>): String {
-        paths.forEach { path ->
-            val result = PrivilegedCommandGuard.runShell(
-                action = "FridaBinary",
-                command = "[ -e ${quote(path)} ] && echo YES",
-                timeoutMs = 8_000L,
-                description = "检查 Frida 二进制路径是否存在"
-            )
-            if (result.output.contains("YES")) return path
+    internal fun firstExisting(paths: List<String>): String {
+        paths.forEach { rawPath ->
+            val path = rawPath.trim()
+            if (path.isBlank() || !File(path).isAbsolute) return@forEach
+            val normalized = runCatching { File(path).absolutePath }.getOrNull().orEmpty()
+            if (normalized.isBlank()) return@forEach
+            val exists = runCatching { File(normalized).exists() }.getOrDefault(false)
+            if (exists) return normalized
         }
         return ""
     }
 
-    private suspend fun discoverInstalledBinaries(): Map<String, String> = withContext(Dispatchers.IO) {
-        val command = buildString {
-            append("for d in /data/data/*/files/usr/bin; do ")
-            append("[ -d \"\$d\" ] || continue; ")
-            append("for n in frida-server frida frida-inject python3; do p=\"\$d/\$n\"; [ -e \"\$p\" ] && echo \"\$n \$p\"; done; done; ")
-            append("for f in /data/local/tmp/frida-server* /data/local/tmp/re.frida.server* /data/local/tmp/frida-inject* /data/local/tmp/frida; do ")
-            append("[ -e \"\$f\" ] || continue; case \"\$f\" in *frida-server*|*re.frida.server*) echo \"frida-server \$f\";; *frida-inject*) echo \"frida-inject \$f\";; *) echo \"frida \$f\";; esac; done")
-        }
-        PrivilegedCommandGuard.runShell(
-            action = "FridaDiscover",
-            command = command,
-            timeoutMs = 10_000L,
-            description = "枚举已安装的 Frida 二进制"
-        ).output.lineSequence()
-            .mapNotNull { line ->
-                val parts = line.trim().split(Regex("\\s+"), limit = 2)
-                if (parts.size == 2) parts[0] to parts[1] else null
+    internal fun discoverInstalledBinaries(): Map<String, String> {
+        val discovered = linkedMapOf<String, String>()
+        val dataRoots = runCatching { File("/data/data").listFiles() }.getOrNull().orEmpty()
+        dataRoots.forEach { packageDir ->
+            val binDir = File(packageDir, "files/usr/bin")
+            if (!binDir.isDirectory) return@forEach
+            listOf("frida-server", "frida", "frida-inject", "python3").forEach { name ->
+                val binary = File(binDir, name)
+                if (binary.exists()) {
+                    discovered.putIfAbsent(name, binary.absolutePath)
+                }
             }
-            .toMap()
+        }
+
+        val tmpFiles = runCatching { File("/data/local/tmp").listFiles() }.getOrNull().orEmpty()
+        tmpFiles.forEach { file ->
+            if (!file.exists()) return@forEach
+            val name = file.name
+            val kind = when {
+                name.contains("frida-server") || name.startsWith("re.frida.server") -> "frida-server"
+                name.contains("frida-inject") -> "frida-inject"
+                name == "frida" -> "frida"
+                else -> return@forEach
+            }
+            discovered.putIfAbsent(kind, file.absolutePath)
+        }
+        return discovered
     }
 
     private suspend fun versionOf(path: String): String {
-        if (path.isBlank()) return ""
+        if (path.isBlank() || !File(path).exists()) return ""
         val output = PrivilegedCommandGuard.runShell(
             action = "FridaVersion",
             command = "${quote(path)} --version 2>/dev/null",
@@ -454,7 +461,7 @@ object DexForgeFridaEngine {
     }
 
     private suspend fun fridaPythonVersion(pythonPath: String): String {
-        if (pythonPath.isBlank()) return ""
+        if (pythonPath.isBlank() || !File(pythonPath).exists()) return ""
         val code = "import frida; print(getattr(frida, '__version__', ''))"
         val output = PrivilegedCommandGuard.runShell(
             action = "FridaPython",

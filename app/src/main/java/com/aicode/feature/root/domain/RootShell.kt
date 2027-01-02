@@ -5,6 +5,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /** 设备 root 状态探测结果。 */
@@ -32,6 +33,8 @@ data class RootRunResult(
 object RootShell {
 
     private const val DETECT_TIMEOUT_MS = 6_000L
+    const val ROOT_UNAVAILABLE_EXIT_CODE = -127
+    const val ROOT_UNAVAILABLE_MARKER = "ROOT_UNAVAILABLE"
 
     @Volatile
     private var cachedStatus: RootDeviceStatus? = null
@@ -91,10 +94,23 @@ object RootShell {
     }
 
     /** 以 uid 0 执行命令，合并 stdout/stderr，超时强杀。 */
-    suspend fun run(command: String, timeoutMs: Long): RootRunResult = withContext(Dispatchers.IO) {
-        val process = ProcessBuilder("su", "-c", command)
-            .redirectErrorStream(true)
-            .start()
+    suspend fun run(command: String, timeoutMs: Long): RootRunResult =
+        executeRootCommand(command, timeoutMs)
+
+    internal suspend fun executeRootCommand(
+        command: String,
+        timeoutMs: Long,
+        processStarter: () -> Process = { startSuProcess(command) }
+    ): RootRunResult = withContext(Dispatchers.IO) {
+        val process = try {
+            processStarter()
+        } catch (e: IOException) {
+            return@withContext RootRunResult(
+                output = "$ROOT_UNAVAILABLE_MARKER: su not found or process could not start: ${e.message.orEmpty()}",
+                exitCode = ROOT_UNAVAILABLE_EXIT_CODE
+            )
+        }
+
         val output = StringBuilder()
         try {
             coroutineScope {
@@ -126,4 +142,9 @@ object RootShell {
             runCatching { process.destroyForcibly() }
         }
     }
+
+    private fun startSuProcess(command: String): Process =
+        ProcessBuilder("su", "-c", command)
+            .redirectErrorStream(true)
+            .start()
 }
