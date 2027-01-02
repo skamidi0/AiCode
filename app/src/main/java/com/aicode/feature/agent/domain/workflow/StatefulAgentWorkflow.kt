@@ -688,7 +688,7 @@ class StatefulAgentWorkflow @Inject constructor(
         }
         return "运行预算超限：历史消息字符数已达 $stateChars，本地安全裁剪/语义压缩/全量归档后仍无法降到安全范围" +
             "（错误码 ${StopReason.BUDGET_STATE_HARD_LIMIT_CODE}，原因=$reason）。" +
-            "$beforeAfter分类字符数：$categoryText。" +
+            "${beforeAfter}分类字符数：$categoryText。" +
             "$backupHint 可从归档路径导出/恢复，或备份当前会话后新建会话继续；" +
             "若当前轮已有写操作/文件修改/推送在途，不会被中断，待其确认后再恢复。"
     }
@@ -1046,6 +1046,9 @@ class StatefulAgentWorkflow @Inject constructor(
                                 )
                                 if (estimateStateChars(state.messages) <= stateBudgetSoftChars) {
                                     budgetRecovered = true
+                                } else {
+                                    // 压缩已执行但没有把状态降到安全线，本轮及后续请求不再重复语义压缩。
+                                    compactionAttemptFailed = true
                                 }
                             } else {
                                 compactionAttemptFailed = true
@@ -1089,7 +1092,7 @@ class StatefulAgentWorkflow @Inject constructor(
                             }
                         }
 
-                        if (budgetExceeded != null && !budgetRecovered) {
+                        if (budgetExceeded != null && !budgetRecovered && terminalBudgetCode == null) {
                             when {
                                 // 可自动压缩：无在途不可逆副作用、本轮尚未裁剪、备份 sink 可用。
                                 isStateSizeViolation &&
@@ -1122,8 +1125,17 @@ class StatefulAgentWorkflow @Inject constructor(
                                                 reason = trimOutcome.reason,
                                                 backupDir = trimOutcome.backupDir,
                                                 metrics = trimOutcome.metrics,
-                                                beforeChars = trimOutcome.beforeModelChars
+                                                beforeChars = trimOutcome.beforeModelChars,
+                                                fullArchive = trimOutcome.fullArchive
                                             )
+                                        }
+                                        is StateBudgetGuard.BudgetTrimResult.FullArchiveCompacted -> {
+                                            budgetLocalTrimAttempted = true
+                                            budgetRecovered = true
+                                            state = state.copy(messages = trimOutcome.messages)
+                                            lastBudgetMetrics = StateBudgetGuard.metrics(trimOutcome.messages)
+                                            lastBudgetBeforeChars = trimOutcome.beforeModelChars
+                                            lastFullStateArchive = trimOutcome.archive
                                         }
                                         is StateBudgetGuard.BudgetTrimResult.AlreadyWithin -> {
                                             terminalBudgetCode = StopReason.BUDGET_EXCEEDED_CODE
