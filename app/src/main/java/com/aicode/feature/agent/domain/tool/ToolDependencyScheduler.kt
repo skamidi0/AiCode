@@ -53,6 +53,8 @@ class ToolDependencyScheduler(
         val chains = mutableListOf<MutableList<ScheduledEntry>>()
         val parallelEntries = mutableListOf<ScheduledEntry>()
         val chainByRef = mutableMapOf<String, Int>()
+        // 单个写操作在确认没有其他写冲突前先留在并行组；后续同资源读者需要把它迁入写链。
+        val parallelWriteByRef = mutableMapOf<String, ScheduledEntry>()
 
         // 写资源引用计数：判断该资源上是否存在写-写冲突（计数 > 1 才需要串行链）。
         val writeRefCount = entries.flatMap { it.writes }.groupingBy { it }.eachCount()
@@ -73,6 +75,7 @@ class ToolDependencyScheduler(
                     if (!conflicting) {
                         // 写资源与其他写调用不重叠：独立写调用仍可并行，不强制串行。
                         parallelEntries.add(entry)
+                        entry.writes.forEach { parallelWriteByRef[it] = entry }
                     } else {
                         val sharedChain = entry.writes.firstNotNullOfOrNull { chainByRef[it] }
                         if (sharedChain != null) {
@@ -90,8 +93,23 @@ class ToolDependencyScheduler(
                     if (sharedChain != null) {
                         // 读者与写链共享资源：排在写链之后。
                         chains[sharedChain].add(entry)
+                        entry.reads.forEach { chainByRef[it] = sharedChain }
                     } else {
-                        parallelEntries.add(entry)
+                        val priorParallelWrite = entry.reads.firstNotNullOfOrNull {
+                            parallelWriteByRef[it]
+                        }
+                        if (priorParallelWrite != null) {
+                            // 写时只有一个写者，调度器先把它放在并行组；出现后续读者后，
+                            // 将该写者提升为写链首元素，保证读不会先于写完成。
+                            parallelEntries.remove(priorParallelWrite)
+                            priorParallelWrite.writes.forEach(parallelWriteByRef::remove)
+                            val newIndex = chains.size
+                            chains.add(mutableListOf(priorParallelWrite, entry))
+                            (priorParallelWrite.writes + entry.reads).distinct()
+                                .forEach { chainByRef[it] = newIndex }
+                        } else {
+                            parallelEntries.add(entry)
+                        }
                     }
                 }
             }

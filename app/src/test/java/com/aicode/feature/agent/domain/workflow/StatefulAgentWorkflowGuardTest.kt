@@ -65,7 +65,10 @@ class StatefulAgentWorkflowGuardTest {
     private val eventInjector = mockk<com.aicode.feature.agent.domain.notification.AgentEventInjector>(relaxed = true)
     private val workflow = buildWorkflow()
 
-    private fun buildWorkflow(clock: WorkflowClock = WorkflowClock.SystemDefault): StatefulAgentWorkflow =
+    private fun buildWorkflow(
+        clock: WorkflowClock = WorkflowClock.SystemDefault,
+        maxStateChars: Int = 200_000,
+    ): StatefulAgentWorkflow =
         StatefulAgentWorkflow(
             toolRegistry = tools,
             aiProviderRepository = providers,
@@ -93,7 +96,8 @@ class StatefulAgentWorkflowGuardTest {
             auditPersistence = auditPersistence,
             appContext = mockk(relaxed = true),
             modelCostCalculator = mockk(relaxed = true),
-            clock = clock
+            clock = clock,
+            maxStateChars = maxStateChars
         )
 
     @Before
@@ -124,9 +128,13 @@ class StatefulAgentWorkflowGuardTest {
         unmockkStatic(SystemClock::class)
     }
 
-    private suspend fun collectEvents(runContext: AgentContext = context): List<AgentEvent> {
+    private suspend fun collectEvents(
+        runContext: AgentContext = context,
+        testWorkflow: StatefulAgentWorkflow = workflow,
+        @Suppress("UNUSED_PARAMETER") extraDiagnostics: () -> String = { "" }
+    ): List<AgentEvent> {
         val events = mutableListOf<AgentEvent>()
-        workflow.executeEvents("request", runContext, emptyList()).collect { event ->
+        testWorkflow.executeEvents("request", runContext, emptyList()).collect { event ->
             events.add(event)
             when (event) {
                 is AgentEvent.AssistantText -> event.persisted?.complete(Unit)
@@ -142,18 +150,36 @@ class StatefulAgentWorkflowGuardTest {
     @Test
     fun repeatedIdenticalToolCallsTerminateWithNoProgressCode() = runTest {
         val toolCall = ToolCall("call", "readFile", emptyMap())
-        every { provider.completeStream(any(), any(), any(), any()) } returns flowOf(
+        coEvery { metadata.resolve(any(), any(), any()) } returns
+            ModelMetadata(id = "model", contextTokens = 10_000_000)
+        val noProgressWorkflow = buildWorkflow(
+            clock = WorkflowClock.SystemDefault,
+            maxStateChars = 10_000_000
+        )
+        every { provider.completeStream(any(), any(), any(), any(), any()) } returns flowOf(
             AIStreamChunk.Final(AIResponse("", toolCalls = listOf(toolCall)))
         )
+        val auditRecords = mutableListOf<AgentContinuationRecordEntity>()
+        coEvery { auditPersistence.persistContinuationRecord(any()) } answers {
+            auditRecords += firstArg<AgentContinuationRecordEntity>()
+        }
 
-        val events = collectEvents(context.copy(sessionId = "session"))
+        val events = collectEvents(
+            runContext = context.copy(sessionId = "session"),
+            testWorkflow = noProgressWorkflow,
+            extraDiagnostics = {
+                "audits=${auditRecords.map {
+                    "iteration=${it.iteration}, reason=${it.reasonCode}, terminal=${it.terminalReasonCode}, budget=${it.budgetSnapshotJson}"
+                }}"
+            }
+        )
         val failed = events.filterIsInstance<AgentEvent.Failed>()
 
         assertEquals(1, failed.size)
         assertEquals(StopReason.NO_PROGRESS_CODE, failed.single().reasonCode)
     }
 
-    // ---- 场景 7：预算护栏（token 口径 + 状态大小口径） ----
+    // ---- 场景 7：硬预算护栏（token 口径）；状态字符仅触发压缩/审计 ----
 
     @Test
     fun cumulativeTokenOverflowTerminatesWithBudgetExceededCodeAndSnapshotRecord() = runTest {
@@ -191,17 +217,37 @@ class StatefulAgentWorkflowGuardTest {
     }
 
     @Test
-    fun oversizedStateHistoryTerminatesWithBudgetExceededCodeAndStateCharsSnapshot() = runTest {
+    fun oversizedStateHistoryTriggersCompactionAndContinuesWithStateCharsAudit() = runTest {
         val persisted = mutableListOf<AgentContinuationRecordEntity>()
         coEvery { auditPersistence.persistContinuationRecord(any()) } answers {
             persisted.add(firstArg())
         }
 
         val longHistory = listOf(
-            AgentMessage.UserMessage(content = "x".repeat(250_000))
+            AgentMessage.UserMessage(content = "a".repeat(250_000))
+        )
+        val compactedHistory = listOf(
+            AgentMessage.UserMessage(id = "marker", content = com.aicode.feature.agent.domain.model.CONTEXT_COMPACTION_MARKER),
+            AgentMessage.AssistantMessage(id = "summary", content = "summary")
         )
         val toolCall = ToolCall("call", "readFile", emptyMap())
-        every { provider.completeStream(any(), any(), any(), any()) } returnsMany listOf(
+        val forceCalls = mutableListOf<Boolean>()
+        val modelRequests = mutableListOf<List<AgentMessage>>()
+        coEvery {
+            compactor.compactIfNeeded(any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+        } coAnswers {
+            val messages = arg<List<AgentMessage>>(0)
+            val force = arg<Boolean>(3)
+            forceCalls += force
+            if (force) {
+                CompactionResult(compactedHistory, compacted = true)
+            } else {
+                CompactionResult(messages, compacted = false)
+            }
+        }
+        every {
+            provider.completeStream(any(), capture(modelRequests), any(), any(), any())
+        } returnsMany listOf(
             flowOf(AIStreamChunk.Final(AIResponse("working", toolCalls = listOf(toolCall)))),
             flowOf(AIStreamChunk.Final(AIResponse("done")))
         )
@@ -209,12 +255,59 @@ class StatefulAgentWorkflowGuardTest {
         val events = collectEvents(context.copy(sessionId = "session", history = longHistory))
         val failed = events.filterIsInstance<AgentEvent.Failed>()
 
-        assertEquals(1, failed.size)
-        assertEquals(StopReason.BUDGET_EXCEEDED_CODE, failed.single().reasonCode)
+        assertTrue(failed.isEmpty())
+        assertEquals(true, forceCalls.first())
+        assertTrue(forceCalls.drop(1).none { it })
+        assertEquals(2, modelRequests.size)
+        assertEquals(compactedHistory, modelRequests.first())
 
-        val terminal = persisted.lastOrNull { it.terminalReasonCode == StopReason.BUDGET_EXCEEDED_CODE }
-        assertNotNull(terminal)
-        assertTrue(terminal!!.budgetSnapshotJson!!.contains("stateChars"))
+        val secondRequest = modelRequests.last()
+        val toolResultIndex = secondRequest.indexOfLast { it is AgentMessage.ToolResultMessage }
+        assertTrue(toolResultIndex > 0)
+        val toolResult = secondRequest[toolResultIndex] as AgentMessage.ToolResultMessage
+        val precedingAssistant = secondRequest[toolResultIndex - 1] as AgentMessage.AssistantMessage
+        assertTrue(precedingAssistant.toolCalls.any { it.id == toolResult.id })
+        assertTrue(events.any { it is AgentEvent.Completed })
+
+        // 250_000 字符历史 + 本次 "request" 用户消息；字符数仍作为审计快照落库。
+        assertTrue(
+            persisted.any {
+                it.budgetSnapshotJson?.contains("\"stateChars\":250007") == true
+            }
+        )
+        assertTrue(
+            persisted.none {
+                it.terminalReasonCode == StopReason.BUDGET_EXCEEDED_CODE
+            }
+        )
+    }
+
+    @Test
+    fun oversizedStateHistoryCompactionFailureContinuesWhenTokenBudgetAllows() = runTest {
+        val longHistory = listOf(
+            AgentMessage.UserMessage(content = "a".repeat(250_000))
+        )
+        val forceCalls = mutableListOf<Boolean>()
+        val modelRequests = mutableListOf<List<AgentMessage>>()
+        coEvery {
+            compactor.compactIfNeeded(any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+        } coAnswers {
+            forceCalls += arg<Boolean>(3)
+            val messages = arg<List<AgentMessage>>(0)
+            val onEvent = arg<suspend (AgentEvent) -> Unit>(8)
+            onEvent(AgentEvent.CompactionFailed("state summary unavailable"))
+            CompactionResult(messages, compacted = false)
+        }
+        every {
+            provider.completeStream(any(), capture(modelRequests), any(), any(), any())
+        } returns flowOf(AIStreamChunk.Final(AIResponse("done")))
+
+        val events = collectEvents(context.copy(sessionId = "session", history = longHistory))
+
+        assertEquals(listOf(true), forceCalls)
+        assertEquals(1, modelRequests.size)
+        assertTrue(events.any { it is AgentEvent.CompactionFailed })
+        assertTrue(events.none { it is AgentEvent.Failed })
     }
 
     // ---- §4-5：运行时长超限 → BUDGET_EXCEEDED（注入可控时钟推进超过 MAX_RUN_DURATION_MS） ----

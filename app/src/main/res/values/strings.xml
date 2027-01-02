@@ -79,7 +79,7 @@
     <string name="tool_output_unsaved_hint">完整内容保存失败；当前仅保留开头和结尾，可缩小输出范围后重试。</string>
     <string name="tool_output_omitted">\n\n[已省略中间 %1$d 个字符。%2$s]\n\n</string>
     <string name="chat_context_usage_estimated">预计占可用输入预算 %1$d%%</string>
-    <string name="agent_input_budget_exceeded">上下文超过当前模型的可用输入预算，请缩短输入或减少工具定义。</string>
+    <string name="agent_input_budget_exceeded">上下文超过当前模型的可用输入预算，自动压缩未能降到限制内。可使用 /compress 手动压缩、新建会话，或从会话菜单导出会话记录。</string>
 
     <!-- 设置页菜单标题 -->
     <string name="settings_title">设置</string>
@@ -626,7 +626,7 @@
     <string name="agent_stopped_by_user">已被用户停止</string>
     <string name="agent_tool_executing">%1$s 执行中…</string>
     <string name="agent_stop_refusal">模型基于内容安全策略拒绝了本次回答。</string>
-    <string name="agent_stop_context_exceeded">本次输入超出模型上下文窗口，请先压缩上下文或新建会话。</string>    <string name="agent_context_no_compaction">当前上下文无需压缩（消息过少）</string>
+    <string name="agent_stop_context_exceeded">本次输入超出模型上下文窗口，自动压缩未能恢复。可使用 /compress 手动压缩、新建会话，或从会话菜单导出会话记录。</string>    <string name="agent_context_no_compaction">当前上下文无需压缩（消息过少）</string>
     <string name="agent_compaction_failed">压缩失败：%1$s</string>
     <string name="agent_model_not_selected">未选择</string>
     <!-- About -->

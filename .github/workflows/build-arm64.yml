@@ -90,22 +90,10 @@ jobs:
           path: app/build/outputs/apk/armsolo/${{ env.BUILD_VARIANT }}/*.apk
           retention-days: 14
 
-      # 一期 smali 补丁导出闭环的 JVM 单测（仅 debug 快速迭代；R8 变体不重复跑）。
-      # APK 已在上一步上传，单测失败不影响已产出的安装包，只让本次运行标红并留报告。
-      - name: Smali patch unit tests
+      # APK 已在上一步上传；debug 包的 JVM 单测在出包后执行，失败仍让本次运行标红并保留报告。
+      - name: Run arm64 debug unit tests
         if: env.BUILD_VARIANT == 'debug'
-        run: |
-          # 两个在本 fork base 上即编译不过、与 smali 改动无关的遗留测试：
-          # ToolPermissionPolicyEngineTest 引用的 RootSettings/RootSettingsRepository 已移除；
-          # StatefulAgentWorkflowTest 的 StreamAccumulator 构造器已漂移（缺 emit/WorkflowClock）。
-          # 仅在本 runner 临时移出测试源集，不删除、不提交、不改写；修复遗留测试另行立项。
-          mkdir -p /tmp/smali-ci-excluded-tests
-          mv app/src/test/java/com/aicode/feature/agent/domain/permission/ToolPermissionPolicyEngineTest.kt \
-             app/src/test/java/com/aicode/feature/agent/domain/workflow/StatefulAgentWorkflowTest.kt \
-             /tmp/smali-ci-excluded-tests/
-          ./gradlew :app:testArmsoloDebugUnitTest \
-            --tests "com.aicode.feature.smali*" \
-            --console=plain
+        run: ./gradlew :app:testArmsoloDebugUnitTest --console=plain
 
       - name: Upload smali unit test reports
         if: always()

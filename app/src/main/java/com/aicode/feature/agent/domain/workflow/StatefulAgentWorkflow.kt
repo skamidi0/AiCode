@@ -141,7 +141,10 @@ class StatefulAgentWorkflow @Inject constructor(
     private val auditPersistence: AgentAuditPersistenceUseCase,
     @param:ApplicationContext private val appContext: Context,
     private val modelCostCalculator: ModelCostCalculator? = null,
-    private val clock: WorkflowClock = WorkflowClock.SystemDefault
+    private val clock: WorkflowClock = WorkflowClock.SystemDefault,
+    // 仅用于确定性测试夹具；生产默认值与 G7 阈值保持一致，不提供用户配置入口。
+    private val maxStateChars: Int = MAX_STATE_CHARS,
+    private val maxWorkflowTurns: Int = MAX_WORKFLOW_TURNS
 ) : AgentWorkflow {
 
     private companion object {
@@ -155,12 +158,12 @@ class StatefulAgentWorkflow @Inject constructor(
         /** 连续多少轮没有新事实 / 新动作 / 新证据即终止；达到后终止码为 NO_PROGRESS。 */
         const val MAX_NO_PROGRESS_TURNS = 3
 
-        // ---- G7 预算护栏（既有 token / 上下文压缩阈值与 Goal 预算之外，只补时间、状态大小、副作用风险口径） ----
+        // ---- G7 硬预算护栏（时长、累计 token、在途副作用）；状态字符仅作为压缩/审计软信号 ----
         /** 单次运行最大时长（毫秒）：默认 10 分钟。 */
         const val MAX_RUN_DURATION_MS = 10L * 60L * 1_000L
         /** 累计输入 + 输出 token 上限（保守默认，防止失控循环耗尽额度）。 */
         const val MAX_CUMULATIVE_TOKENS = 2_000_000
-        /** 状态大小上限：历史消息文本估算字符数。 */
+        /** 状态字符软阈值：超过后优先触发上下文压缩并记录审计，不再直接终止运行。 */
         const val MAX_STATE_CHARS = 200_000
         /** 在途不可逆副作用数量上限。 */
         const val MAX_PENDING_IRREVERSIBLE = 8
@@ -171,6 +174,8 @@ class StatefulAgentWorkflow @Inject constructor(
         const val COMMIT_GENERATOR_FILE = "agent/commit-generator.md"
         /** 模式提醒提示词：复用 prompts 目录文件（用户可自定义覆盖），切换时随消息注入而非进 system。 */
         const val MODE_REMINDER_PLAN_FILE = "agent/plan-mode.md"
+        const val INPUT_BUDGET_EXCEEDED_CODE = "input_budget_exceeded"
+        const val MODEL_CONTEXT_WINDOW_EXCEEDED_CODE = "model_context_window_exceeded"
         const val MODE_REMINDER_AUTO_FILE = "agent/auto-mode.md"
         const val MODE_REMINDER_EXPERT_FILE = "agent/expert-mode.md"
         val LEADING_COMMENT = Regex("(?s)^\\s*<!--.*?-->\\s*")
@@ -440,12 +445,12 @@ class StatefulAgentWorkflow @Inject constructor(
                     } else {
                         newState = newState.copy(isFinished = true)
                     }
-                } else if (nextIterations > MAX_WORKFLOW_TURNS) {
+                } else if (nextIterations > maxWorkflowTurns) {
                     // 轮次护栏：模型持续返回工具调用且超过上限，判定为循环失控，终止本轮运行。
                     // 与可恢复的工具错误不同——这是循环本身无法继续的 fatal 终止，携带停止原因供 UI 展示。
                     newState = newState.copy(
                         isFinished = true,
-                        error = "已达到工具循环轮次上限（$MAX_WORKFLOW_TURNS 轮），流程已停止。",
+                        error = "已达到工具循环轮次上限（$maxWorkflowTurns 轮），流程已停止。",
                         errorCode = StopReason.MAX_TURNS_CODE
                     )
                 } else {
@@ -455,6 +460,14 @@ class StatefulAgentWorkflow @Inject constructor(
                     // G3：本轮模型产生了新工具动作；与上一轮动作签名比对，判定是否空转。
                     val progressed = evaluateProgress(state, newState.messages, toolCalls)
                     newState = progressed.copy(
+                        // evaluateProgress 基于旧 state 计算指纹；这里必须显式保留本轮
+                        // 已递增的 iterations，否则工具调用分支会把轮次计数复位，
+                        // 导致 MAX_TURNS 永远无法触发。
+                        iterations = nextIterations,
+                        // evaluateProgress 只回写进度指纹/计数；必须保留本轮已追加的
+                        // AssistantMessage(toolCalls)，否则下一轮工具观察请求会缺少
+                        // assistant 消息，且工具结果会变成无前置 tool_call 的孤立消息。
+                        messages = newState.messages,
                         batchToolCalls = toolCalls,
                         pendingPermissionCalls = toolCalls,
                         approvedToolCalls = emptyList(),
@@ -565,8 +578,9 @@ class StatefulAgentWorkflow @Inject constructor(
                     )
                 }
                 val mergedMessages = state.messages + appendedMessages
-                // G3：比对本轮工具结果指纹与动作签名，判定是否产生新事实 / 新证据。
-                val progressed = evaluateProgress(state, mergedMessages, emptyList())
+                // G3：工具结果阶段必须沿用刚执行批次的动作签名；传空列表会把签名清零，
+                // 被 ProgressGuard 误判为“新动作”，导致连续相同工具调用永远无法累积 NO_PROGRESS。
+                val progressed = evaluateProgress(state, mergedMessages, state.batchToolCalls)
                 newState = progressed.copy(
                     messages = mergedMessages,
                     batchToolCalls = emptyList(),
@@ -630,7 +644,7 @@ class StatefulAgentWorkflow @Inject constructor(
         val costUsd: Double = 0.0
     )
 
-    /** 历史消息文本规模估算（字符数）；不做分词，只作为状态大小护栏口径。 */
+    /** 历史消息文本规模估算（字符数）；不做分词，只作为压缩触发、警告和审计口径。 */
     private fun estimateStateChars(messages: List<AgentMessage>): Int = messages.sumOf { message ->
         when (message) {
             is AgentMessage.UserMessage -> message.content.length
@@ -640,11 +654,10 @@ class StatefulAgentWorkflow @Inject constructor(
         }
     }
 
-    /** 返回超限原因；未超限返回 null。阈值集中在 companion object，保守默认。 */
+    /** 返回硬预算超限原因；未超限返回 null。状态字符不在这里终止，只进入压缩/审计软阈值。 */
     private fun budgetViolation(snapshot: BudgetSnapshot): String? = when {
         snapshot.elapsedMs > MAX_RUN_DURATION_MS -> "运行时长超过上限"
         snapshot.inputTokens + snapshot.outputTokens > MAX_CUMULATIVE_TOKENS -> "累计 token 超过上限"
-        snapshot.stateChars > MAX_STATE_CHARS -> "状态大小（历史消息字符数）超过上限"
         snapshot.pendingIrreversible > MAX_PENDING_IRREVERSIBLE -> "在途不可逆副作用数量超过上限"
         else -> null
     }
@@ -881,7 +894,7 @@ class StatefulAgentWorkflow @Inject constructor(
             elapsedMs = (System.nanoTime() - providerStartedNs) / 1_000_000,
             details = "operation=$providerStartedNs"
         )
-        // 压缩失败后本轮（本次用户请求内）不再重复尝试压缩，避免每次 LLM 调用都白试一次。
+        // 压缩失败后，本次用户请求的后续工具轮次跳过阈值压缩；强制恢复成功后由 executeLlmCall 复位。
         var compactionAttemptFailed = false
         val metadata = modelMetadataService.resolve(aiProvider.providerId, when (aiProvider) {
             is AnthropicAdapter -> ProviderType.ANTHROPIC
@@ -939,11 +952,25 @@ class StatefulAgentWorkflow @Inject constructor(
                             costUsd = cumCostUsd
                         )
                         val budgetExceeded = budgetViolation(budgetSnapshot)
+                        if (budgetExceeded == null && budgetSnapshot.stateChars > maxStateChars) {
+                            FileLogger.w(
+                                TAG,
+                                "state chars exceed soft compaction threshold: " +
+                                    "${budgetSnapshot.stateChars} > $maxStateChars"
+                            )
+                        }
+                        var terminalBudgetCode: String? = null
+                        var terminalBudgetError: String? = null
                         if (budgetExceeded != null) {
+                            terminalBudgetCode = StopReason.BUDGET_EXCEEDED_CODE
+                            terminalBudgetError = "运行预算超限：$budgetExceeded，流程已停止。"
+                        }
+
+                        if (terminalBudgetCode != null) {
                             state = state.copy(
                                 isFinished = true,
-                                error = "运行预算超限：$budgetExceeded，流程已停止。",
-                                errorCode = StopReason.BUDGET_EXCEEDED_CODE
+                                error = terminalBudgetError,
+                                errorCode = terminalBudgetCode
                             )
                             persistContinuationRecord(
                                 state = state,
@@ -957,10 +984,10 @@ class StatefulAgentWorkflow @Inject constructor(
                                 outputTokens = lastOutputTokens,
                                 pendingIrreversible = pendingIrreversible.get(),
                                 runStartedAtMs = runStartedAtMs,
-                                terminalReasonCode = StopReason.BUDGET_EXCEEDED_CODE,
+                                terminalReasonCode = terminalBudgetCode,
                                 costUsd = cumCostUsd
                             )
-                            persistSessionStopReason(currentContext, state, StopReason.BUDGET_EXCEEDED_CODE)
+                            persistSessionStopReason(currentContext, state, terminalBudgetCode)
                             terminalRecordPersisted = true
                             break
                         }
@@ -1213,10 +1240,56 @@ class StatefulAgentWorkflow @Inject constructor(
         var currentBaselineUsage = baselineUsage
         var didCompactionAttemptFail = compactionAttemptFailed
         var didAttemptOverflowRecovery = overflowRecoveryAttempted
+        var lastCompactionFailure: String? = null
         var compactedMessages = currentState.messages
         var callInputTokens = 0
         var callOutputTokens = 0
         var lastCallCostUsd = 0.0
+        val stateCharsBeforeCompaction = estimateStateChars(currentState.messages)
+
+        suspend fun runCompaction(force: Boolean, inputTokens: Int): CompactionResult {
+            val result = contextCompactor.compactIfNeeded(
+                currentState.messages,
+                compactionProvider,
+                context.sessionId.takeIf { context.turn == null },
+                force = force,
+                windowProvider = provider,
+                systemPrompt = systemPrompt,
+                tools = tools,
+                currentInputTokens = inputTokens,
+                persistence = context.turn?.persistence,
+                onEvent = { event ->
+                    if (event is AgentEvent.CompactionFailed) {
+                        didCompactionAttemptFail = true
+                        lastCompactionFailure = event.reason
+                    }
+                    sendEvent(event)
+                }
+            )
+            if (result.compacted) lastCompactionFailure = null
+            return result
+        }
+
+        suspend fun applyCompactionResult(
+            result: CompactionResult,
+            estimatedInputTokens: Int
+        ) {
+            compactedMessages = result.messages
+            if (result.compacted) {
+                didCompactionAttemptFail = false
+                currentState = currentState.copy(messages = result.messages)
+                currentBaselineUsage = 0
+                currentBaselineEstimate = 0
+                pluginHookDispatcher.dispatchCompaction(
+                    sessionId = hookSessionId,
+                    runId = hookRunId,
+                    mode = context.mode.name,
+                    scope = hookScope,
+                    agentName = hookAgentName,
+                    estimatedInputTokens = estimatedInputTokens
+                )
+            }
+        }
 
         if (!didCompactionAttemptFail) {
             val estimate = kotlinx.coroutines.withContext(Dispatchers.Default) {
@@ -1227,47 +1300,46 @@ class StatefulAgentWorkflow @Inject constructor(
                 currentBaselineEstimate,
                 currentBaselineUsage
             )
-            val compaction = contextCompactor.compactIfNeeded(
-                currentState.messages,
-                compactionProvider,
-                context.sessionId.takeIf { context.turn == null },
-                windowProvider = provider,
-                systemPrompt = systemPrompt,
-                tools = tools,
-                currentInputTokens = predictedInput,
-                persistence = context.turn?.persistence,
-                onEvent = { event ->
-                    if (event is AgentEvent.CompactionFailed) didCompactionAttemptFail = true
-                    sendEvent(event)
-                }
+            val stateCharsSoftExceeded = stateCharsBeforeCompaction > maxStateChars
+            val compaction = runCompaction(
+                force = stateCharsSoftExceeded,
+                inputTokens = predictedInput
             )
-            compactedMessages = compaction.messages
-            if (compaction.compacted) {
-                currentState = currentState.copy(messages = compaction.messages)
-                currentBaselineUsage = 0
-                currentBaselineEstimate = 0
-                pluginHookDispatcher.dispatchCompaction(
-                    sessionId = hookSessionId,
-                    runId = hookRunId,
-                    mode = context.mode.name,
-                    scope = hookScope,
-                    agentName = hookAgentName,
-                    estimatedInputTokens = predictedInput
-                )
-            }
+            applyCompactionResult(compaction, predictedInput)
         }
 
-        val requestEstimate = kotlinx.coroutines.withContext(Dispatchers.Default) {
+        var requestEstimate = kotlinx.coroutines.withContext(Dispatchers.Default) {
             ContextTokenEstimator.estimate(systemPrompt, compactedMessages, tools)
         }
-        val predictedInput = ContextTokenEstimator.calibrated(
+        var predictedInput = ContextTokenEstimator.calibrated(
             requestEstimate,
             currentBaselineEstimate,
             currentBaselineUsage
         )
         val inputBudget = ModelContextPolicy.effectiveInputBudget(modelMetadata)
         sendEvent(AgentEvent.ContextUsage(predictedInput, inputBudget, true))
+
+        // 阈值压缩失败、估算锚点偏差或压缩后仍超限，都只在请求前给一次强制恢复机会；
+        // 已做过本轮溢出恢复时不无限重试。
+        if (predictedInput >= inputBudget && !didAttemptOverflowRecovery) {
+            didAttemptOverflowRecovery = true
+            val recovery = runCompaction(true, predictedInput)
+            applyCompactionResult(recovery, predictedInput)
+            if (recovery.compacted) {
+                requestEstimate = kotlinx.coroutines.withContext(Dispatchers.Default) {
+                    ContextTokenEstimator.estimate(systemPrompt, compactedMessages, tools)
+                }
+                predictedInput = ContextTokenEstimator.calibrated(
+                    requestEstimate,
+                    currentBaselineEstimate,
+                    currentBaselineUsage
+                )
+                sendEvent(AgentEvent.ContextUsage(predictedInput, inputBudget, true))
+            }
+        }
+
         if (predictedInput >= inputBudget) {
+            val stateCharsAfterCompaction = estimateStateChars(currentState.messages)
             return LlmCallResult(
                 currentState,
                 currentBaselineEstimate,
@@ -1278,7 +1350,16 @@ class StatefulAgentWorkflow @Inject constructor(
                 callInputTokens,
                 callOutputTokens,
                 0.0,
-                AgentAction.LlmError("", "input_budget_exceeded")
+                AgentAction.LlmError(
+                    buildInputBudgetExceededError(
+                        compactionFailure = lastCompactionFailure,
+                        stateCharsBefore = stateCharsBeforeCompaction,
+                        stateCharsAfter = stateCharsAfterCompaction,
+                        estimatedInputTokens = predictedInput,
+                        inputBudget = inputBudget
+                    ),
+                    INPUT_BUDGET_EXCEEDED_CODE
+                )
             )
         }
 
@@ -1338,25 +1419,37 @@ class StatefulAgentWorkflow @Inject constructor(
             }
             callCompleted = true
 
-            if (aiResponse.stopReason == "model_context_window_exceeded" && !didAttemptOverflowRecovery) {
-                didAttemptOverflowRecovery = true
-                val recovery = contextCompactor.compactIfNeeded(
-                    currentState.messages,
-                    compactionProvider,
-                    context.sessionId.takeIf { context.turn == null },
-                    force = true,
-                    windowProvider = provider,
-                    systemPrompt = systemPrompt,
-                    tools = tools,
-                    currentInputTokens = predictedInput,
-                    onEvent = sendEvent,
-                    persistence = context.turn?.persistence
-                )
-                if (recovery.compacted) {
-                    currentState = currentState.copy(messages = recovery.messages)
-                    currentBaselineUsage = 0
-                    currentBaselineEstimate = 0
-                    nextAction = AgentAction.InitRequest(recovery.messages, ContinuationReason.RECOVERABLE_FAILURE)
+            if (aiResponse.stopReason == MODEL_CONTEXT_WINDOW_EXCEEDED_CODE) {
+                if (!didAttemptOverflowRecovery) {
+                    didAttemptOverflowRecovery = true
+                    val recovery = runCompaction(true, predictedInput)
+                    if (recovery.compacted) {
+                        applyCompactionResult(recovery, predictedInput)
+                        nextAction = AgentAction.InitRequest(
+                            recovery.messages,
+                            ContinuationReason.RECOVERABLE_FAILURE
+                        )
+                    }
+                }
+                if (nextAction == null) {
+                    val stillOverInputBudget = predictedInput >= inputBudget
+                    val stateCharsAfterCompaction = estimateStateChars(currentState.messages)
+                    nextAction = AgentAction.LlmError(
+                        buildContextOverflowError(
+                            originalDetail = aiResponse.stopDetail ?: aiResponse.stopReason,
+                            compactionFailure = lastCompactionFailure,
+                            inputBudgetExceeded = stillOverInputBudget,
+                            stateCharsBefore = stateCharsBeforeCompaction,
+                            stateCharsAfter = stateCharsAfterCompaction,
+                            estimatedInputTokens = predictedInput,
+                            inputBudget = inputBudget
+                        ),
+                        if (stillOverInputBudget) {
+                            INPUT_BUDGET_EXCEEDED_CODE
+                        } else {
+                            MODEL_CONTEXT_WINDOW_EXCEEDED_CODE
+                        }
+                    )
                 }
             }
 
@@ -1421,26 +1514,22 @@ class StatefulAgentWorkflow @Inject constructor(
                     nextAction = AgentAction.InitRequest(stripped, ContinuationReason.RECOVERABLE_FAILURE)
                 }
             }
-            if (!didAttemptOverflowRecovery && stream.text.isEmpty() && stream.reasoning.isEmpty() && isContextOverflow(error)) {
+            val contextOverflow = isContextOverflow(error)
+            if (
+                !didAttemptOverflowRecovery &&
+                stream.text.isEmpty() &&
+                stream.reasoning.isEmpty() &&
+                contextOverflow
+            ) {
                 didAttemptOverflowRecovery = true
-                val recovery = contextCompactor.compactIfNeeded(
-                    currentState.messages,
-                    compactionProvider,
-                    context.sessionId.takeIf { context.turn == null },
-                    force = true,
-                    windowProvider = provider,
-                    systemPrompt = systemPrompt,
-                    tools = tools,
-                    currentInputTokens = predictedInput,
-                    onEvent = sendEvent,
-                    persistence = context.turn?.persistence
-                )
+                val recovery = runCompaction(true, predictedInput)
                 if (recovery.compacted) {
-                    currentState = currentState.copy(messages = recovery.messages)
-                    currentBaselineUsage = 0
-                    currentBaselineEstimate = 0
+                    applyCompactionResult(recovery, predictedInput)
                     callError = error.message
-                    nextAction = AgentAction.InitRequest(recovery.messages, ContinuationReason.RECOVERABLE_FAILURE)
+                    nextAction = AgentAction.InitRequest(
+                        recovery.messages,
+                        ContinuationReason.RECOVERABLE_FAILURE
+                    )
                 }
             }
             if (nextAction == null) {
@@ -1449,8 +1538,30 @@ class StatefulAgentWorkflow @Inject constructor(
                 if (partial.isNotEmpty() || reasoning.isNotBlank()) {
                     sendEvent(AgentEvent.AssistantText(partial, emptyList(), reasoning, messageId = responseMessageId))
                 }
-                nextAction = AgentAction.LlmError("LLM 调用失败: ${error.message}")
-                callError = error.message ?: error.javaClass.simpleName
+                val originalError = error.message ?: error.javaClass.simpleName
+                if (contextOverflow) {
+                    val stillOverInputBudget = predictedInput >= inputBudget
+                    val stateCharsAfterCompaction = estimateStateChars(currentState.messages)
+                    nextAction = AgentAction.LlmError(
+                        buildContextOverflowError(
+                            originalDetail = originalError,
+                            compactionFailure = lastCompactionFailure,
+                            inputBudgetExceeded = stillOverInputBudget,
+                            stateCharsBefore = stateCharsBeforeCompaction,
+                            stateCharsAfter = stateCharsAfterCompaction,
+                            estimatedInputTokens = predictedInput,
+                            inputBudget = inputBudget
+                        ),
+                        if (stillOverInputBudget) {
+                            INPUT_BUDGET_EXCEEDED_CODE
+                        } else {
+                            MODEL_CONTEXT_WINDOW_EXCEEDED_CODE
+                        }
+                    )
+                } else {
+                    nextAction = AgentAction.LlmError("LLM 调用失败: $originalError")
+                }
+                callError = originalError
             }
         } finally {
             recordRequestFinished(
@@ -1984,6 +2095,62 @@ class StatefulAgentWorkflow @Inject constructor(
         val text = error.message.orEmpty().lowercase()
         return listOf("context_length_exceeded", "context_window_exceeded", "maximum context length",
             "prompt is too long", "input token limit").any { it in text }
+    }
+
+    private fun buildCompactionDiagnostics(
+        stateCharsBefore: Int,
+        stateCharsAfter: Int,
+        estimatedInputTokens: Int,
+        inputBudget: Int
+    ): String =
+        "状态字符数 $stateCharsBefore → $stateCharsAfter；输入 token 估算 $estimatedInputTokens/$inputBudget。"
+
+    private fun buildInputBudgetExceededError(
+        compactionFailure: String?,
+        stateCharsBefore: Int = 0,
+        stateCharsAfter: Int = 0,
+        estimatedInputTokens: Int = 0,
+        inputBudget: Int = 0
+    ): String {
+        val failure = compactionFailure?.trim().orEmpty()
+        return buildString {
+            if (failure.isEmpty()) {
+                append("上下文压缩后仍超过模型输入预算。")
+            } else {
+                append("上下文压缩失败：$failure；当前输入仍超过模型输入预算。")
+            }
+            append(buildCompactionDiagnostics(stateCharsBefore, stateCharsAfter, estimatedInputTokens, inputBudget))
+            append("可使用 /compress 手动压缩、新建会话，或从会话菜单导出会话记录。")
+        }
+    }
+
+    private fun buildContextOverflowError(
+        originalDetail: String?,
+        compactionFailure: String?,
+        inputBudgetExceeded: Boolean,
+        stateCharsBefore: Int = 0,
+        stateCharsAfter: Int = 0,
+        estimatedInputTokens: Int = 0,
+        inputBudget: Int = 0
+    ): String {
+        val failure = compactionFailure?.trim().orEmpty()
+        val original = originalDetail?.trim().orEmpty()
+        return buildString {
+            append(if (inputBudgetExceeded) "输入预算超限" else "模型上下文窗口超限")
+            append("，自动压缩未能恢复。")
+            if (failure.isNotEmpty()) append("压缩失败：$failure。")
+            else append("压缩未减少可保留的上下文。")
+            append(
+                buildCompactionDiagnostics(
+                    stateCharsBefore,
+                    stateCharsAfter,
+                    estimatedInputTokens,
+                    inputBudget
+                )
+            )
+            if (original.isNotEmpty()) append("原始错误：$original。")
+            append("可使用 /compress 手动压缩、新建会话，或从会话菜单导出会话记录。")
+        }
     }
 
     /**

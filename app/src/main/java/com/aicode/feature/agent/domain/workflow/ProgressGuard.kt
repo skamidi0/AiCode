@@ -16,7 +16,13 @@ object ProgressGuard {
     /** 最近若干条工具结果文本指纹；结果文本内容变化视为产生新事实。 */
     fun factFingerprint(messages: List<AgentMessage>): String {
         val results = messages.filterIsInstance<AgentMessage.ToolResultMessage>()
-        return results.takeLast(4).joinToString("|") { it.toolName + ":" + it.result.take(500) }
+        // 同一轮工具调用的结果追加进历史时，消息条数会增加，但重复的相同观察不应被当成新事实。
+        // 保留最近 4 条并折叠连续重复项；不同内容/不同工具名仍会改变指纹。
+        val recent = results.takeLast(4).map { it.toolName + ":" + it.result.take(500) }
+        val deduped = recent.fold(emptyList<String>()) { acc, entry ->
+            if (acc.lastOrNull() == entry) acc else acc + entry
+        }
+        return deduped.joinToString("|")
     }
 
     /** 本轮工具动作签名：工具名 + 参数哈希排序；动作或参数变化视为产生新动作。 */
@@ -50,7 +56,9 @@ object ProgressGuard {
         val currentResults = currentMessages.filterIsInstance<AgentMessage.ToolResultMessage>()
         val previousLastLen = previousResults.lastOrNull()?.result?.length ?: 0
         val currentLastLen = currentResults.lastOrNull()?.result?.length ?: 0
-        val evidenceGrew = currentResults.size > previousResults.size || currentLastLen > previousLastLen
+        // 新增一条与上一轮完全相同的观察只是重复投递，不构成新证据；内容/长度/工具动作变化
+        // 已分别由 factFingerprint、currentLastLen 和 actionSignature 覆盖。
+        val evidenceGrew = currentLastLen > previousLastLen
         val hasNew = fact != previousFactFingerprint || action != previousActionSignature || evidenceGrew
         return if (hasNew) {
             ProgressState(factFingerprint = fact, actionSignature = action, noProgressStreak = 0)

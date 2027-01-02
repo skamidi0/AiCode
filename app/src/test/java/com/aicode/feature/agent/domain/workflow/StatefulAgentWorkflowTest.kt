@@ -5,6 +5,7 @@ import com.aicode.feature.agent.data.remote.anthropic.AnthropicApi
 import com.aicode.feature.agent.data.remote.anthropic.AnthropicMessageRequest
 import com.aicode.feature.agent.domain.model.AgentContext
 import com.aicode.feature.agent.domain.model.AgentMessage
+import com.aicode.feature.agent.domain.model.CONTEXT_COMPACTION_MARKER
 import com.aicode.feature.agent.domain.prompt.SystemPromptProvider
 import com.aicode.feature.agent.domain.provider.AIProvider
 import com.aicode.feature.agent.domain.provider.AIResponse
@@ -65,7 +66,12 @@ class StatefulAgentWorkflowTest {
     private val planApprovalManager = mockk<com.aicode.feature.agent.domain.tool.mode.PlanApprovalManager>(relaxed = true)
     private val notificationCenter = mockk<com.aicode.feature.agent.domain.notification.AgentNotificationCenter>(relaxed = true)
     private val eventInjector = mockk<com.aicode.feature.agent.domain.notification.AgentEventInjector>(relaxed = true)
-    private val workflow = StatefulAgentWorkflow(
+    private val workflow = buildWorkflow()
+
+    private fun buildWorkflow(
+        maxStateChars: Int = 200_000,
+        maxWorkflowTurns: Int = 60,
+    ): StatefulAgentWorkflow = StatefulAgentWorkflow(
         toolRegistry = tools,
         aiProviderRepository = providers,
         providerFactory = factory,
@@ -91,7 +97,9 @@ class StatefulAgentWorkflowTest {
         sideEffectLedger = sideEffectLedger,
         auditPersistence = auditPersistence,
         appContext = mockk(relaxed = true),
-        modelCostCalculator = mockk(relaxed = true)
+        modelCostCalculator = mockk(relaxed = true),
+        maxStateChars = maxStateChars,
+        maxWorkflowTurns = maxWorkflowTurns
     )
 
     @Before
@@ -122,7 +130,11 @@ class StatefulAgentWorkflowTest {
         unmockkStatic(SystemClock::class)
     }
 
-    private suspend fun collectEvents(runContext: AgentContext = context): List<AgentEvent> {
+    private suspend fun collectEvents(
+        runContext: AgentContext = context,
+        workflow: StatefulAgentWorkflow = this.workflow,
+        @Suppress("UNUSED_PARAMETER") extraDiagnostics: () -> String = { "" }
+    ): List<AgentEvent> {
         val events = mutableListOf<AgentEvent>()
         workflow.executeEvents("request", runContext, emptyList()).collect { event ->
             events.add(event)
@@ -133,6 +145,72 @@ class StatefulAgentWorkflowTest {
             }
         }
         return events
+    }
+
+    private fun stubCompactorAnswer(
+        answer: suspend (
+            force: Boolean,
+            messages: List<AgentMessage>,
+            emitFailure: suspend (String) -> Unit
+        ) -> CompactionResult
+    ) {
+        coEvery {
+            compactor.compactIfNeeded(any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+        } coAnswers {
+            val messages = arg<List<AgentMessage>>(0)
+            val force = arg<Boolean>(3)
+            val onEvent = arg<suspend (AgentEvent) -> Unit>(8)
+            answer(force, messages) { reason ->
+                onEvent(AgentEvent.CompactionFailed(reason))
+            }
+        }
+    }
+
+    private val requestMessageId = "request-message"
+
+    private fun anchoredBudgetContext(history: List<AgentMessage>): AgentContext =
+        context.copy(
+            sessionId = "session",
+            history = history,
+            inputMessageId = requestMessageId,
+            lastInputTokens = 120_000
+        )
+
+    private fun toolHistoryContext(history: List<AgentMessage>): AgentContext =
+        context.copy(history = history, inputMessageId = requestMessageId)
+
+    private fun appendedRequest(history: List<AgentMessage>): List<AgentMessage> =
+        history + AgentMessage.UserMessage(id = requestMessageId, content = "request")
+
+    private fun toolPairHistory(): List<AgentMessage> {
+        val toolCall = ToolCall("call-1", "readFile", emptyMap())
+        return listOf(
+            AgentMessage.AssistantMessage(
+                id = "anchored-assistant",
+                content = "earlier usage",
+                inputTokens = 120_000
+            ),
+            AgentMessage.UserMessage(id = "old-user", content = "old request"),
+            AgentMessage.AssistantMessage(
+                id = "pair-assistant",
+                content = "",
+                toolCalls = listOf(toolCall)
+            ),
+            AgentMessage.ToolResultMessage(
+                id = "call-1",
+                toolName = "readFile",
+                result = "tool result"
+            )
+        )
+    }
+
+    private fun assertToolPairComplete(messages: List<AgentMessage>) {
+        messages.forEachIndexed { index, message ->
+            if (message is AgentMessage.ToolResultMessage) {
+                val previous = messages[index - 1] as AgentMessage.AssistantMessage
+                assertTrue(previous.toolCalls.any { it.id == message.id })
+            }
+        }
     }
 
     @Test
@@ -199,7 +277,9 @@ class StatefulAgentWorkflowTest {
                 )
             )
         }
-        coEvery { policy.evaluate(tool, "writeFile", any(), any()) } returns
+        // 生产经 requestPermission 调用 6 参重载（project=null, taskKey=runId）；
+        // 旧的 4 参重载仅保留为委托入口，工作流不再走它，故此处必须桩真实重载。
+        coEvery { policy.evaluate(tool, "writeFile", any(), any(), any(), any()) } returns
             com.aicode.feature.agent.domain.permission.ToolPermissionPolicyEngine.EvalResult(
                 com.aicode.feature.agent.domain.permission.ToolPermissionPolicyEngine.Verdict.ALLOW, emptyList()
             )
@@ -212,7 +292,7 @@ class StatefulAgentWorkflowTest {
         )
         val events = collectEvents(context.copy(sessionId = "session"))
         assertTrue(events.filterIsInstance<AgentEvent.ToolCallFinished>().single().isError)
-        io.mockk.coVerify(exactly = 1) { policy.evaluate(tool, "writeFile", finalArgs, any()) }
+        io.mockk.coVerify(exactly = 1) { policy.evaluate(tool, "writeFile", finalArgs, any(), any(), any()) }
         io.mockk.coVerify(exactly = 1) { hooks.executeDelegatedTool(any(), any(), "call", "writeFile", finalArgs, any()) }
         io.mockk.coVerify(exactly = 0) { tool.executeWithContext(any(), any()) }
         io.mockk.coVerify(exactly = 0) { checkpoints.beforeFileModified(any(), any()) }
@@ -222,7 +302,7 @@ class StatefulAgentWorkflowTest {
     fun toolCycleKeepsStreamAndPersistedIdsAndCreatesNewIdForNextCall() = runTest {
         val requests = mutableListOf<List<AgentMessage>>()
         val toolCall = ToolCall("call", "readFile", emptyMap())
-        every { provider.completeStream(any(), capture(requests), any(), any()) } returnsMany listOf(
+        every { provider.completeStream(any(), capture(requests), any(), any(), any()) } returnsMany listOf(
             flowOf(
                 AIStreamChunk.ReasoningDelta("thinking"),
                 AIStreamChunk.TextDelta("checking"),
@@ -255,15 +335,317 @@ class StatefulAgentWorkflowTest {
 
     @Test
     fun toolCallLoopBeyondTurnCapTerminatesWithMaxTurnsReason() = runTest {
+        // 状态硬上限是既有安全护栏，且在模型调用前的预算边界先于响应后的 MAX_TURNS 判定。
+        // 本用例只覆盖“状态预算充足”的轮次上限分支：通过测试接缝抬高状态阈值并把轮次上限
+        // 缩到 3，避免合成循环在 CI 中跑满 60 个真实工具调度/持久化事件；生产默认值仍为
+        // 200_000/400_000 与 60。每轮 path/call id 不同，避免 NO_PROGRESS 守卫抢先终止。
+        val turnWorkflow = buildWorkflow(
+            maxStateChars = 10_000_000,
+            maxWorkflowTurns = 3
+        )
+        coEvery { metadata.resolve(any(), any(), any()) } returns ModelMetadata(
+            id = "model",
+            contextTokens = 10_000_000
+        )
+        val modelCalls = java.util.concurrent.atomic.AtomicInteger(0)
+        every { provider.completeStream(any(), any(), any(), any(), any()) } answers {
+            modelCalls.incrementAndGet()
+            val requestMessages = secondArg<List<AgentMessage>>()
+            val turn = requestMessages.count { it is AgentMessage.AssistantMessage } + 1
+            val toolCall = ToolCall(
+                id = "call-$turn",
+                name = "readFile",
+                arguments = mapOf("path" to kotlinx.serialization.json.JsonPrimitive("/workspace/file-$turn.txt"))
+            )
+            flow { emit(AIStreamChunk.Final(AIResponse("", toolCalls = listOf(toolCall)))) }
+        }
+
+        val auditRecords = mutableListOf<com.aicode.feature.agent.data.local.entity.AgentContinuationRecordEntity>()
+        coEvery { auditPersistence.persistContinuationRecord(any()) } answers {
+            auditRecords += firstArg<com.aicode.feature.agent.data.local.entity.AgentContinuationRecordEntity>()
+        }
+
+        val events = collectEvents(
+            context.copy(sessionId = "session"),
+            turnWorkflow,
+            extraDiagnostics = {
+                "modelCalls=${modelCalls.get()}; audits=${auditRecords.map {
+                    "iteration=${it.iteration}, reason=${it.reasonCode}, terminal=${it.terminalReasonCode}, budget=${it.budgetSnapshotJson}"
+                }}"
+            }
+        )
+        val failed = events.filterIsInstance<AgentEvent.Failed>()
+        assertEquals(1, failed.size)
+        val lastAudit = auditRecords.lastOrNull()
+        assertEquals(
+            "MAX_TURNS; terminal=${lastAudit?.terminalReasonCode}; budgetSnapshot=${lastAudit?.budgetSnapshotJson}",
+            "MAX_TURNS",
+            failed.single().reasonCode
+        )
+        val lastUsage = events.filterIsInstance<AgentEvent.ContextUsage>().last()
+        assertTrue(lastUsage.inputBudget > lastUsage.inputTokens)
+    }
+
+
+    @Test
+    fun inputBudgetExceededPrecedesToolTurnCapWhenProviderUsageAnchorsOverBudget() = runTest {
         val toolCall = ToolCall("call", "readFile", emptyMap())
-        every { provider.completeStream(any(), any(), any(), any()) } returns flow {
-            emit(AIStreamChunk.Final(AIResponse("", toolCalls = listOf(toolCall))))
+        every { provider.completeStream(any(), any(), any(), any(), any()) } returns flow {
+            emit(
+                AIStreamChunk.Final(
+                    AIResponse(
+                        content = "",
+                        toolCalls = listOf(toolCall),
+                        inputTokens = 120_000
+                    )
+                )
+            )
         }
 
         val events = collectEvents()
         val failed = events.filterIsInstance<AgentEvent.Failed>()
         assertEquals(1, failed.size)
-        assertEquals("MAX_TURNS", failed.single().reasonCode)
+        assertEquals("input_budget_exceeded", failed.single().reasonCode)
+
+        val usageEvents = events.filterIsInstance<AgentEvent.ContextUsage>()
+        val realUsage = usageEvents.firstOrNull { !it.estimated }
+        val anchoredPreflight = usageEvents.lastOrNull { it.estimated }
+        assertEquals(119_808, anchoredPreflight?.inputBudget)
+        assertTrue(anchoredPreflight!!.inputTokens >= 120_000)
+        assertEquals(120_000, realUsage?.inputTokens)
+    }
+
+    @Test
+    fun thresholdCompactionSuccessContinuesWithCompactedToolPairHistory() = runTest {
+        val history = toolPairHistory()
+        val compacted = listOf(
+            AgentMessage.UserMessage(id = "marker", content = CONTEXT_COMPACTION_MARKER),
+            AgentMessage.AssistantMessage(id = "summary", content = "summary")
+        ) + history.drop(2)
+        val forceCalls = mutableListOf<Boolean>()
+        val modelRequests = mutableListOf<List<AgentMessage>>()
+        stubCompactorAnswer { force, messages, _ ->
+            forceCalls += force
+            CompactionResult(compacted, compacted = true)
+        }
+        every {
+            provider.completeStream(any(), capture(modelRequests), any(), any(), any())
+        } returns flowOf(AIStreamChunk.Final(AIResponse("done")))
+
+        val events = collectEvents(anchoredBudgetContext(history))
+
+        assertEquals(listOf(false), forceCalls)
+        assertEquals(1, modelRequests.size)
+        assertEquals(compacted, modelRequests.single())
+        assertToolPairComplete(modelRequests.single())
+        assertTrue(events.none { it is AgentEvent.Failed })
+    }
+
+    @Test
+    fun preflightForceCompactionRecoversAfterThresholdFailure() = runTest {
+        val history = toolPairHistory()
+        val compacted = listOf(
+            AgentMessage.UserMessage(id = "marker", content = CONTEXT_COMPACTION_MARKER),
+            AgentMessage.AssistantMessage(id = "summary", content = "summary")
+        ) + history.drop(2)
+        val followUpToolCall = ToolCall("call-2", "readFile", emptyMap())
+        val forceCalls = mutableListOf<Boolean>()
+        val compactionInputs = mutableListOf<List<AgentMessage>>()
+        val modelRequests = mutableListOf<List<AgentMessage>>()
+        stubCompactorAnswer { force, messages, emitFailure ->
+            forceCalls += force
+            compactionInputs += messages
+            when {
+                !force -> {
+                    emitFailure("threshold summary unavailable")
+                    CompactionResult(messages, compacted = false)
+                }
+                forceCalls.count { it } == 1 -> CompactionResult(compacted, compacted = true)
+                else -> CompactionResult(messages, compacted = false)
+            }
+        }
+        every {
+            provider.completeStream(any(), capture(modelRequests), any(), any(), any())
+        } returnsMany listOf(
+            flowOf(
+                AIStreamChunk.Final(AIResponse("", toolCalls = listOf(followUpToolCall)))
+            ),
+            flowOf(AIStreamChunk.Final(AIResponse("done")))
+        )
+
+        val events = collectEvents(anchoredBudgetContext(history))
+
+        assertEquals(listOf(false, true, false), forceCalls)
+        assertEquals(2, modelRequests.size)
+        assertEquals(compacted, modelRequests.first())
+        assertTrue(compactionInputs.last().any { it is AgentMessage.ToolResultMessage })
+        assertToolPairComplete(compactionInputs.last())
+        assertToolPairComplete(modelRequests.last())
+        assertTrue(events.any { it is AgentEvent.CompactionFailed })
+        assertTrue(events.none { it is AgentEvent.Failed })
+    }
+
+    @Test
+    fun preflightCompactionFailurePreservesPairHistoryAndReturnsBudgetCode() = runTest {
+        val history = toolPairHistory()
+        val receivedMessages = mutableListOf<List<AgentMessage>>()
+        val forceCalls = mutableListOf<Boolean>()
+        stubCompactorAnswer { force, messages, emitFailure ->
+            forceCalls += force
+            receivedMessages += messages
+            val reason = if (force) "forced summary failed" else "threshold summary failed"
+            emitFailure(reason)
+            CompactionResult(messages, compacted = false)
+        }
+
+        val events = collectEvents(anchoredBudgetContext(history))
+        val failed = events.filterIsInstance<AgentEvent.Failed>().single()
+
+        assertEquals("input_budget_exceeded", failed.reasonCode)
+        assertTrue(failed.error.orEmpty().contains("forced summary failed"))
+        assertTrue(failed.error.orEmpty().contains("状态字符数"))
+        assertTrue(failed.error.orEmpty().contains("输入 token 估算"))
+        assertEquals(listOf(false, true), forceCalls)
+        assertEquals(appendedRequest(history), receivedMessages.last())
+        assertToolPairComplete(receivedMessages.last())
+        assertEquals(
+            listOf("threshold summary failed", "forced summary failed"),
+            events.filterIsInstance<AgentEvent.CompactionFailed>().map { it.reason }
+        )
+        io.mockk.coVerify(exactly = 0) {
+            provider.completeStream(any(), any(), any(), any(), any())
+        }
+        io.mockk.coVerify(exactly = 1) {
+            auditPersistence.persistContinuationRecord(match {
+                it.terminalReasonCode == "input_budget_exceeded"
+            })
+        }
+    }
+
+    @Test
+    fun streamOverflowForceCompactionSuccessRetriesWithCompactedHistory() = runTest {
+        val original = toolPairHistory()
+        val compacted = listOf(
+            AgentMessage.UserMessage(id = "marker", content = CONTEXT_COMPACTION_MARKER),
+            AgentMessage.AssistantMessage(id = "summary", content = "summary")
+        )
+        val forceCalls = mutableListOf<Boolean>()
+        val modelRequests = mutableListOf<List<AgentMessage>>()
+        stubCompactorAnswer { force, messages, _ ->
+            forceCalls += force
+            if (force) CompactionResult(compacted, compacted = true)
+            else CompactionResult(messages, compacted = false)
+        }
+        every {
+            provider.completeStream(any(), capture(modelRequests), any(), any(), any())
+        } returnsMany listOf(
+            flowOf(
+                AIStreamChunk.Final(
+                    AIResponse(content = "", stopReason = "model_context_window_exceeded")
+                )
+            ),
+            flowOf(AIStreamChunk.Final(AIResponse("done")))
+        )
+
+        val events = collectEvents(toolHistoryContext(original))
+
+        assertEquals(1, forceCalls.count { it })
+        assertEquals(2, modelRequests.size)
+        assertEquals(appendedRequest(original), modelRequests.first())
+        assertEquals(compacted, modelRequests.last())
+        assertTrue(events.none { it is AgentEvent.Failed })
+    }
+
+    @Test
+    fun streamOverflowCompactionFailureKeepsContextErrorCodeAndOriginalHistory() = runTest {
+        val original = toolPairHistory()
+        val receivedMessages = mutableListOf<List<AgentMessage>>()
+        val modelRequests = mutableListOf<List<AgentMessage>>()
+        stubCompactorAnswer { force, messages, emitFailure ->
+            receivedMessages += messages
+            if (force) {
+                emitFailure("overflow summary failed")
+                CompactionResult(messages, compacted = false)
+            } else {
+                CompactionResult(messages, compacted = false)
+            }
+        }
+        every {
+            provider.completeStream(any(), capture(modelRequests), any(), any(), any())
+        } returns flowOf(
+            AIStreamChunk.Final(
+                AIResponse(
+                    content = "",
+                    stopReason = "model_context_window_exceeded",
+                    stopDetail = "input tokens exceed window"
+                )
+            )
+        )
+
+        val events = collectEvents(toolHistoryContext(original))
+        val failed = events.filterIsInstance<AgentEvent.Failed>().single()
+
+        assertEquals("model_context_window_exceeded", failed.reasonCode)
+        assertTrue(failed.error.orEmpty().contains("overflow summary failed"))
+        assertTrue(failed.error.orEmpty().contains("input tokens exceed window"))
+        assertEquals(1, modelRequests.size)
+        assertEquals(appendedRequest(original), receivedMessages.last())
+        assertToolPairComplete(receivedMessages.last())
+    }
+
+    @Test
+    fun exceptionOverflowCompactionFailurePreservesErrorCodeAndOriginalError() = runTest {
+        val original = toolPairHistory()
+        val receivedMessages = mutableListOf<List<AgentMessage>>()
+        stubCompactorAnswer { force, messages, emitFailure ->
+            receivedMessages += messages
+            if (force) {
+                emitFailure("exception summary failed")
+                CompactionResult(messages, compacted = false)
+            } else {
+                CompactionResult(messages, compacted = false)
+            }
+        }
+        every {
+            provider.completeStream(any(), any(), any(), any(), any())
+        } returns flow { throw RuntimeException("context_length_exceeded") }
+
+        val events = collectEvents(toolHistoryContext(original))
+        val failed = events.filterIsInstance<AgentEvent.Failed>().single()
+
+        assertEquals("model_context_window_exceeded", failed.reasonCode)
+        assertTrue(failed.error.orEmpty().contains("context_length_exceeded"))
+        assertTrue(failed.error.orEmpty().contains("exception summary failed"))
+        assertEquals(appendedRequest(original), receivedMessages.last())
+        assertToolPairComplete(receivedMessages.last())
+        io.mockk.coVerify(exactly = 1) {
+            provider.completeStream(any(), any(), any(), any(), any())
+        }
+    }
+
+    @Test
+    fun toolBatchResultsAreAssembledBeforeNextCompactionAndModelRequest() = runTest {
+        val toolCall = ToolCall("call-1", "readFile", emptyMap())
+        val compactedInputs = mutableListOf<List<AgentMessage>>()
+        val modelRequests = mutableListOf<List<AgentMessage>>()
+        stubCompactorAnswer { _, messages, _ ->
+            compactedInputs += messages
+            CompactionResult(messages, compacted = false)
+        }
+        every {
+            provider.completeStream(any(), capture(modelRequests), any(), any(), any())
+        } returnsMany listOf(
+            flowOf(AIStreamChunk.Final(AIResponse("", toolCalls = listOf(toolCall)))),
+            flowOf(AIStreamChunk.Final(AIResponse("done")))
+        )
+
+        collectEvents()
+
+        assertEquals(2, modelRequests.size)
+        val secondCompactionInput = compactedInputs.last()
+        assertTrue(secondCompactionInput.any { it is AgentMessage.ToolResultMessage })
+        assertToolPairComplete(secondCompactionInput)
+        assertToolPairComplete(modelRequests.last())
     }
 
     @Test
@@ -376,14 +758,21 @@ class StatefulAgentWorkflowTest {
     @Test
     fun accumulatorDoesNotMaterializeTextOrReasoningWithinTheThrottleWindow() = runTest {
         var now = 1_000L
-        every { SystemClock.elapsedRealtime() } answers { now }
+        // StreamAccumulator 经 WorkflowClock 取单调时间；注入读取可变 now 的可控时钟，
+        // 替代旧的 SystemClock 静态桩（生产默认实现才委托 SystemClock）。
+        val clock = object : WorkflowClock {
+            override fun nowMs(): Long = now
+            override fun elapsedRealtimeMs(): Long = now
+        }
         var materializations = 0
         val events = mutableListOf<AgentEvent>()
         val stream = StatefulAgentWorkflow.StreamAccumulator(
             callStartElapsed = now,
             responseMessageId = "response",
-            materialize = { materializations++; it.toString() }
-        ) { events.add(it) }
+            materialize = { materializations++; it.toString() },
+            emit = { events.add(it) },
+            clock = clock
+        )
 
         stream.onChunk(AIStreamChunk.TextDelta("a"))
         stream.onChunk(AIStreamChunk.ReasoningDelta("r"))
@@ -409,12 +798,20 @@ class StatefulAgentWorkflowTest {
     @Test
     fun finalFlushMaterializesOnlyDirtyBuffersInTextThenReasoningOrder() = runTest {
         var now = 1_000L
-        every { SystemClock.elapsedRealtime() } answers { now }
+        // 可控单调时钟：测试通过 now++ 驱动 60ms 节流窗口，避免真实系统时钟不确定性。
+        val clock = object : WorkflowClock {
+            override fun nowMs(): Long = now
+            override fun elapsedRealtimeMs(): Long = now
+        }
         var materializations = 0
         val events = mutableListOf<AgentEvent>()
         val stream = StatefulAgentWorkflow.StreamAccumulator(
-            now, "response", materialize = { materializations++; it.toString() }
-        ) { events.add(it) }
+            now,
+            "response",
+            materialize = { materializations++; it.toString() },
+            emit = { events.add(it) },
+            clock = clock
+        )
         stream.onChunk(AIStreamChunk.TextDelta("a"))
         stream.onChunk(AIStreamChunk.ReasoningDelta("r"))
         now++
@@ -434,12 +831,20 @@ class StatefulAgentWorkflowTest {
     @Test
     fun retryAndKeySwitchDiscardDirtyBuffersWithoutMaterializingThem() = runTest {
         var now = 1_000L
-        every { SystemClock.elapsedRealtime() } answers { now }
+        // 可控单调时钟：测试通过 now++ 驱动 60ms 节流窗口，避免真实系统时钟不确定性。
+        val clock = object : WorkflowClock {
+            override fun nowMs(): Long = now
+            override fun elapsedRealtimeMs(): Long = now
+        }
         var materializations = 0
         val events = mutableListOf<AgentEvent>()
         val stream = StatefulAgentWorkflow.StreamAccumulator(
-            now, "response", materialize = { materializations++; it.toString() }
-        ) { events.add(it) }
+            now,
+            "response",
+            materialize = { materializations++; it.toString() },
+            emit = { events.add(it) },
+            clock = clock
+        )
         stream.onChunk(AIStreamChunk.TextDelta("old"))
         stream.onChunk(AIStreamChunk.ReasoningDelta("old reasoning"))
         now++
@@ -528,7 +933,9 @@ class StatefulAgentWorkflowTest {
         } returns com.aicode.feature.agent.domain.tool.mode.PlanApprovalChoice.APPROVE
 
         val evaluatedModes = mutableListOf<com.aicode.feature.agent.domain.model.AgentMode>()
-        coEvery { policy.evaluate(bashTool, "Bash", any(), capture(evaluatedModes)) } answers {
+        // 捕获第 4 参 mode（6 参重载：tool, name, args, mode, project, taskKey）；
+        // 模式同步/回滚语义未变，仅适配新增的 project/taskKey 实参。
+        coEvery { policy.evaluate(bashTool, "Bash", any(), capture(evaluatedModes), any(), any()) } answers {
             val mode = arg<com.aicode.feature.agent.domain.model.AgentMode>(3)
             if (mode == com.aicode.feature.agent.domain.model.AgentMode.PLAN) {
                 com.aicode.feature.agent.domain.permission.ToolPermissionPolicyEngine.EvalResult(
@@ -601,7 +1008,7 @@ class StatefulAgentWorkflowTest {
         every { notificationCenter.peek("sess-1") } returns listOf(pendingModeChange)
 
         val evaluatedModes = mutableListOf<com.aicode.feature.agent.domain.model.AgentMode>()
-        coEvery { policy.evaluate(bashTool, "Bash", any(), capture(evaluatedModes)) } returns
+        coEvery { policy.evaluate(bashTool, "Bash", any(), capture(evaluatedModes), any(), any()) } returns
             com.aicode.feature.agent.domain.permission.ToolPermissionPolicyEngine.EvalResult(
                 com.aicode.feature.agent.domain.permission.ToolPermissionPolicyEngine.Verdict.ALLOW,
                 emptyList()
@@ -661,7 +1068,9 @@ class StatefulAgentWorkflowTest {
         )
 
         val evaluatedModes = mutableListOf<com.aicode.feature.agent.domain.model.AgentMode>()
-        coEvery { policy.evaluate(bashTool, "Bash", any(), capture(evaluatedModes)) } answers {
+        // 捕获第 4 参 mode（6 参重载：tool, name, args, mode, project, taskKey）；
+        // 模式同步/回滚语义未变，仅适配新增的 project/taskKey 实参。
+        coEvery { policy.evaluate(bashTool, "Bash", any(), capture(evaluatedModes), any(), any()) } answers {
             val mode = arg<com.aicode.feature.agent.domain.model.AgentMode>(3)
             if (mode == com.aicode.feature.agent.domain.model.AgentMode.PLAN) {
                 com.aicode.feature.agent.domain.permission.ToolPermissionPolicyEngine.EvalResult(

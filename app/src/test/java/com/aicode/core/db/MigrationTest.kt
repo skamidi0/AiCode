@@ -239,7 +239,7 @@ class MigrationTest {
                     inputTokens, outputTokens, cachedInputTokens,
                     continuationReason, iteration, terminalReasonCode
                 ) VALUES (
-                    'message-1', 'session-1', 'USER', '保留的消息正文', 123L, 0,
+                    'message-1', 'session-1', 'USER', '保留的消息正文', 123, 0,
                     0, 0, 0, 10, 20, 30,
                     'NO_PROGRESS', 7, 'BUDGET_EXCEEDED'
                 )
@@ -253,7 +253,7 @@ class MigrationTest {
                     reasoningEffort, totalInputTokens, totalOutputTokens,
                     lastInputTokens, isPinned, lastStopReasonCode, lastStopReasonDetail
                 ) VALUES (
-                    'session-1', '保留的会话', 1L, 2L, '/workspace', 'BUILD',
+                    'session-1', '保留的会话', 1, 2, '/workspace', 'BUILD',
                     0, 0, 0, 'MEDIUM', 100, 200, 40, 1,
                     'NO_PROGRESS', '停止原因详情'
                 )

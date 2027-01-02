@@ -515,7 +515,9 @@ class FileChangeHubTest {
     fun watchLimitStillTraversesToExistingSharedDirectory() = runTest {
         val shared = directory("/watch/root/overflow/shared")
         val overflow = directory("/watch/root/overflow", shared)
-        val children = (0 until 510).map { directory("/watch/root/dir$it") } + overflow
+        val ignoredNested = directory("/watch/root/probe/nested")
+        val probe = directory("/watch/root/probe", ignoredNested)
+        val children = (0 until 510).map { directory("/watch/root/dir$it") } + overflow + probe
         val root = directory("/watch/root", *children.toTypedArray())
         val fileChangeHub = hub()
         val first = backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -532,10 +534,45 @@ class FileChangeHubTest {
         runCurrent()
         assertEquals(512, RecordingFileObserver.active.size)
         verify(exactly = 1) { overflow.listFiles() }
+        verify(exactly = 1) { probe.listFiles() }
+        verify(exactly = 0) { ignoredNested.listFiles() }
         first.cancelAndJoin()
         runCurrent()
 
         assertTrue(RecordingFileObserver.active.containsKey(shared.absolutePath))
+        second.cancelAndJoin()
+        runCurrent()
+        assertTrue(RecordingFileObserver.active.isEmpty())
+    }
+
+    @Test
+    fun watchLimitAttachesDeepExistingSharedDirectoryWithoutRecursiveTraversal() = runTest {
+        val shared = directory("/watch/root/overflow/deep/shared")
+        val deep = directory("/watch/root/overflow/deep", shared)
+        val overflow = directory("/watch/root/overflow", deep)
+        val children = (0 until 510).map { directory("/watch/root/dir$it") } + overflow
+        val root = directory("/watch/root", *children.toTypedArray())
+        val fileChangeHub = hub()
+        val first = backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            fileChangeHub.watchHostDir(shared, filter = LOCAL_FILTER, fallbackPoll = false).collect()
+        }
+        val second = backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            fileChangeHub.watchHostDir(
+                root,
+                recursive = true,
+                filter = LOCAL_FILTER,
+                fallbackPoll = false
+            ).collect()
+        }
+
+        runCurrent()
+
+        assertEquals(512, RecordingFileObserver.active.size)
+        assertTrue(RecordingFileObserver.active.containsKey(shared.absolutePath))
+        verify(exactly = 1) { overflow.listFiles() }
+        verify(exactly = 0) { deep.listFiles() }
+
+        first.cancelAndJoin()
         second.cancelAndJoin()
         runCurrent()
         assertTrue(RecordingFileObserver.active.isEmpty())

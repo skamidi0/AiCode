@@ -43,6 +43,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -222,13 +223,38 @@ class WorkspaceRepositoryTest {
             id = "ws-alpha",
             backendId = adapter.id
         )
+        val expectedPushed = pushed.copy(
+            available = true,
+            canCreateChild = true,
+            canDelete = true,
+            instanceId = adapter.id
+        )
+        // 先推进初始空注册表事件，确保 drop(1) 后的 collector 已订阅；push 后再显式推进处理。
+        runCurrent()
         pluginWorkspaceRegistry.set(adapter.id, listOf(pushed))
+        runCurrent()
 
-        withTimeout(2_000) {
-            repo.current.first { it == pushed }
+        // 仓库初始化与插件调用会切到真实 Dispatchers.IO；这里等待明确的注册 ID 状态，
+        // 不用虚拟时间超时误判 IO 调度尚未完成。
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            repo.current.first { it?.id == pushed.id }
         }
-        assertEquals(listOf(pushed), repo.workspaces.value)
-        assertEquals(pushed, repo.current.value)
+        val current = repo.current.value
+        if (current != expectedPushed) {
+            val registrySnapshot = pluginWorkspaceRegistry.workspacesByBackend.value.mapValues { (_, items) ->
+                items.map {
+                    "Workspace(id=${it.id}, name=${it.name}, backendId=${it.backendId}, " +
+                        "instanceId=${it.instanceId}, available=${it.available}, type=${it.type})"
+                }
+            }
+            error(
+                "Pushed workspace did not normalize: pushed=$pushed; " +
+                    "repo.workspaces=${repo.workspaces.value}; repo.current=${repo.current.value}; " +
+                    "registry=$registrySnapshot; adapter.id=${adapter.id}, adapter.instanceId=${adapter.instanceId}"
+            )
+        }
+        assertEquals(listOf(expectedPushed), repo.workspaces.value)
+        assertEquals(expectedPushed, repo.current.value)
         coVerify(exactly = 1) {
             runtimeManager.invokeBinary(
                 pluginId = "demo.cloud",

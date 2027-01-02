@@ -154,28 +154,6 @@ object ToolCatalogMetadata {
             exampleInput = mapOf("filePath" to "workspace/output/classes.dex", "query" to "login", "extraArgs" to "--trace --depth 8"),
             outputFields = listOf("matches", "trace", "stdout"),
             relatedTools = listOf("DexSql", "Ddc", "R2", "ReverseTriage")
-        ),
-        "apk_smali_patch" to ToolMetadata(
-            group = "reverse-patching",
-            summary = "实验性 smali 文本/方法补丁：反汇编目标 dex、唯一替换或整体替换方法，自动汇编、4 字节对齐重打包、v1+v2 签名并导出 patched-debug APK。",
-            prerequisites = listOf(
-                "输入为单包、非 compact-dex 的普通 APK（content:// 或应用工作区路径）；AAB、split、cdex、native/.so、resources.arsc/AXML 不支持。",
-                "patch 为不可逆写操作，需要用户单次确认；原 APK 自动备份到 filesDir/smali-patch/<sha256>/<时间戳>/original.apk。",
-                "多 dex 时自动定位类所在 classesN.dex，仅回写该 dex；签名使用本机密钥，产物仅供本人授权样本使用。"
-            ),
-            exampleInput = mapOf(
-                "action" to "patch",
-                "apk" to "content://... 或工作区内 base.apk",
-                "className" to "Lcom/foo/Bar;",
-                "methodName" to "onButtonClick",
-                "methodSignature" to "(Landroid/view/View;)V",
-                "newText" to ".method public onButtonClick(Landroid/view/View;)V\n    .registers 2\n    return-void\n.end method"
-            ),
-            outputFields = listOf(
-                "ok", "status", "outputApk", "outputUri", "sha256", "packageName",
-                "versionName", "changedFiles", "warnings", "errorCode", "message", "data"
-            ),
-            relatedTools = listOf("UnpackApk", "DexForgeDump", "LogHunterControl")
         )
     )
 

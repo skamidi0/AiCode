@@ -70,8 +70,7 @@ class ToolPermissionPolicyEngine @Inject constructor(
             ToolCapability.MODIFY_APK
         )
 
-        // smali 补丁的 patch 动作通过 MODIFY_APK 能力进入「不可记忆」单次确认；
-        // inspect 仅 READ_WORKSPACE，走通用只读规则。
+        /** APK 重打包/签名/导出属于不可逆写操作，仅支持单次放行。 */
 
         /**
          * 合并后的子代理工具：只读与发消息操作（read/list/send）自动放行，无需弹窗；
@@ -423,7 +422,7 @@ class ToolPermissionPolicyEngine @Inject constructor(
         if (whole.any { it.decision == PermissionDecision.ALLOW }) return EvalResult(Verdict.ALLOW, emptyList())
         if (capabilities.any { it in NON_REMEMBERABLE_CAPABILITIES }) {
             val reason = if (ToolCapability.MODIFY_APK in capabilities) {
-                "smali 补丁会重打包、签名并导出修改版 APK，属于不可逆写操作，仅支持单次放行"
+                "该操作会重打包、签名并导出修改版 APK，属于不可逆写操作，仅支持单次放行"
             } else {
                 "该工具会修改 Agent 配置、容器环境或调用外部动态工具，为降低误授权风险，仅支持单次放行"
             }
