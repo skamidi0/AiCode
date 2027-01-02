@@ -327,7 +327,7 @@ fun YuCaptureSection() {
                     if (index > 0) SettingsDivider()
                     RecordCard(
                         record = record,
-                        onDetail = { detail = record.note.ifBlank { "id=${record.id} · ${record.method} ${record.url}\n状态=${record.status} ${record.state}\n类型=${record.type} ${record.contentType}\n耗时=${record.durationMs}ms\n请求体=${record.reqBodyBytes}B，响应体=${record.respBodyBytes}B" }
+                        onDetail = { detail = recordDetailText(record) }
                     )
                 }
             }
@@ -414,4 +414,14 @@ private fun RecordCard(record: YuCaptureRecordSummary, onDetail: () -> Unit) {
         }
         TextButton(onClick = onDetail) { Text("查看摘要详情") }
     }
+}
+
+private fun recordDetailText(record: YuCaptureRecordSummary): String = buildString {
+    append(record.note.ifBlank { "未提供备注" })
+    append("\nid=").append(record.id)
+    append(" · ").append(record.method).append(' ').append(record.url)
+    append("\n状态=").append(record.status).append(' ').append(record.state)
+    append("\n类型=").append(record.type).append(' ').append(record.contentType)
+    append("\n耗时=").append(record.durationMs).append("ms")
+    append("\n请求体=").append(record.reqBodyBytes).append("B，响应体=").append(record.respBodyBytes).append("B")
 }
