@@ -156,13 +156,13 @@ class StatefulAgentWorkflowTest {
     ) {
         coEvery {
             compactor.compactIfNeeded(any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
-        } answers {
-            val force = fourthArg<Boolean>()
-            val messages = firstArg<List<AgentMessage>>()
-            val emitFailure: suspend (String) -> Unit = { reason ->
-                ninthArg<suspend (AgentEvent) -> Unit>()(AgentEvent.CompactionFailed(reason))
+        } coAnswers {
+            val messages = call.args[0] as List<AgentMessage>
+            val force = call.args[3] as Boolean
+            val onEvent = call.args[8] as suspend (AgentEvent) -> Unit
+            answer(force, messages) { reason ->
+                onEvent(AgentEvent.CompactionFailed(reason))
             }
-            answer(force, messages, emitFailure)
         }
     }
 
