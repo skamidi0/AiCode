@@ -236,7 +236,7 @@ class StatefulAgentWorkflowGuardTest {
         coEvery {
             compactor.compactIfNeeded(any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
         } coAnswers {
-            forceCalls += call.args[3] as Boolean
+            forceCalls += arg<Boolean>(3)
             CompactionResult(compactedHistory, compacted = true)
         }
         every {
@@ -278,10 +278,11 @@ class StatefulAgentWorkflowGuardTest {
         coEvery {
             compactor.compactIfNeeded(any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
         } coAnswers {
-            forceCalls += call.args[3] as Boolean
-            val onEvent = call.args[8] as suspend (AgentEvent) -> Unit
+            forceCalls += arg<Boolean>(3)
+            val messages = arg<List<AgentMessage>>(0)
+            val onEvent = arg<suspend (AgentEvent) -> Unit>(8)
             onEvent(AgentEvent.CompactionFailed("state summary unavailable"))
-            CompactionResult(call.args[0] as List<AgentMessage>, compacted = false)
+            CompactionResult(messages, compacted = false)
         }
         every {
             provider.completeStream(any(), capture(modelRequests), any(), any(), any())
