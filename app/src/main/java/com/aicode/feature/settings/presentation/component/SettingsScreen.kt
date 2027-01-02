@@ -85,6 +85,7 @@ import com.aicode.core.ui.pageExit
 import com.aicode.core.util.LogLevel
 import com.aicode.feature.dexforge.presentation.DexForgeSection
 import com.aicode.feature.loghunter.presentation.LogHunterSection
+import com.aicode.feature.yucapture.presentation.YuCaptureSection
 import com.aicode.R
 import com.aicode.feature.agent.domain.mcp.McpScope
 import com.aicode.feature.agent.domain.mcp.McpServerEntry
@@ -248,6 +249,7 @@ internal enum class SettingsSection(@param:StringRes val titleRes: Int) {
     Reverse(R.string.settings_reverse),
     DexForge(R.string.settings_dexforge),
     LogHunter(R.string.settings_loghunter),
+    YuCapture(R.string.settings_yucapture),
     SessionManagement(R.string.settings_session_management),
     SessionDetail(R.string.settings_session_detail),
     Storage(R.string.settings_storage),
@@ -263,6 +265,7 @@ internal enum class SettingsSection(@param:StringRes val titleRes: Int) {
             "reverse" -> Reverse
             "dexforge" -> DexForge
             "loghunter" -> LogHunter
+            "yucapture" -> YuCapture
             "permissions" -> Permissions
             "app_permissions" -> AppPermissions
             "background_run" -> BackgroundRun
@@ -685,6 +688,7 @@ fun SettingsScreen(
             section == SettingsSection.Skills ||
             section == SettingsSection.Unpack || section == SettingsSection.Reverse ||
             section == SettingsSection.DexForge || section == SettingsSection.LogHunter ||
+            section == SettingsSection.YuCapture ||
             section == SettingsSection.Permissions || section == SettingsSection.AppPermissions ||
             section == SettingsSection.BackgroundRun || section == SettingsSection.PhoneControl ||
             section == SettingsSection.SessionManagement)
@@ -1939,6 +1943,7 @@ fun SettingsScreen(
                 SettingsSection.Reverse -> ReverseToolsSection()
                 SettingsSection.DexForge -> DexForgeSection()
                 SettingsSection.LogHunter -> LogHunterSection()
+                SettingsSection.YuCapture -> YuCaptureSection()
                 SettingsSection.TokenStats -> TokenStatsSection(
                     state = tokenStats,
                     onSelectPeriod = { viewModel.setTokenStatsPeriod(it) },
@@ -2849,6 +2854,13 @@ internal fun SettingsMenu(
                 title = stringResource(SettingsSection.LogHunter.titleRes),
                 subtitle = "方法调用 Hook / 日志采集分析，AI 可调用",
                 onClick = { onOpen(SettingsSection.LogHunter) }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Globe,
+                title = stringResource(SettingsSection.YuCapture.titleRes),
+                subtitle = "伴侣应用状态、本机 MCP 桥接、抓包摘要与 HAR 导入",
+                onClick = { onOpen(SettingsSection.YuCapture) }
             )
             PluginSettingsRows(pluginPages, PluginUiSlots.SETTINGS_ENVIRONMENT, pluginLanguageTag, onOpenPluginPage)
         }

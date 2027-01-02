@@ -54,6 +54,9 @@ import com.aicode.feature.dexforge.tool.DexForgeControlTool
 import com.aicode.feature.dexforge.tool.DexForgeTool
 import com.aicode.feature.loghunter.tool.LogHunterControlTool
 import com.aicode.feature.loghunter.tool.LogHunterLogsTool
+import com.aicode.feature.yucapture.tool.YuCaptureControlTool
+import com.aicode.feature.yucapture.tool.YuCaptureRecordsTool
+import com.aicode.feature.yucapture.tool.YuCaptureStatusTool
 import com.aicode.feature.agent.domain.tool.unpack.UnpackApkTool
 import com.aicode.feature.agent.domain.tool.unpack.UnpackDiagnoseTool
 import com.aicode.feature.agent.domain.tool.shizuku.PhoneControlTool
@@ -436,6 +439,9 @@ object AgentModule {
         dexForgeControlTool: DexForgeControlTool,
         logHunterControlTool: LogHunterControlTool,
         logHunterLogsTool: LogHunterLogsTool,
+        yuCaptureStatusTool: YuCaptureStatusTool,
+        yuCaptureControlTool: YuCaptureControlTool,
+        yuCaptureRecordsTool: YuCaptureRecordsTool,
         r2Tool: R2Tool,
         dexSqlTool: DexSqlTool,
         daeTool: DaeTool,
@@ -475,6 +481,9 @@ object AgentModule {
             register("DexForgeControl", dexForgeControlTool)
             register("LogHunterControl", logHunterControlTool)
             register("LogHunterLogs", logHunterLogsTool)
+            register("yucapture_status", yuCaptureStatusTool)
+            register("yucapture_control", yuCaptureControlTool)
+            register("yucapture_records", yuCaptureRecordsTool)
             register("R2", r2Tool)
             register("DexSql", dexSqlTool)
             register("Dae", daeTool)

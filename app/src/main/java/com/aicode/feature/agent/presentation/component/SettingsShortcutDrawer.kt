@@ -17,6 +17,7 @@ import com.aicode.feature.settings.presentation.component.SettingsRow
 import com.aicode.feature.settings.presentation.component.SettingsSection
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Cpu
+import compose.icons.feathericons.Globe
 import compose.icons.feathericons.Lock
 import compose.icons.feathericons.MessageSquare
 import compose.icons.feathericons.Package
@@ -71,6 +72,13 @@ fun SettingsShortcutDrawer(
                 title = stringResource(SettingsSection.LogHunter.titleRes),
                 subtitle = "方法调用 Hook / 日志采集分析，AI 可调用",
                 onClick = { onOpenSettingsSection("loghunter") }
+            )
+            SettingsDivider()
+            SettingsRow(
+                icon = FeatherIcons.Globe,
+                title = stringResource(SettingsSection.YuCapture.titleRes),
+                subtitle = "伴侣应用/MCP 桥接、抓包摘要与 HAR 导入",
+                onClick = { onOpenSettingsSection("yucapture") }
             )
         }
 

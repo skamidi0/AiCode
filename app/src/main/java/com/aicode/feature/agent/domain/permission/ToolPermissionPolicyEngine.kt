@@ -79,6 +79,10 @@ class ToolPermissionPolicyEngine @Inject constructor(
          */
         const val TASK_TOOL = "task"
         private val TASK_AUTO_ACTIONS = setOf("read", "list", "send")
+
+        /** YuCapture 会启动 VPN/抓包或停止抓包，AUTO 模式也必须单次确认且不记忆。 */
+        const val YUCAPTURE_CONTROL_TOOL = "yucapture_control"
+        private val YUCAPTURE_WRITE_ACTIONS = setOf("start", "stop")
         private const val TASK_DELETE_ACTION = "del"
 
         /**
@@ -182,6 +186,17 @@ class ToolPermissionPolicyEngine @Inject constructor(
 
         if (toolName == PHONE_CONTROL_TOOL) {
             return evaluatePhoneControl(args, taskKey)
+        }
+
+        if (toolName == YUCAPTURE_CONTROL_TOOL) {
+            val action = (args["action"] as? JsonPrimitive)?.content?.trim()?.lowercase()
+            if (action in YUCAPTURE_WRITE_ACTIONS) {
+                return EvalResult(
+                    Verdict.ASK,
+                    emptyList(),
+                    rememberDisabledReason = "启动/停止 YuCapture 抓包会影响 VPN 与网络流量，仅支持单次确认"
+                )
+            }
         }
 
         if (mode == com.aicode.feature.agent.domain.model.AgentMode.AUTO) {

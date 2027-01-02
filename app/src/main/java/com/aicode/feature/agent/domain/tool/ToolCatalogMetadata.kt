@@ -154,6 +154,30 @@ object ToolCatalogMetadata {
             exampleInput = mapOf("filePath" to "workspace/output/classes.dex", "query" to "login", "extraArgs" to "--trace --depth 8"),
             outputFields = listOf("matches", "trace", "stdout"),
             relatedTools = listOf("DexSql", "Ddc", "R2", "ReverseTriage")
+        ),
+        "yucapture_status" to ToolMetadata(
+            group = "network-capture",
+            summary = "查询 YuCapture 伴侣应用安装、MCP 连接和抓包状态；只读，不启动 VPN。",
+            prerequisites = listOf("YuCapture 已安装；MCP 服务已启动并允许本机访问。"),
+            exampleInput = mapOf("action" to "status"),
+            outputFields = listOf("installed", "serviceReachable", "capturing", "recordCount", "mode"),
+            relatedTools = listOf("yucapture_control", "yucapture_records")
+        ),
+        "yucapture_control" to ToolMetadata(
+            group = "network-capture",
+            summary = "启动或停止 YuCapture 抓包；start/stop 均需用户确认，首次 VPN 授权需在伴侣应用完成。",
+            prerequisites = listOf("用户确认工具调用；YuCapture 已安装且 MCP 可访问；VPN 授权已完成或由用户在系统弹窗完成。"),
+            exampleInput = mapOf("action" to "start", "reason" to "排查登录接口"),
+            outputFields = listOf("action", "response", "code", "message"),
+            relatedTools = listOf("yucapture_status", "yucapture_records")
+        ),
+        "yucapture_records" to ToolMetadata(
+            group = "network-capture",
+            summary = "按关键词、方法、主机、状态码读取最近抓包的脱敏分页摘要；完整输出由工具存储截断落盘。",
+            prerequisites = listOf("YuCapture MCP 可访问且存在记录；离线时可在设置页导入 HAR/JSON。"),
+            exampleInput = mapOf("keyword" to "login", "method" to "POST", "limit" to "10"),
+            outputFields = listOf("count", "returned", "records", "output_path", "output_truncated"),
+            relatedTools = listOf("yucapture_status", "yucapture_control")
         )
     )
 
