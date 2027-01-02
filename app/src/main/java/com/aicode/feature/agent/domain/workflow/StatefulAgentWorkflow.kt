@@ -158,12 +158,12 @@ class StatefulAgentWorkflow @Inject constructor(
         /** 连续多少轮没有新事实 / 新动作 / 新证据即终止；达到后终止码为 NO_PROGRESS。 */
         const val MAX_NO_PROGRESS_TURNS = 3
 
-        // ---- G7 预算护栏（既有 token / 上下文压缩阈值与 Goal 预算之外，只补时间、状态大小、副作用风险口径） ----
+        // ---- G7 硬预算护栏（时长、累计 token、在途副作用）；状态字符仅作为压缩/审计软信号 ----
         /** 单次运行最大时长（毫秒）：默认 10 分钟。 */
         const val MAX_RUN_DURATION_MS = 10L * 60L * 1_000L
         /** 累计输入 + 输出 token 上限（保守默认，防止失控循环耗尽额度）。 */
         const val MAX_CUMULATIVE_TOKENS = 2_000_000
-        /** 状态大小上限：历史消息文本估算字符数。 */
+        /** 状态字符软阈值：超过后优先触发上下文压缩并记录审计，不再直接终止运行。 */
         const val MAX_STATE_CHARS = 200_000
         /** 在途不可逆副作用数量上限。 */
         const val MAX_PENDING_IRREVERSIBLE = 8
@@ -644,7 +644,7 @@ class StatefulAgentWorkflow @Inject constructor(
         val costUsd: Double = 0.0
     )
 
-    /** 历史消息文本规模估算（字符数）；不做分词，只作为状态大小护栏口径。 */
+    /** 历史消息文本规模估算（字符数）；不做分词，只作为压缩触发、警告和审计口径。 */
     private fun estimateStateChars(messages: List<AgentMessage>): Int = messages.sumOf { message ->
         when (message) {
             is AgentMessage.UserMessage -> message.content.length
@@ -654,11 +654,10 @@ class StatefulAgentWorkflow @Inject constructor(
         }
     }
 
-    /** 返回超限原因；未超限返回 null。阈值集中在 companion object，保守默认。 */
+    /** 返回硬预算超限原因；未超限返回 null。状态字符不在这里终止，只进入压缩/审计软阈值。 */
     private fun budgetViolation(snapshot: BudgetSnapshot): String? = when {
         snapshot.elapsedMs > MAX_RUN_DURATION_MS -> "运行时长超过上限"
         snapshot.inputTokens + snapshot.outputTokens > MAX_CUMULATIVE_TOKENS -> "累计 token 超过上限"
-        snapshot.stateChars > maxStateChars -> "状态大小（历史消息字符数）超过上限"
         snapshot.pendingIrreversible > MAX_PENDING_IRREVERSIBLE -> "在途不可逆副作用数量超过上限"
         else -> null
     }
@@ -953,6 +952,13 @@ class StatefulAgentWorkflow @Inject constructor(
                             costUsd = cumCostUsd
                         )
                         val budgetExceeded = budgetViolation(budgetSnapshot)
+                        if (budgetExceeded == null && budgetSnapshot.stateChars > maxStateChars) {
+                            FileLogger.w(
+                                TAG,
+                                "state chars exceed soft compaction threshold: " +
+                                    "${budgetSnapshot.stateChars} > $maxStateChars"
+                            )
+                        }
                         var terminalBudgetCode: String? = null
                         var terminalBudgetError: String? = null
                         if (budgetExceeded != null) {
@@ -1239,6 +1245,7 @@ class StatefulAgentWorkflow @Inject constructor(
         var callInputTokens = 0
         var callOutputTokens = 0
         var lastCallCostUsd = 0.0
+        val stateCharsBeforeCompaction = estimateStateChars(currentState.messages)
 
         suspend fun runCompaction(force: Boolean, inputTokens: Int): CompactionResult {
             val result = contextCompactor.compactIfNeeded(
@@ -1293,7 +1300,11 @@ class StatefulAgentWorkflow @Inject constructor(
                 currentBaselineEstimate,
                 currentBaselineUsage
             )
-            val compaction = runCompaction(false, predictedInput)
+            val stateCharsSoftExceeded = stateCharsBeforeCompaction > maxStateChars
+            val compaction = runCompaction(
+                force = stateCharsSoftExceeded,
+                inputTokens = predictedInput
+            )
             applyCompactionResult(compaction, predictedInput)
         }
 
@@ -1328,6 +1339,7 @@ class StatefulAgentWorkflow @Inject constructor(
         }
 
         if (predictedInput >= inputBudget) {
+            val stateCharsAfterCompaction = estimateStateChars(currentState.messages)
             return LlmCallResult(
                 currentState,
                 currentBaselineEstimate,
@@ -1339,7 +1351,13 @@ class StatefulAgentWorkflow @Inject constructor(
                 callOutputTokens,
                 0.0,
                 AgentAction.LlmError(
-                    buildInputBudgetExceededError(lastCompactionFailure),
+                    buildInputBudgetExceededError(
+                        compactionFailure = lastCompactionFailure,
+                        stateCharsBefore = stateCharsBeforeCompaction,
+                        stateCharsAfter = stateCharsAfterCompaction,
+                        estimatedInputTokens = predictedInput,
+                        inputBudget = inputBudget
+                    ),
                     INPUT_BUDGET_EXCEEDED_CODE
                 )
             )
@@ -1415,11 +1433,16 @@ class StatefulAgentWorkflow @Inject constructor(
                 }
                 if (nextAction == null) {
                     val stillOverInputBudget = predictedInput >= inputBudget
+                    val stateCharsAfterCompaction = estimateStateChars(currentState.messages)
                     nextAction = AgentAction.LlmError(
                         buildContextOverflowError(
                             originalDetail = aiResponse.stopDetail ?: aiResponse.stopReason,
                             compactionFailure = lastCompactionFailure,
-                            inputBudgetExceeded = stillOverInputBudget
+                            inputBudgetExceeded = stillOverInputBudget,
+                            stateCharsBefore = stateCharsBeforeCompaction,
+                            stateCharsAfter = stateCharsAfterCompaction,
+                            estimatedInputTokens = predictedInput,
+                            inputBudget = inputBudget
                         ),
                         if (stillOverInputBudget) {
                             INPUT_BUDGET_EXCEEDED_CODE
@@ -1518,11 +1541,16 @@ class StatefulAgentWorkflow @Inject constructor(
                 val originalError = error.message ?: error.javaClass.simpleName
                 if (contextOverflow) {
                     val stillOverInputBudget = predictedInput >= inputBudget
+                    val stateCharsAfterCompaction = estimateStateChars(currentState.messages)
                     nextAction = AgentAction.LlmError(
                         buildContextOverflowError(
                             originalDetail = originalError,
                             compactionFailure = lastCompactionFailure,
-                            inputBudgetExceeded = stillOverInputBudget
+                            inputBudgetExceeded = stillOverInputBudget,
+                            stateCharsBefore = stateCharsBeforeCompaction,
+                            stateCharsAfter = stateCharsAfterCompaction,
+                            estimatedInputTokens = predictedInput,
+                            inputBudget = inputBudget
                         ),
                         if (stillOverInputBudget) {
                             INPUT_BUDGET_EXCEEDED_CODE
@@ -2069,19 +2097,41 @@ class StatefulAgentWorkflow @Inject constructor(
             "prompt is too long", "input token limit").any { it in text }
     }
 
-    private fun buildInputBudgetExceededError(compactionFailure: String?): String {
+    private fun buildCompactionDiagnostics(
+        stateCharsBefore: Int,
+        stateCharsAfter: Int,
+        estimatedInputTokens: Int,
+        inputBudget: Int
+    ): String =
+        "状态字符数 $stateCharsBefore → $stateCharsAfter；输入 token 估算 $estimatedInputTokens/$inputBudget。"
+
+    private fun buildInputBudgetExceededError(
+        compactionFailure: String?,
+        stateCharsBefore: Int = 0,
+        stateCharsAfter: Int = 0,
+        estimatedInputTokens: Int = 0,
+        inputBudget: Int = 0
+    ): String {
         val failure = compactionFailure?.trim().orEmpty()
-        return if (failure.isEmpty()) {
-            "上下文压缩后仍超过模型输入预算。可使用 /compress 手动压缩、新建会话，或从会话菜单导出会话记录。"
-        } else {
-            "上下文压缩失败：$failure；当前输入仍超过模型输入预算。可使用 /compress 手动压缩、新建会话，或从会话菜单导出会话记录。"
+        return buildString {
+            if (failure.isEmpty()) {
+                append("上下文压缩后仍超过模型输入预算。")
+            } else {
+                append("上下文压缩失败：$failure；当前输入仍超过模型输入预算。")
+            }
+            append(buildCompactionDiagnostics(stateCharsBefore, stateCharsAfter, estimatedInputTokens, inputBudget))
+            append("可使用 /compress 手动压缩、新建会话，或从会话菜单导出会话记录。")
         }
     }
 
     private fun buildContextOverflowError(
         originalDetail: String?,
         compactionFailure: String?,
-        inputBudgetExceeded: Boolean
+        inputBudgetExceeded: Boolean,
+        stateCharsBefore: Int = 0,
+        stateCharsAfter: Int = 0,
+        estimatedInputTokens: Int = 0,
+        inputBudget: Int = 0
     ): String {
         val failure = compactionFailure?.trim().orEmpty()
         val original = originalDetail?.trim().orEmpty()
@@ -2090,6 +2140,14 @@ class StatefulAgentWorkflow @Inject constructor(
             append("，自动压缩未能恢复。")
             if (failure.isNotEmpty()) append("压缩失败：$failure。")
             else append("压缩未减少可保留的上下文。")
+            append(
+                buildCompactionDiagnostics(
+                    stateCharsBefore,
+                    stateCharsAfter,
+                    estimatedInputTokens,
+                    inputBudget
+                )
+            )
             if (original.isNotEmpty()) append("原始错误：$original。")
             append("可使用 /compress 手动压缩、新建会话，或从会话菜单导出会话记录。")
         }

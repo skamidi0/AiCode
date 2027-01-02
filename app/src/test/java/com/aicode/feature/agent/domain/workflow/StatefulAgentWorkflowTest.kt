@@ -503,6 +503,8 @@ class StatefulAgentWorkflowTest {
 
         assertEquals("input_budget_exceeded", failed.reasonCode)
         assertTrue(failed.error.orEmpty().contains("forced summary failed"))
+        assertTrue(failed.error.orEmpty().contains("状态字符数"))
+        assertTrue(failed.error.orEmpty().contains("输入 token 估算"))
         assertEquals(listOf(false, true), forceCalls)
         assertEquals(appendedRequest(history), receivedMessages.last())
         assertToolPairComplete(receivedMessages.last())

@@ -179,7 +179,7 @@ class StatefulAgentWorkflowGuardTest {
         assertEquals(StopReason.NO_PROGRESS_CODE, failed.single().reasonCode)
     }
 
-    // ---- 场景 7：预算护栏（token 口径 + 状态大小口径） ----
+    // ---- 场景 7：硬预算护栏（token 口径）；状态字符仅触发压缩/审计 ----
 
     @Test
     fun cumulativeTokenOverflowTerminatesWithBudgetExceededCodeAndSnapshotRecord() = runTest {
@@ -217,17 +217,31 @@ class StatefulAgentWorkflowGuardTest {
     }
 
     @Test
-    fun oversizedStateHistoryTerminatesWithBudgetExceededCodeAndStateCharsSnapshot() = runTest {
+    fun oversizedStateHistoryTriggersCompactionAndContinuesWithStateCharsAudit() = runTest {
         val persisted = mutableListOf<AgentContinuationRecordEntity>()
         coEvery { auditPersistence.persistContinuationRecord(any()) } answers {
             persisted.add(firstArg())
         }
 
         val longHistory = listOf(
-            AgentMessage.UserMessage(content = "x".repeat(250_000))
+            AgentMessage.UserMessage(content = "a".repeat(250_000))
+        )
+        val compactedHistory = listOf(
+            AgentMessage.UserMessage(id = "marker", content = com.aicode.feature.agent.domain.model.CONTEXT_COMPACTION_MARKER),
+            AgentMessage.AssistantMessage(id = "summary", content = "summary")
         )
         val toolCall = ToolCall("call", "readFile", emptyMap())
-        every { provider.completeStream(any(), any(), any(), any()) } returnsMany listOf(
+        val forceCalls = mutableListOf<Boolean>()
+        val modelRequests = mutableListOf<List<AgentMessage>>()
+        coEvery {
+            compactor.compactIfNeeded(any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+        } coAnswers {
+            forceCalls += call.args[3] as Boolean
+            CompactionResult(compactedHistory, compacted = true)
+        }
+        every {
+            provider.completeStream(any(), capture(modelRequests), any(), any(), any())
+        } returnsMany listOf(
             flowOf(AIStreamChunk.Final(AIResponse("working", toolCalls = listOf(toolCall)))),
             flowOf(AIStreamChunk.Final(AIResponse("done")))
         )
@@ -235,15 +249,50 @@ class StatefulAgentWorkflowGuardTest {
         val events = collectEvents(context.copy(sessionId = "session", history = longHistory))
         val failed = events.filterIsInstance<AgentEvent.Failed>()
 
-        assertEquals(1, failed.size)
-        // 超长 UserMessage 触发通用状态大小预算终止；预算快照仍记录 stateChars。
-        assertEquals(StopReason.BUDGET_EXCEEDED_CODE, failed.single().reasonCode)
+        assertTrue(failed.isEmpty())
+        assertEquals(listOf(true), forceCalls)
+        assertEquals(2, modelRequests.size)
+        assertEquals(compactedHistory, modelRequests.first())
+        assertTrue(events.any { it is AgentEvent.Completed })
 
-        val terminal = persisted.lastOrNull {
-            it.terminalReasonCode == StopReason.BUDGET_EXCEEDED_CODE
+        // 250_000 字符历史 + 本次 "request" 用户消息；字符数仍作为审计快照落库。
+        assertTrue(
+            persisted.any {
+                it.budgetSnapshotJson?.contains("\"stateChars\":250007") == true
+            }
+        )
+        assertTrue(
+            persisted.none {
+                it.terminalReasonCode == StopReason.BUDGET_EXCEEDED_CODE
+            }
+        )
+    }
+
+    @Test
+    fun oversizedStateHistoryCompactionFailureContinuesWhenTokenBudgetAllows() = runTest {
+        val longHistory = listOf(
+            AgentMessage.UserMessage(content = "a".repeat(250_000))
+        )
+        val forceCalls = mutableListOf<Boolean>()
+        val modelRequests = mutableListOf<List<AgentMessage>>()
+        coEvery {
+            compactor.compactIfNeeded(any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+        } coAnswers {
+            forceCalls += call.args[3] as Boolean
+            val onEvent = call.args[8] as suspend (AgentEvent) -> Unit
+            onEvent(AgentEvent.CompactionFailed("state summary unavailable"))
+            CompactionResult(call.args[0] as List<AgentMessage>, compacted = false)
         }
-        assertNotNull(terminal)
-        assertTrue(terminal!!.budgetSnapshotJson!!.contains("stateChars"))
+        every {
+            provider.completeStream(any(), capture(modelRequests), any(), any(), any())
+        } returns flowOf(AIStreamChunk.Final(AIResponse("done")))
+
+        val events = collectEvents(context.copy(sessionId = "session", history = longHistory))
+
+        assertEquals(listOf(true), forceCalls)
+        assertEquals(1, modelRequests.size)
+        assertTrue(events.any { it is AgentEvent.CompactionFailed })
+        assertTrue(events.none { it is AgentEvent.Failed })
     }
 
     // ---- §4-5：运行时长超限 → BUDGET_EXCEEDED（注入可控时钟推进超过 MAX_RUN_DURATION_MS） ----
