@@ -3,20 +3,18 @@ package com.aicode.feature.yucapture
 import com.aicode.feature.agent.domain.tool.ToolPermissionPolicy
 import com.aicode.feature.agent.domain.tool.ToolResult
 import com.aicode.feature.yucapture.domain.YuCaptureBridge
-import com.aicode.feature.yucapture.domain.YuCaptureConfig
-import com.aicode.feature.yucapture.domain.YuCaptureConfigStore
 import com.aicode.feature.yucapture.domain.YuCaptureErrorCode
-import com.aicode.feature.yucapture.domain.YuCapturePackageProbe
 import com.aicode.feature.yucapture.domain.YuCaptureQuery
 import com.aicode.feature.yucapture.domain.YuCaptureRecordSummary
 import com.aicode.feature.yucapture.domain.YuCaptureResult
 import com.aicode.feature.yucapture.domain.YuCaptureStatus
-import com.aicode.feature.yucapture.domain.YuCaptureTransport
 import com.aicode.feature.yucapture.tool.YuCaptureControlTool
 import com.aicode.feature.yucapture.tool.YuCaptureRecordsTool
 import com.aicode.feature.yucapture.tool.YuCaptureStatusTool
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -24,57 +22,34 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class YuCaptureToolsTest {
-    private class FakeProbe : YuCapturePackageProbe {
-        override fun isInstalled() = true
-        override fun openCompanion() = true
-        override fun openInstallGuide() = true
-    }
-
-    private class FakeConfigStore : YuCaptureConfigStore {
-        override fun current() = YuCaptureConfig()
-        override fun save(config: YuCaptureConfig) {}
-    }
-
-    private class FakeTransport : YuCaptureTransport {
-        override suspend fun initialize() {}
-        override suspend fun callTool(name: String, arguments: JsonObject) = "{}"
-    }
-
-    private class FakeBridge : YuCaptureBridge(FakeProbe(), FakeTransport(), FakeConfigStore()) {
-        var startCalled = false
-        var stopCalled = false
-        var recordsQuery: YuCaptureQuery? = null
-
-        override suspend fun status(): YuCaptureResult<YuCaptureStatus> =
-            YuCaptureResult.success(YuCaptureStatus(installed = true, serviceReachable = true, capturing = true), "ok")
-
-        override suspend fun startCapture(): YuCaptureResult<String> {
-            startCalled = true
-            return YuCaptureResult.success("{\"ok\":true}", "started")
-        }
-
-        override suspend fun stopCapture(): YuCaptureResult<String> {
-            stopCalled = true
-            return YuCaptureResult.success("{\"ok\":true}", "stopped")
-        }
-
-        override suspend fun records(query: YuCaptureQuery): YuCaptureResult<List<YuCaptureRecordSummary>> {
-            recordsQuery = query
-            return YuCaptureResult.success(
-                listOf(
-                    YuCaptureRecordSummary(
-                        id = 1, method = "GET", url = "https://example.com", host = "example.com",
-                        status = 200, state = "完成", app = "Test", appId = "com.test"
-                    )
-                ),
-                "ok"
-            )
-        }
-    }
+    private fun sampleRecord() = YuCaptureRecordSummary(
+        id = 1,
+        method = "GET",
+        url = "https://example.com/login",
+        host = "example.com",
+        status = 200,
+        state = "完成",
+        app = "Test",
+        appId = "com.test",
+        type = "https",
+        contentType = "application/json",
+        protocol = "HTTP/1.1",
+        durationMs = 12,
+        reqBodyBytes = 0,
+        respBodyBytes = 128,
+        reqBodyTruncated = false,
+        respBodyTruncated = false,
+        note = ""
+    )
 
     @Test
     fun statusTool_hasSchemaMetadataAndReturnsSuccess() = runTest {
-        val tool = YuCaptureStatusTool(FakeBridge())
+        val bridge = mockk<YuCaptureBridge>()
+        coEvery { bridge.status() } returns YuCaptureResult.success(
+            YuCaptureStatus(installed = true, serviceReachable = true, capturing = true),
+            "ok"
+        )
+        val tool = YuCaptureStatusTool(bridge)
 
         assertEquals("yucapture_status", tool.name)
         assertTrue(tool.description.isNotBlank())
@@ -89,7 +64,8 @@ class YuCaptureToolsTest {
 
     @Test
     fun controlTool_requiresAskAndValidatesAction() = runTest {
-        val bridge = FakeBridge()
+        val bridge = mockk<YuCaptureBridge>()
+        coEvery { bridge.startCapture() } returns YuCaptureResult.success("{\"ok\":true}", "started")
         val tool = YuCaptureControlTool(bridge)
 
         assertEquals(ToolPermissionPolicy.ASK, tool.permissionPolicy)
@@ -101,12 +77,17 @@ class YuCaptureToolsTest {
         assertTrue(request.title.contains("启动"))
         val success = tool.execute(mapOf("action" to JsonPrimitive("start")))
         assertTrue(success is ToolResult.Success)
-        assertTrue(bridge.startCalled)
+        coVerify(exactly = 1) { bridge.startCapture() }
     }
 
     @Test
     fun recordsTool_capsLimitAndReturnsSummaryArray() = runTest {
-        val bridge = FakeBridge()
+        val bridge = mockk<YuCaptureBridge>()
+        val queries = mutableListOf<YuCaptureQuery>()
+        coEvery { bridge.records(capture(queries)) } returns YuCaptureResult.success(
+            listOf(sampleRecord()),
+            "ok"
+        )
         val tool = YuCaptureRecordsTool(bridge)
 
         val result = tool.execute(
@@ -117,7 +98,7 @@ class YuCaptureToolsTest {
         )
 
         assertTrue(result is ToolResult.Success)
-        assertEquals(50, bridge.recordsQuery?.limit)
+        assertEquals(50, queries.single().limit)
         val data = (result as ToolResult.Success).data.jsonObject
         assertEquals(JsonPrimitive(1), data["count"])
         assertTrue(data["records"].toString().contains("example.com"))
