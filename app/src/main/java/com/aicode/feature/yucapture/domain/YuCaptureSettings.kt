@@ -65,15 +65,20 @@ class YuCaptureSettingsRepository(context: Context) : YuCaptureConfigStore {
     }
 
     private class YuCaptureSecretStore(private val prefs: android.content.SharedPreferences) {
-        private val keyStore: KeyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        private val keyStore: KeyStore? by lazy {
+            runCatching {
+                KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            }.getOrNull()
+        }
 
         fun save(token: String) {
             if (token.isBlank()) {
                 prefs.edit().remove(KEY_TOKEN_ENCRYPTED).apply()
                 return
             }
+            val store = keyStore ?: throw IllegalStateException("AndroidKeyStore 不可用，无法加密保存 token")
             val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey(store))
             val encrypted = cipher.doFinal(token.toByteArray(Charsets.UTF_8))
             val combined = ByteArray(cipher.iv.size + encrypted.size)
             System.arraycopy(cipher.iv, 0, combined, 0, cipher.iv.size)
@@ -96,8 +101,8 @@ class YuCaptureSettingsRepository(context: Context) : YuCaptureConfigStore {
             null
         }
 
-        private fun getOrCreateKey(): SecretKey {
-            (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        private fun getOrCreateKey(store: KeyStore): SecretKey {
+            (store.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
             val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
             generator.init(
                 KeyGenParameterSpec.Builder(

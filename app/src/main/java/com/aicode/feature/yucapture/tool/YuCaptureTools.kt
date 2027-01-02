@@ -155,7 +155,7 @@ class YuCaptureRecordsTool @Inject constructor(
             method = args.string("method").orEmpty(),
             host = args.string("host").orEmpty(),
             status = args.int("status"),
-            limit = args.int("limit") ?: 20
+            limit = (args.int("limit") ?: 20).coerceIn(1, 50)
         )
         return bridge.records(query).toToolResult { records ->
             buildJsonObject {
