@@ -90,12 +90,13 @@ class YuCaptureSettingsRepository(context: Context) : YuCaptureConfigStore {
         }
 
         fun load(): String? = try {
+            val store = keyStore ?: return null
             val encoded = prefs.getString(KEY_TOKEN_ENCRYPTED, null) ?: return null
             val combined = Base64.decode(encoded, Base64.NO_WRAP)
             val iv = combined.copyOfRange(0, IV_SIZE)
             val encrypted = combined.copyOfRange(IV_SIZE, combined.size)
             val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(TAG_LENGTH_BITS, iv))
+            cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(store), GCMParameterSpec(TAG_LENGTH_BITS, iv))
             String(cipher.doFinal(encrypted), Charsets.UTF_8)
         } catch (_: Exception) {
             null
