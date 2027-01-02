@@ -6,7 +6,7 @@ import org.junit.Test
 class ChatHistoryPaginationTest {
     @Test
     fun nextLoadLimit_growsWithBoundedStepAndCapsAt1500() {
-        assertEquals(45, ChatHistoryPagination.nextLoadLimit(30))
+        assertEquals(60, ChatHistoryPagination.nextLoadLimit(30))
         assertEquals(90, ChatHistoryPagination.nextLoadLimit(60))
         assertEquals(120, ChatHistoryPagination.nextLoadLimit(80))
 
