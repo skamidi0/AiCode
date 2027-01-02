@@ -64,6 +64,55 @@ data class AgentMessageEntity(
     /** 终止原因码（如 NO_PROGRESS / BUDGET_EXCEEDED）；非终止消息为 null。 */
     val terminalReasonCode: String? = null
 ) {
+    fun toUiRow(): AgentMessageUiRow = AgentMessageUiRow(
+        id = id,
+        sessionId = sessionId,
+        role = role,
+        content = content,
+        timestamp = timestamp,
+        toolCallId = toolCallId,
+        toolName = toolName,
+        toolArgs = toolArgs,
+        isError = isError,
+        reasoning = reasoning,
+        attachmentsJson = attachmentsJson,
+        isCompactionMarker = isCompactionMarker,
+        isContextSummary = isContextSummary,
+        inputTokens = inputTokens,
+        outputTokens = outputTokens,
+        cachedInputTokens = cachedInputTokens,
+        ttfbMillis = ttfbMillis,
+        generationWindowMillis = generationWindowMillis
+    )
+
+    fun toUIMessage(): AgentUIMessage = toUiRow().toUIMessage()
+}
+
+/**
+ * 聊天页分页查询的列投影：只包含 UI 渲染、工具卡片配对和状态展示所需字段。
+ * 回放专用的 toolCallsJson / signature / thinkingBlocksJson 不随每页消息读入内存；
+ * 上下文重建、压缩、分叉复制等需要完整实体的路径仍使用 `SELECT *` 的一次性/专用查询。
+ */
+data class AgentMessageUiRow(
+    val id: String,
+    val sessionId: String,
+    val role: String,
+    val content: String,
+    val timestamp: Long,
+    val toolCallId: String? = null,
+    val toolName: String? = null,
+    val toolArgs: String? = null,
+    val isError: Boolean = false,
+    val reasoning: String? = null,
+    val attachmentsJson: String? = null,
+    val isCompactionMarker: Boolean = false,
+    val isContextSummary: Boolean = false,
+    val inputTokens: Int = 0,
+    val outputTokens: Int = 0,
+    val cachedInputTokens: Int = 0,
+    val ttfbMillis: Int? = null,
+    val generationWindowMillis: Int? = null
+) {
     fun toUIMessage(): AgentUIMessage {
         val roleEnum = MessageRole.valueOf(role)
         return AgentUIMessage(
@@ -75,7 +124,7 @@ data class AgentMessageEntity(
             toolArgs = toolArgs,
             isError = isError,
             reasoning = reasoning,
-            attachments = decodeAttachments(attachmentsJson),
+            attachments = decodeAgentAttachments(attachmentsJson),
             isCompactionMarker = isCompactionMarker,
             isContextSummary = isContextSummary,
             isCompactionFailure = roleEnum == MessageRole.TOOL && toolName == COMPACTION_FAILURE_TOOL_NAME,
@@ -88,13 +137,12 @@ data class AgentMessageEntity(
             generationWindowMillis = generationWindowMillis
         )
     }
+}
 
-    private fun decodeAttachments(value: String?): List<AgentAttachment> {
-        if (value.isNullOrBlank()) return emptyList()
-        return runCatching { json.decodeFromString<List<AgentAttachment>>(value) }.getOrDefault(emptyList())
-    }
+private val agentMessageJson = Json { ignoreUnknownKeys = true }
 
-    private companion object {
-        val json = Json { ignoreUnknownKeys = true }
-    }
+internal fun decodeAgentAttachments(value: String?): List<AgentAttachment> {
+    if (value.isNullOrBlank()) return emptyList()
+    return runCatching { agentMessageJson.decodeFromString<List<AgentAttachment>>(value) }
+        .getOrDefault(emptyList())
 }
