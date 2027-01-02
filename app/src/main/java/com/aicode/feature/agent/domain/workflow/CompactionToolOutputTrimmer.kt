@@ -46,6 +46,9 @@ internal object CompactionToolOutputTrimmer {
         "exitCode", "exit_code", "returnCode", "code", "path", "filePath", "outputPath",
         "summary", "conclusion", "result"
     )
+    private val jsonFieldRegex = Regex(
+        """(?i)"([A-Za-z_]+)"\s*:\s*("(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?|true|false|null)"""
+    )
 
     fun trim(raw: String, compactOlderResult: Boolean = false): CompactionToolOutputTrim {
         if (raw.isEmpty()) {
@@ -133,7 +136,7 @@ internal object CompactionToolOutputTrimmer {
     ): List<String> {
         val signals = LinkedHashSet<String>()
 
-        collectJsonSignals(raw, head, tail).forEach(signals::add)
+        collectJsonSignals(raw).forEach(signals::add)
 
         middle.lineSequence().forEach { line ->
             val trimmedLine = line.trim()
@@ -175,28 +178,42 @@ internal object CompactionToolOutputTrimmer {
         }.toList()
     }
 
-    private fun collectJsonSignals(raw: String, head: String, tail: String): List<String> {
+    private fun collectJsonSignals(raw: String): List<String> {
+        val result = LinkedHashSet<String>()
         val root = runCatching { json.parseToJsonElement(raw) as? JsonObject }.getOrNull()
-            ?: return emptyList()
-        val result = mutableListOf<String>()
 
-        fun visit(obj: JsonObject, depth: Int) {
-            if (depth > 3 || result.size >= MAX_SIGNAL_LINES) return
-            for ((key, element) in obj) {
-                if (key in jsonSignalKeys && element is JsonPrimitive) {
-                    val value = element.content.take(MAX_SIGNAL_LINE_CHARS)
-                    val formatted = "$key=$value"
-                    // JSON in the retained head may use `"key":"value"` syntax rather than the
-                    // normalized `key=value` signal form. Deduplicate only the normalized form.
-                    if (!head.contains(formatted) && !tail.contains(formatted)) {
-                        result.add(formatted)
+        if (root != null) {
+            fun visit(obj: JsonObject, depth: Int) {
+                if (depth > 3 || result.size >= MAX_SIGNAL_LINES) return
+                for ((key, element) in obj) {
+                    if (key in jsonSignalKeys && element is JsonPrimitive) {
+                        result.add(formatJsonSignal(key, element.content))
                     }
+                    if (element is JsonObject) visit(element, depth + 1)
                 }
-                if (element is JsonObject) visit(element, depth + 1)
+            }
+            visit(root, 0)
+        }
+
+        // Malformed JSON, long single-line payloads, and fields inside arrays are still useful.
+        // This regex is a bounded fallback and also normalizes fields retained in head/tail.
+        if (result.size < MAX_SIGNAL_LINES) {
+            jsonFieldRegex.findAll(raw).take(MAX_SIGNAL_LINES).forEach { match ->
+                val key = match.groupValues[1]
+                if (key in jsonSignalKeys) {
+                    val value = match.groupValues[2].removeSurrounding("\"")
+                        .replace("\\\"", "\"")
+                        .replace("\\\\", "\\")
+                        .take(MAX_SIGNAL_LINE_CHARS)
+                    result.add(formatJsonSignal(key, value))
+                }
             }
         }
 
-        visit(root, 0)
-        return result.distinct()
+        return result.take(MAX_SIGNAL_LINES).toList()
+    }
+
+    private fun formatJsonSignal(key: String, value: String): String {
+        return "$key=${value.take(MAX_SIGNAL_LINE_CHARS)}"
     }
 }
