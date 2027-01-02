@@ -87,7 +87,7 @@
     <string name="chat_context_other_tokens">Other</string>
     <string name="chat_context_auto_compact">Auto-compact at %1$d%%</string>
     <string name="chat_context_compact_now">Compact now</string>
-    <string name="agent_input_budget_exceeded">Context exceeds the model input budget. Shorten the input or reduce tool definitions.</string>
+    <string name="agent_input_budget_exceeded">Context exceeds the model input budget and automatic compaction could not reduce it. Use /compress to compact manually, start a new session, or export the session from the session menu.</string>
 
     <!-- Settings menu titles -->
     <string name="settings_title">Settings</string>
@@ -632,7 +632,7 @@
     <string name="agent_stopped_by_user">Stopped by user</string>
     <string name="agent_tool_executing">%1$s running…</string>
     <string name="agent_stop_refusal">The model declined to answer under its content safety policy.</string>
-    <string name="agent_stop_context_exceeded">This request exceeds the model\'s context window. Compact the context or start a new session.</string>    <string name="agent_context_no_compaction">No compaction needed (too few messages)</string>
+    <string name="agent_stop_context_exceeded">This request exceeds the model context window and automatic compaction could not recover. Use /compress to compact manually, start a new session, or export the session from the session menu.</string>    <string name="agent_context_no_compaction">No compaction needed (too few messages)</string>
     <string name="agent_compaction_failed">Compaction failed: %1$s</string>
     <string name="agent_model_not_selected">Not selected</string>
     <!-- About -->

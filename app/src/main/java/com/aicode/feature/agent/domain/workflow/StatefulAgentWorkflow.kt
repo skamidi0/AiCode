@@ -174,6 +174,8 @@ class StatefulAgentWorkflow @Inject constructor(
         const val COMMIT_GENERATOR_FILE = "agent/commit-generator.md"
         /** 模式提醒提示词：复用 prompts 目录文件（用户可自定义覆盖），切换时随消息注入而非进 system。 */
         const val MODE_REMINDER_PLAN_FILE = "agent/plan-mode.md"
+        const val INPUT_BUDGET_EXCEEDED_CODE = "input_budget_exceeded"
+        const val MODEL_CONTEXT_WINDOW_EXCEEDED_CODE = "model_context_window_exceeded"
         const val MODE_REMINDER_AUTO_FILE = "agent/auto-mode.md"
         const val MODE_REMINDER_EXPERT_FILE = "agent/expert-mode.md"
         val LEADING_COMMENT = Regex("(?s)^\\s*<!--.*?-->\\s*")
@@ -893,7 +895,7 @@ class StatefulAgentWorkflow @Inject constructor(
             elapsedMs = (System.nanoTime() - providerStartedNs) / 1_000_000,
             details = "operation=$providerStartedNs"
         )
-        // 压缩失败后本轮（本次用户请求内）不再重复尝试压缩，避免每次 LLM 调用都白试一次。
+        // 压缩失败后，本次用户请求的后续工具轮次跳过阈值压缩；强制恢复成功后由 executeLlmCall 复位。
         var compactionAttemptFailed = false
         val metadata = modelMetadataService.resolve(aiProvider.providerId, when (aiProvider) {
             is AnthropicAdapter -> ProviderType.ANTHROPIC
@@ -1232,10 +1234,55 @@ class StatefulAgentWorkflow @Inject constructor(
         var currentBaselineUsage = baselineUsage
         var didCompactionAttemptFail = compactionAttemptFailed
         var didAttemptOverflowRecovery = overflowRecoveryAttempted
+        var lastCompactionFailure: String? = null
         var compactedMessages = currentState.messages
         var callInputTokens = 0
         var callOutputTokens = 0
         var lastCallCostUsd = 0.0
+
+        suspend fun runCompaction(force: Boolean, inputTokens: Int): CompactionResult {
+            val result = contextCompactor.compactIfNeeded(
+                currentState.messages,
+                compactionProvider,
+                context.sessionId.takeIf { context.turn == null },
+                force = force,
+                windowProvider = provider,
+                systemPrompt = systemPrompt,
+                tools = tools,
+                currentInputTokens = inputTokens,
+                persistence = context.turn?.persistence,
+                onEvent = { event ->
+                    if (event is AgentEvent.CompactionFailed) {
+                        didCompactionAttemptFail = true
+                        lastCompactionFailure = event.reason
+                    }
+                    sendEvent(event)
+                }
+            )
+            if (result.compacted) lastCompactionFailure = null
+            return result
+        }
+
+        suspend fun applyCompactionResult(
+            result: CompactionResult,
+            estimatedInputTokens: Int
+        ) {
+            compactedMessages = result.messages
+            if (result.compacted) {
+                didCompactionAttemptFail = false
+                currentState = currentState.copy(messages = result.messages)
+                currentBaselineUsage = 0
+                currentBaselineEstimate = 0
+                pluginHookDispatcher.dispatchCompaction(
+                    sessionId = hookSessionId,
+                    runId = hookRunId,
+                    mode = context.mode.name,
+                    scope = hookScope,
+                    agentName = hookAgentName,
+                    estimatedInputTokens = estimatedInputTokens
+                )
+            }
+        }
 
         if (!didCompactionAttemptFail) {
             val estimate = kotlinx.coroutines.withContext(Dispatchers.Default) {
@@ -1246,46 +1293,40 @@ class StatefulAgentWorkflow @Inject constructor(
                 currentBaselineEstimate,
                 currentBaselineUsage
             )
-            val compaction = contextCompactor.compactIfNeeded(
-                currentState.messages,
-                compactionProvider,
-                context.sessionId.takeIf { context.turn == null },
-                windowProvider = provider,
-                systemPrompt = systemPrompt,
-                tools = tools,
-                currentInputTokens = predictedInput,
-                persistence = context.turn?.persistence,
-                onEvent = { event ->
-                    if (event is AgentEvent.CompactionFailed) didCompactionAttemptFail = true
-                    sendEvent(event)
-                }
-            )
-            compactedMessages = compaction.messages
-            if (compaction.compacted) {
-                currentState = currentState.copy(messages = compaction.messages)
-                currentBaselineUsage = 0
-                currentBaselineEstimate = 0
-                pluginHookDispatcher.dispatchCompaction(
-                    sessionId = hookSessionId,
-                    runId = hookRunId,
-                    mode = context.mode.name,
-                    scope = hookScope,
-                    agentName = hookAgentName,
-                    estimatedInputTokens = predictedInput
-                )
-            }
+            val compaction = runCompaction(false, predictedInput)
+            applyCompactionResult(compaction, predictedInput)
         }
 
-        val requestEstimate = kotlinx.coroutines.withContext(Dispatchers.Default) {
+        var requestEstimate = kotlinx.coroutines.withContext(Dispatchers.Default) {
             ContextTokenEstimator.estimate(systemPrompt, compactedMessages, tools)
         }
-        val predictedInput = ContextTokenEstimator.calibrated(
+        var predictedInput = ContextTokenEstimator.calibrated(
             requestEstimate,
             currentBaselineEstimate,
             currentBaselineUsage
         )
         val inputBudget = ModelContextPolicy.effectiveInputBudget(modelMetadata)
         sendEvent(AgentEvent.ContextUsage(predictedInput, inputBudget, true))
+
+        // 阈值压缩失败、估算锚点偏差或压缩后仍超限，都只在请求前给一次强制恢复机会；
+        // 已做过本轮溢出恢复时不无限重试。
+        if (predictedInput >= inputBudget && !didAttemptOverflowRecovery) {
+            didAttemptOverflowRecovery = true
+            val recovery = runCompaction(true, predictedInput)
+            applyCompactionResult(recovery, predictedInput)
+            if (recovery.compacted) {
+                requestEstimate = kotlinx.coroutines.withContext(Dispatchers.Default) {
+                    ContextTokenEstimator.estimate(systemPrompt, compactedMessages, tools)
+                }
+                predictedInput = ContextTokenEstimator.calibrated(
+                    requestEstimate,
+                    currentBaselineEstimate,
+                    currentBaselineUsage
+                )
+                sendEvent(AgentEvent.ContextUsage(predictedInput, inputBudget, true))
+            }
+        }
+
         if (predictedInput >= inputBudget) {
             return LlmCallResult(
                 currentState,
@@ -1297,7 +1338,10 @@ class StatefulAgentWorkflow @Inject constructor(
                 callInputTokens,
                 callOutputTokens,
                 0.0,
-                AgentAction.LlmError("", "input_budget_exceeded")
+                AgentAction.LlmError(
+                    buildInputBudgetExceededError(lastCompactionFailure),
+                    INPUT_BUDGET_EXCEEDED_CODE
+                )
             )
         }
 
@@ -1357,25 +1401,32 @@ class StatefulAgentWorkflow @Inject constructor(
             }
             callCompleted = true
 
-            if (aiResponse.stopReason == "model_context_window_exceeded" && !didAttemptOverflowRecovery) {
-                didAttemptOverflowRecovery = true
-                val recovery = contextCompactor.compactIfNeeded(
-                    currentState.messages,
-                    compactionProvider,
-                    context.sessionId.takeIf { context.turn == null },
-                    force = true,
-                    windowProvider = provider,
-                    systemPrompt = systemPrompt,
-                    tools = tools,
-                    currentInputTokens = predictedInput,
-                    onEvent = sendEvent,
-                    persistence = context.turn?.persistence
-                )
-                if (recovery.compacted) {
-                    currentState = currentState.copy(messages = recovery.messages)
-                    currentBaselineUsage = 0
-                    currentBaselineEstimate = 0
-                    nextAction = AgentAction.InitRequest(recovery.messages, ContinuationReason.RECOVERABLE_FAILURE)
+            if (aiResponse.stopReason == MODEL_CONTEXT_WINDOW_EXCEEDED_CODE) {
+                if (!didAttemptOverflowRecovery) {
+                    didAttemptOverflowRecovery = true
+                    val recovery = runCompaction(true, predictedInput)
+                    if (recovery.compacted) {
+                        applyCompactionResult(recovery, predictedInput)
+                        nextAction = AgentAction.InitRequest(
+                            recovery.messages,
+                            ContinuationReason.RECOVERABLE_FAILURE
+                        )
+                    }
+                }
+                if (nextAction == null) {
+                    val stillOverInputBudget = predictedInput >= inputBudget
+                    nextAction = AgentAction.LlmError(
+                        buildContextOverflowError(
+                            originalDetail = aiResponse.stopDetail ?: aiResponse.stopReason,
+                            compactionFailure = lastCompactionFailure,
+                            inputBudgetExceeded = stillOverInputBudget
+                        ),
+                        if (stillOverInputBudget) {
+                            INPUT_BUDGET_EXCEEDED_CODE
+                        } else {
+                            MODEL_CONTEXT_WINDOW_EXCEEDED_CODE
+                        }
+                    )
                 }
             }
 
@@ -1440,26 +1491,22 @@ class StatefulAgentWorkflow @Inject constructor(
                     nextAction = AgentAction.InitRequest(stripped, ContinuationReason.RECOVERABLE_FAILURE)
                 }
             }
-            if (!didAttemptOverflowRecovery && stream.text.isEmpty() && stream.reasoning.isEmpty() && isContextOverflow(error)) {
+            val contextOverflow = isContextOverflow(error)
+            if (
+                !didAttemptOverflowRecovery &&
+                stream.text.isEmpty() &&
+                stream.reasoning.isEmpty() &&
+                contextOverflow
+            ) {
                 didAttemptOverflowRecovery = true
-                val recovery = contextCompactor.compactIfNeeded(
-                    currentState.messages,
-                    compactionProvider,
-                    context.sessionId.takeIf { context.turn == null },
-                    force = true,
-                    windowProvider = provider,
-                    systemPrompt = systemPrompt,
-                    tools = tools,
-                    currentInputTokens = predictedInput,
-                    onEvent = sendEvent,
-                    persistence = context.turn?.persistence
-                )
+                val recovery = runCompaction(true, predictedInput)
                 if (recovery.compacted) {
-                    currentState = currentState.copy(messages = recovery.messages)
-                    currentBaselineUsage = 0
-                    currentBaselineEstimate = 0
+                    applyCompactionResult(recovery, predictedInput)
                     callError = error.message
-                    nextAction = AgentAction.InitRequest(recovery.messages, ContinuationReason.RECOVERABLE_FAILURE)
+                    nextAction = AgentAction.InitRequest(
+                        recovery.messages,
+                        ContinuationReason.RECOVERABLE_FAILURE
+                    )
                 }
             }
             if (nextAction == null) {
@@ -1468,8 +1515,25 @@ class StatefulAgentWorkflow @Inject constructor(
                 if (partial.isNotEmpty() || reasoning.isNotBlank()) {
                     sendEvent(AgentEvent.AssistantText(partial, emptyList(), reasoning, messageId = responseMessageId))
                 }
-                nextAction = AgentAction.LlmError("LLM 调用失败: ${error.message}")
-                callError = error.message ?: error.javaClass.simpleName
+                val originalError = error.message ?: error.javaClass.simpleName
+                if (contextOverflow) {
+                    val stillOverInputBudget = predictedInput >= inputBudget
+                    nextAction = AgentAction.LlmError(
+                        buildContextOverflowError(
+                            originalDetail = originalError,
+                            compactionFailure = lastCompactionFailure,
+                            inputBudgetExceeded = stillOverInputBudget
+                        ),
+                        if (stillOverInputBudget) {
+                            INPUT_BUDGET_EXCEEDED_CODE
+                        } else {
+                            MODEL_CONTEXT_WINDOW_EXCEEDED_CODE
+                        }
+                    )
+                } else {
+                    nextAction = AgentAction.LlmError("LLM 调用失败: $originalError")
+                }
+                callError = originalError
             }
         } finally {
             recordRequestFinished(
@@ -2003,6 +2067,32 @@ class StatefulAgentWorkflow @Inject constructor(
         val text = error.message.orEmpty().lowercase()
         return listOf("context_length_exceeded", "context_window_exceeded", "maximum context length",
             "prompt is too long", "input token limit").any { it in text }
+    }
+
+    private fun buildInputBudgetExceededError(compactionFailure: String?): String {
+        val failure = compactionFailure?.trim().orEmpty()
+        return if (failure.isEmpty()) {
+            "上下文压缩后仍超过模型输入预算。可使用 /compress 手动压缩、新建会话，或从会话菜单导出会话记录。"
+        } else {
+            "上下文压缩失败：$failure；当前输入仍超过模型输入预算。可使用 /compress 手动压缩、新建会话，或从会话菜单导出会话记录。"
+        }
+    }
+
+    private fun buildContextOverflowError(
+        originalDetail: String?,
+        compactionFailure: String?,
+        inputBudgetExceeded: Boolean
+    ): String {
+        val failure = compactionFailure?.trim().orEmpty()
+        val original = originalDetail?.trim().orEmpty()
+        return buildString {
+            append(if (inputBudgetExceeded) "输入预算超限" else "模型上下文窗口超限")
+            append("，自动压缩未能恢复。")
+            if (failure.isNotEmpty()) append("压缩失败：$failure。")
+            else append("压缩未减少可保留的上下文。")
+            if (original.isNotEmpty()) append("原始错误：$original。")
+            append("可使用 /compress 手动压缩、新建会话，或从会话菜单导出会话记录。")
+        }
     }
 
     /**

@@ -1,8 +1,10 @@
 package com.aicode.feature.agent.domain.workflow
 
 import com.aicode.feature.agent.domain.model.AgentMessage
+import com.aicode.feature.agent.domain.tool.ToolCall
 import com.aicode.feature.settings.domain.model.ModelContextPolicy
 import com.aicode.feature.settings.domain.model.ModelMetadata
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -15,6 +17,24 @@ class ContextTokenEstimatorTest {
         val baseline = ContextTokenEstimator.estimate("system", before, emptyList())
         val current = ContextTokenEstimator.estimate("system", after, emptyList())
         assertTrue(ContextTokenEstimator.calibrated(current, baseline, 110_000) >= 135_000)
+    }
+
+    @Test
+    fun userContentAndToolCallArgumentsAreCounted() {
+        val userMessage = AgentMessage.UserMessage(content = "汉".repeat(1_000))
+        val toolCallMessage = AgentMessage.AssistantMessage(
+            content = "",
+            toolCalls = listOf(
+                ToolCall(
+                    id = "call",
+                    name = "writeFile",
+                    arguments = mapOf("content" to JsonPrimitive("汉".repeat(1_000)))
+                )
+            )
+        )
+
+        assertTrue(ContextTokenEstimator.estimate(userMessage) >= 900)
+        assertTrue(ContextTokenEstimator.estimate(toolCallMessage) >= 900)
     }
 
     @Test

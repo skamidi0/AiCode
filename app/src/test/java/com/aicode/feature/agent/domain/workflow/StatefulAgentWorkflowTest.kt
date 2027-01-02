@@ -5,6 +5,7 @@ import com.aicode.feature.agent.data.remote.anthropic.AnthropicApi
 import com.aicode.feature.agent.data.remote.anthropic.AnthropicMessageRequest
 import com.aicode.feature.agent.domain.model.AgentContext
 import com.aicode.feature.agent.domain.model.AgentMessage
+import com.aicode.feature.agent.domain.model.CONTEXT_COMPACTION_MARKER
 import com.aicode.feature.agent.domain.prompt.SystemPromptProvider
 import com.aicode.feature.agent.domain.provider.AIProvider
 import com.aicode.feature.agent.domain.provider.AIResponse
@@ -144,6 +145,63 @@ class StatefulAgentWorkflowTest {
             }
         }
         return events
+    }
+
+    private fun stubCompactorAnswer(
+        answer: suspend (
+            force: Boolean,
+            messages: List<AgentMessage>,
+            emitFailure: suspend (String) -> Unit
+        ) -> CompactionResult
+    ) {
+        coEvery {
+            compactor.compactIfNeeded(any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+        } answers {
+            val force = fourthArg<Boolean>()
+            val messages = firstArg<List<AgentMessage>>()
+            val emitFailure: suspend (String) -> Unit = { reason ->
+                ninthArg<suspend (AgentEvent) -> Unit>()(AgentEvent.CompactionFailed(reason))
+            }
+            answer(force, messages, emitFailure)
+        }
+    }
+
+    private fun anchoredBudgetContext(history: List<AgentMessage>): AgentContext =
+        context.copy(
+            sessionId = "session",
+            history = history,
+            lastInputTokens = 120_000
+        )
+
+    private fun toolPairHistory(): List<AgentMessage> {
+        val toolCall = ToolCall("call-1", "readFile", emptyMap())
+        return listOf(
+            AgentMessage.AssistantMessage(
+                id = "anchored-assistant",
+                content = "earlier usage",
+                inputTokens = 120_000
+            ),
+            AgentMessage.UserMessage(id = "old-user", content = "old request"),
+            AgentMessage.AssistantMessage(
+                id = "pair-assistant",
+                content = "",
+                toolCalls = listOf(toolCall)
+            ),
+            AgentMessage.ToolResultMessage(
+                id = "call-1",
+                toolName = "readFile",
+                result = "tool result"
+            )
+        )
+    }
+
+    private fun assertToolPairComplete(messages: List<AgentMessage>) {
+        messages.forEachIndexed { index, message ->
+            if (message is AgentMessage.ToolResultMessage) {
+                val previous = messages[index - 1] as AgentMessage.AssistantMessage
+                assertTrue(previous.toolCalls.any { it.id == message.id })
+            }
+        }
     }
 
     @Test
@@ -346,6 +404,237 @@ class StatefulAgentWorkflowTest {
         assertEquals(119_808, anchoredPreflight?.inputBudget)
         assertTrue(anchoredPreflight!!.inputTokens >= 120_000)
         assertEquals(120_000, realUsage?.inputTokens)
+    }
+
+    @Test
+    fun thresholdCompactionSuccessContinuesWithCompactedToolPairHistory() = runTest {
+        val history = toolPairHistory()
+        val compacted = listOf(
+            AgentMessage.UserMessage(id = "marker", content = CONTEXT_COMPACTION_MARKER),
+            AgentMessage.AssistantMessage(id = "summary", content = "summary")
+        ) + history.drop(2)
+        val forceCalls = mutableListOf<Boolean>()
+        val modelRequests = mutableListOf<List<AgentMessage>>()
+        stubCompactorAnswer { force, messages, _ ->
+            forceCalls += force
+            CompactionResult(compacted, compacted = true)
+        }
+        every {
+            provider.completeStream(any(), capture(modelRequests), any(), any(), any())
+        } returns flowOf(AIStreamChunk.Final(AIResponse("done")))
+
+        val events = collectEvents(anchoredBudgetContext(history))
+
+        assertEquals(listOf(false), forceCalls)
+        assertEquals(1, modelRequests.size)
+        assertEquals(compacted, modelRequests.single())
+        assertToolPairComplete(modelRequests.single())
+        assertTrue(events.none { it is AgentEvent.Failed })
+    }
+
+    @Test
+    fun preflightForceCompactionRecoversAfterThresholdFailure() = runTest {
+        val history = toolPairHistory()
+        val compacted = listOf(
+            AgentMessage.UserMessage(id = "marker", content = CONTEXT_COMPACTION_MARKER),
+            AgentMessage.AssistantMessage(id = "summary", content = "summary")
+        ) + history.drop(2)
+        val followUpToolCall = ToolCall("call-2", "readFile", emptyMap())
+        val forceCalls = mutableListOf<Boolean>()
+        val compactionInputs = mutableListOf<List<AgentMessage>>()
+        val modelRequests = mutableListOf<List<AgentMessage>>()
+        stubCompactorAnswer { force, messages, emitFailure ->
+            forceCalls += force
+            compactionInputs += messages
+            when {
+                !force -> {
+                    emitFailure("threshold summary unavailable")
+                    CompactionResult(messages, compacted = false)
+                }
+                forceCalls.count { it } == 1 -> CompactionResult(compacted, compacted = true)
+                else -> CompactionResult(messages, compacted = false)
+            }
+        }
+        every {
+            provider.completeStream(any(), capture(modelRequests), any(), any(), any())
+        } returnsMany listOf(
+            flowOf(
+                AIStreamChunk.Final(AIResponse("", toolCalls = listOf(followUpToolCall)))
+            ),
+            flowOf(AIStreamChunk.Final(AIResponse("done")))
+        )
+
+        val events = collectEvents(anchoredBudgetContext(history))
+
+        assertEquals(listOf(false, true, false), forceCalls)
+        assertEquals(2, modelRequests.size)
+        assertEquals(compacted, modelRequests.first())
+        assertTrue(compactionInputs.last().any { it is AgentMessage.ToolResultMessage })
+        assertToolPairComplete(compactionInputs.last())
+        assertToolPairComplete(modelRequests.last())
+        assertTrue(events.any { it is AgentEvent.CompactionFailed })
+        assertTrue(events.none { it is AgentEvent.Failed })
+    }
+
+    @Test
+    fun preflightCompactionFailurePreservesPairHistoryAndReturnsBudgetCode() = runTest {
+        val history = toolPairHistory()
+        val receivedMessages = mutableListOf<List<AgentMessage>>()
+        val forceCalls = mutableListOf<Boolean>()
+        stubCompactorAnswer { force, messages, emitFailure ->
+            forceCalls += force
+            receivedMessages += messages
+            val reason = if (force) "forced summary failed" else "threshold summary failed"
+            emitFailure(reason)
+            CompactionResult(messages, compacted = false)
+        }
+
+        val events = collectEvents(anchoredBudgetContext(history))
+        val failed = events.filterIsInstance<AgentEvent.Failed>().single()
+
+        assertEquals("input_budget_exceeded", failed.reasonCode)
+        assertTrue(failed.error.orEmpty().contains("forced summary failed"))
+        assertEquals(listOf(false, true), forceCalls)
+        assertEquals(history, receivedMessages.last())
+        assertToolPairComplete(receivedMessages.last())
+        assertEquals(
+            listOf("threshold summary failed", "forced summary failed"),
+            events.filterIsInstance<AgentEvent.CompactionFailed>().map { it.reason }
+        )
+        io.mockk.coVerify(exactly = 0) {
+            provider.completeStream(any(), any(), any(), any(), any())
+        }
+        io.mockk.coVerify(exactly = 1) {
+            auditPersistence.persistContinuationRecord(match {
+                it.terminalReasonCode == "input_budget_exceeded"
+            })
+        }
+    }
+
+    @Test
+    fun streamOverflowForceCompactionSuccessRetriesWithCompactedHistory() = runTest {
+        val original = toolPairHistory()
+        val compacted = listOf(
+            AgentMessage.UserMessage(id = "marker", content = CONTEXT_COMPACTION_MARKER),
+            AgentMessage.AssistantMessage(id = "summary", content = "summary")
+        )
+        val forceCalls = mutableListOf<Boolean>()
+        val modelRequests = mutableListOf<List<AgentMessage>>()
+        stubCompactorAnswer { force, messages, _ ->
+            forceCalls += force
+            if (force) CompactionResult(compacted, compacted = true)
+            else CompactionResult(messages, compacted = false)
+        }
+        every {
+            provider.completeStream(any(), capture(modelRequests), any(), any(), any())
+        } returnsMany listOf(
+            flowOf(
+                AIStreamChunk.Final(
+                    AIResponse(content = "", stopReason = "model_context_window_exceeded")
+                )
+            ),
+            flowOf(AIStreamChunk.Final(AIResponse("done")))
+        )
+
+        val events = collectEvents()
+
+        assertEquals(1, forceCalls.count { it })
+        assertEquals(2, modelRequests.size)
+        assertEquals(original, modelRequests.first())
+        assertEquals(compacted, modelRequests.last())
+        assertTrue(events.none { it is AgentEvent.Failed })
+    }
+
+    @Test
+    fun streamOverflowCompactionFailureKeepsContextErrorCodeAndOriginalHistory() = runTest {
+        val original = toolPairHistory()
+        val receivedMessages = mutableListOf<List<AgentMessage>>()
+        val modelRequests = mutableListOf<List<AgentMessage>>()
+        stubCompactorAnswer { force, messages, emitFailure ->
+            receivedMessages += messages
+            if (force) {
+                emitFailure("overflow summary failed")
+                CompactionResult(messages, compacted = false)
+            } else {
+                CompactionResult(messages, compacted = false)
+            }
+        }
+        every {
+            provider.completeStream(any(), capture(modelRequests), any(), any(), any())
+        } returns flowOf(
+            AIStreamChunk.Final(
+                AIResponse(
+                    content = "",
+                    stopReason = "model_context_window_exceeded",
+                    stopDetail = "input tokens exceed window"
+                )
+            )
+        )
+
+        val events = collectEvents()
+        val failed = events.filterIsInstance<AgentEvent.Failed>().single()
+
+        assertEquals("model_context_window_exceeded", failed.reasonCode)
+        assertTrue(failed.error.orEmpty().contains("overflow summary failed"))
+        assertTrue(failed.error.orEmpty().contains("input tokens exceed window"))
+        assertEquals(1, modelRequests.size)
+        assertEquals(original, receivedMessages.last())
+        assertToolPairComplete(receivedMessages.last())
+    }
+
+    @Test
+    fun exceptionOverflowCompactionFailurePreservesErrorCodeAndOriginalError() = runTest {
+        val original = toolPairHistory()
+        val receivedMessages = mutableListOf<List<AgentMessage>>()
+        stubCompactorAnswer { force, messages, emitFailure ->
+            receivedMessages += messages
+            if (force) {
+                emitFailure("exception summary failed")
+                CompactionResult(messages, compacted = false)
+            } else {
+                CompactionResult(messages, compacted = false)
+            }
+        }
+        every {
+            provider.completeStream(any(), any(), any(), any(), any())
+        } returns flow { throw RuntimeException("context_length_exceeded") }
+
+        val events = collectEvents()
+        val failed = events.filterIsInstance<AgentEvent.Failed>().single()
+
+        assertEquals("model_context_window_exceeded", failed.reasonCode)
+        assertTrue(failed.error.orEmpty().contains("context_length_exceeded"))
+        assertTrue(failed.error.orEmpty().contains("exception summary failed"))
+        assertEquals(original, receivedMessages.last())
+        assertToolPairComplete(receivedMessages.last())
+        io.mockk.coVerify(exactly = 1) {
+            provider.completeStream(any(), any(), any(), any(), any())
+        }
+    }
+
+    @Test
+    fun toolBatchResultsAreAssembledBeforeNextCompactionAndModelRequest() = runTest {
+        val toolCall = ToolCall("call-1", "readFile", emptyMap())
+        val compactedInputs = mutableListOf<List<AgentMessage>>()
+        val modelRequests = mutableListOf<List<AgentMessage>>()
+        stubCompactorAnswer { _, messages, _ ->
+            compactedInputs += messages
+            CompactionResult(messages, compacted = false)
+        }
+        every {
+            provider.completeStream(any(), capture(modelRequests), any(), any(), any())
+        } returnsMany listOf(
+            flowOf(AIStreamChunk.Final(AIResponse("", toolCalls = listOf(toolCall)))),
+            flowOf(AIStreamChunk.Final(AIResponse("done")))
+        )
+
+        collectEvents()
+
+        assertEquals(2, modelRequests.size)
+        val secondCompactionInput = compactedInputs.last()
+        assertTrue(secondCompactionInput.any { it is AgentMessage.ToolResultMessage })
+        assertToolPairComplete(secondCompactionInput)
+        assertToolPairComplete(modelRequests.last())
     }
 
     @Test

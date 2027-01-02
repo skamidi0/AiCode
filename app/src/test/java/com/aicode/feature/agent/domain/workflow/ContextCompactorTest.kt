@@ -90,6 +90,42 @@ class ContextCompactorTest {
     }
 
     @Test
+    fun thresholdCompactionKeepsRetainedToolCallResultPairsIntact() = runTest {
+        prepare()
+        val messages = listOf(AgentMessage.UserMessage(id = "goal", content = "old goal")) +
+            (1..40).flatMap { index ->
+                listOf(
+                    AgentMessage.AssistantMessage(
+                        id = "assistant-$index",
+                        content = "",
+                        toolCalls = listOf(ToolCall("call-$index", "readFile", emptyMap()))
+                    ),
+                    AgentMessage.ToolResultMessage(
+                        id = "call-$index",
+                        toolName = "readFile",
+                        result = "汉".repeat(1_000)
+                    )
+                )
+            }
+
+        val result = compactor.compactIfNeeded(
+            messages,
+            provider,
+            currentInputTokens = 200_000
+        )
+
+        assertTrue(result.compacted)
+        val retained = result.messages.drop(2)
+        assertEquals(messages.last(), retained.last())
+        retained.forEachIndexed { index, message ->
+            if (message is AgentMessage.ToolResultMessage) {
+                val previous = retained[index - 1] as AgentMessage.AssistantMessage
+                assertTrue(previous.toolCalls.any { it.id == message.id })
+            }
+        }
+    }
+
+    @Test
     fun splitDoesNotSeparatePreviousSummaryPair() {
         val messages = listOf(
             AgentMessage.UserMessage(content = com.aicode.feature.agent.domain.model.CONTEXT_COMPACTION_MARKER),
